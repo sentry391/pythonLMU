@@ -318,3 +318,35 @@ def test_failed_camera_switch_preserves_previous_angle_and_timestamp():
     assert CameraAutopilot._switch_camera(pilot, "CIRCUITO") is False
     assert pilot._current_camera == "SWINGMAN"
     assert pilot._last_switch_time == previous
+
+
+def test_camera_debounce_rejects_transient_proposals():
+    from datetime import datetime, timedelta
+    from autopilot.camera_autopilot import CameraAutopilot
+    pilot = SimpleNamespace(_current_camera="CIRCUITO", _pending_camera=None,
+                            _pending_camera_count=0, _min_switch_cooldown=8,
+                            _last_switch_time=datetime.now()-timedelta(seconds=30),
+                            _sporting_camera_hold=lambda situation: False)
+    gate = lambda camera: CameraAutopilot._camera_change_warranted(pilot, camera, "battle")
+    assert not gate("Piloto")
+    assert not gate("SWINGMAN")
+    assert not gate("Piloto")
+    assert gate("Piloto")
+    assert not gate("CIRCUITO")
+    assert not gate("Piloto")
+
+
+def test_camera_debounce_respects_minimum_and_special_situations():
+    from datetime import datetime, timedelta
+    from autopilot.camera_autopilot import CameraAutopilot
+    pilot = SimpleNamespace(_current_camera="CIRCUITO", _pending_camera=None,
+                            _pending_camera_count=0, _min_switch_cooldown=8,
+                            _last_switch_time=datetime.now()-timedelta(seconds=10),
+                            _sporting_camera_hold=lambda situation: False)
+    assert not CameraAutopilot._camera_change_warranted(pilot, "Piloto", "battle")
+    assert not CameraAutopilot._camera_change_warranted(pilot, "Piloto", "battle")
+    assert CameraAutopilot._camera_change_warranted(pilot, "SWINGMAN", "incident")
+    pilot._last_switch_time = datetime.now()-timedelta(seconds=30)
+    pilot._sporting_camera_hold = lambda situation: True
+    assert not CameraAutopilot._camera_change_warranted(pilot, "Piloto", "battle")
+    assert not CameraAutopilot._camera_change_warranted(pilot, "Piloto", "battle")
