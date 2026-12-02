@@ -119,7 +119,7 @@ class BroadcastBackend:
         self.replay_manager = ReplayManager()
         self.replay_manager.set_controller(LmuReplayController(self.client, self.camera_system))
         self.replay_manager.set_autopilots(self.driver_autopilot, self.camera_autopilot)
-        self.telemetry.set_live_gate(lambda: not self.replay_manager.is_replay_active())
+        self.telemetry.set_live_gate(self.replay_manager.live_detection_allowed)
         self.replay_manager.set_state_callback(self._on_replay_state)
         self._settle_replay_config()
         self._last_tick = 0.0
