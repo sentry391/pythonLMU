@@ -3,7 +3,8 @@ import asyncio
 import os
 import posixpath
 import threading
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, HTTPServer, BaseHTTPRequestHandler
+from copy import deepcopy
 from typing import Optional, Dict, List, Tuple
 from collections import defaultdict
 from time import monotonic as time
@@ -28,28 +29,29 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
     @classmethod
     def _is_rate_limited(cls, client_ip: str) -> bool:
         """Check if client has exceeded rate limit"""
-        now = time()
-        window = 1.0  # 1 segundo
+        with cls._cache_lock:
+            now = time()
+            window = 1.0  # 1 segundo
         
-        # Limpiar entradas antiguas
-        cls._rate_limit_store[client_ip] = [
-            t for t in cls._rate_limit_store[client_ip] if now - t < window
-        ]
+            # Limpiar entradas antiguas
+            cls._rate_limit_store[client_ip] = [
+                t for t in cls._rate_limit_store[client_ip] if now - t < window
+            ]
         
-        if len(cls._rate_limit_store[client_ip]) >= cls._rate_limit_per_second:
-            return True
+            if len(cls._rate_limit_store[client_ip]) >= cls._rate_limit_per_second:
+                return True
         
-        cls._rate_limit_store[client_ip].append(now)
+            cls._rate_limit_store[client_ip].append(now)
 
-        if len(cls._rate_limit_store) > 256:
-            for ip in list(cls._rate_limit_store):
-                cls._rate_limit_store[ip] = [
-                    t for t in cls._rate_limit_store[ip] if now - t < window
-                ]
-                if not cls._rate_limit_store[ip]:
-                    del cls._rate_limit_store[ip]
+            if len(cls._rate_limit_store) > 256:
+                for ip in list(cls._rate_limit_store):
+                    cls._rate_limit_store[ip] = [
+                        t for t in cls._rate_limit_store[ip] if now - t < window
+                    ]
+                    if not cls._rate_limit_store[ip]:
+                        del cls._rate_limit_store[ip]
 
-        return False
+            return False
     
     def _allowed_origin(self) -> Optional[str]:
         """Only allow same-host origins (localhost) to read overlay data."""
@@ -124,8 +126,13 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
                     attribute = endpoints.get(path)
                     if attribute is not None:
                         data = getattr(self.server, attribute)
-                        cached = json.dumps(data if data is not None else {}, default=str).encode("utf-8")
-                        self._set_cached(cache_key, cached)
+                        try:
+                            cached = json.dumps(data if data is not None else {}, default=str).encode('utf-8')
+                        except (TypeError, ValueError, RecursionError) as exc:
+                            logger.error(f'[OverlayServer] JSON serialization failed: {exc}')
+                            cached = b'{}'
+                        else:
+                            self._set_cached(cache_key, cached)
             if cached is None:
                 self._send_text("Not Found", 404)
                 return
@@ -231,6 +238,11 @@ class OverlayServerService:
     """HTTP server for providing overlay data with rate limiting"""
     
     def __init__(self, port: int = 8081, events_store: Optional[ReplayEventsStore] = None, client: Optional[LmuClient] = None, web_dir: Optional[str] = None, host: str = "127.0.0.1"):
+        # Each service owns its cache and request accounting.
+        self._handler = type('InstanceOverlayHandler', (OverlayRequestHandler,), {
+            '_cache': {}, '_rate_limit_store': defaultdict(list),
+            '_cache_lock': threading.RLock(),
+        })
         self._port = port
         self._host = host
         self._events_store = events_store
@@ -255,9 +267,9 @@ class OverlayServerService:
         if self._server:
             return
         
-        OverlayRequestHandler.invalidate_cache()
+        self._handler.invalidate_cache()
         # Create server with custom handler
-        self._server = HTTPServer((self._host, self._port), OverlayRequestHandler)
+        self._server = ThreadingHTTPServer((self._host, self._port), self._handler)
         self._server.standings_data = self._standings_data
         self._server.session_data = self._session_data
         self._server.focused_car_data = self._focused_car_data
@@ -282,49 +294,53 @@ class OverlayServerService:
     
     def update_standings(self, data: dict):
         """Update standings data and invalidate cache"""
-        with OverlayRequestHandler._cache_lock:
+        data = deepcopy(data)
+        with self._handler._cache_lock:
             if self._standings_data == data:
                 return
             self._standings_data = data
             if self._server is not None:
                 self._server.standings_data = data
-            OverlayRequestHandler.invalidate_cache("/api/standings")
+            self._handler.invalidate_cache("/api/standings")
     
     def update_session(self, data: dict):
         """Update session data and invalidate cache"""
-        with OverlayRequestHandler._cache_lock:
+        data = deepcopy(data)
+        with self._handler._cache_lock:
             if self._session_data == data:
                 return
             self._session_data = data
             if self._server is not None:
                 self._server.session_data = data
-            OverlayRequestHandler.invalidate_cache("/api/session")
+            self._handler.invalidate_cache("/api/session")
     
     def update_focused_car(self, data: dict):
         """Update focused car data and invalidate cache"""
-        with OverlayRequestHandler._cache_lock:
+        data = deepcopy(data)
+        with self._handler._cache_lock:
             if self._focused_car_data == data:
                 return
             self._focused_car_data = data
             if self._server is not None:
                 self._server.focused_car_data = data
-            OverlayRequestHandler.invalidate_cache("/api/focused")
+            self._handler.invalidate_cache("/api/focused")
     
     def update_events(self, data: list):
         """Update events data and invalidate cache"""
-        with OverlayRequestHandler._cache_lock:
+        data = deepcopy(data)
+        with self._handler._cache_lock:
             if self._events_data == data:
                 return
             self._events_data = data
             if self._server is not None:
                 self._server.events_data = data
-            OverlayRequestHandler.invalidate_cache("/api/events")
+            self._handler.invalidate_cache("/api/events")
     
     def get_cache_stats(self) -> dict:
         """Get cache statistics"""
         return {
-            'cache_size': len(OverlayRequestHandler._cache),
-            'rate_limit_store_size': len(OverlayRequestHandler._rate_limit_store)
+            'cache_size': len(self._handler._cache),
+            'rate_limit_store_size': len(self._handler._rate_limit_store)
         }
     
     @property
