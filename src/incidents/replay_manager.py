@@ -503,10 +503,17 @@ class ReplayManager:
 
     def _process_queue(self) -> None:
         with self._lock:
-            if not self._queue:
+            while self._queue:
+                event = self._queue.popleft()
+                if event.driver_id < 0:
+                    continue
+                target = max(0.0, event.game_time - max(0.0, self._config.offset_seconds))
+                earliest = max(0.0, self._current_game_time - self._config.max_replay_depth)
+                if target < earliest:
+                    logger.info("[Replay] Discarded incident outside replay history: slot=%s time=%s",
+                                event.driver_id, event.game_time)
+                    continue
+                break
+            else:
                 return
-            event = self._queue.popleft()
-        if event.driver_id < 0:
-            self._process_queue()
-            return
         self._begin_replay(event)
