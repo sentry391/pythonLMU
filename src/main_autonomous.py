@@ -552,10 +552,8 @@ Commands:
         car = self._race_data.get_car_by_slot(incident.driver_id)
         if not accident_shown(self._replay_manager.get_config(), incident.severity):
             return
-        self._replay_manager.queue_incident(ReplayIncidentEvent(
-            driver_id=incident.driver_id, game_time=incident.game_time,
-            driver_name=car.driver_name if car else "Unknown",
-            priority=incident.replay_priority))
+        self._replay_manager.queue_incident(ReplayIncidentEvent.from_incident(
+            incident, car.driver_name if car else 'Unknown'))
 
     def _on_track_limit_detected(self, event):
         """Handle a track-limit violation - notify the driver autopilot."""
