@@ -58,3 +58,49 @@ def test_battle_tracks_both_participants_and_releases_slots():
     assert tracker.get_battle_for_car(3) is not None
     tracker.update_battles([])
     assert tracker.get_all_active_battles() == []
+
+
+def test_overtake_prediction_uses_same_class_and_correct_direction(monkeypatch):
+    from autopilot.overtake_predictor import OvertakePredictor, OvertakePrediction
+
+    predictor = OvertakePredictor()
+    calls = []
+
+    def predict(chaser, leader, calculate_trend=True):
+        calls.append((chaser.slot_id, leader.slot_id))
+        return OvertakePrediction(chaser_id=chaser.slot_id,
+                                  leader_id=leader.slot_id, likelihood=0.9)
+
+    monkeypatch.setattr(predictor, "predict_overtake", predict)
+    cars = [car(1, 1, 0), car(2, 2, 0.2), car(3, 3, 0.6)]
+    cars[1].car_class_raw = "GT3"
+    for vehicle in cars:
+        vehicle.laps_completed = 10
+    predictions = predictor.get_all_predictions(cars)
+    assert calls == [(3, 1)]
+    assert len(predictions) == 1
+
+    calls.clear()
+    cars[2].laps_completed = 9
+    assert predictor.get_all_predictions(cars) == []
+    assert calls == []
+
+
+def test_scalar_proximity_includes_following_car():
+    from autopilot.driver_autopilot_core import DriverAutopilotCore
+
+    leader, chaser = car(1, 1, 0), car(2, 2, 0.4)
+    leader.time_behind_next = 0.0
+    chaser.time_behind_next = 0.4
+    score = DriverAutopilotCore._calculate_proximity_score(None, leader, [leader, chaser])
+    assert score == pytest.approx(1.0 - 0.4 / 3.0)
+
+
+def test_vectorized_proximity_includes_following_car():
+    import numpy as np
+    from autopilot.vectorized_scorer import VectorizedScorer
+
+    scorer = VectorizedScorer()
+    scores = scorer._vectorized_proximity(
+        np.array([0.0, 0.4]), np.array([0.0, 0.4]), np.array([1, 2]))
+    assert scores[0] == pytest.approx(1.0 - 0.4 / 3.0)
