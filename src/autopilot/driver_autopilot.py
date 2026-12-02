@@ -138,6 +138,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         shared_memory_reader=None,
     ):
         super().__init__(client, race_data, pinned_car_service, interval, use_enhanced)
+        self._stop_event = threading.Event()
 
         # Boredom tracking (forces focus changes after long idle periods)
         self._boredom_streak = 0
@@ -958,6 +959,9 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         if self._active:
             return
         
+        if self._thread is not None and self._thread.is_alive():
+            raise RuntimeError("Previous driver worker has not stopped")
+        self._stop_event.clear()
         # Start the data producer from parent class
         super().start()
         
@@ -984,6 +988,16 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         if not self._active:
             return
         
+        self._active = False
+        self._stop_event.set()
+        if self._thread:
+            if self._thread is not threading.current_thread():
+                self._thread.join(timeout=2)
+            if self._thread.is_alive():
+                logger.warning("[DriverAutopilot] Worker still stopping")
+                self._data_producer.stop()
+                return
+            self._thread = None
         # Evaluate current decision before stopping
         if self._current_decision:
             self._evaluate_current_decision()
@@ -991,11 +1005,6 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         # Save models if learning enabled
         if self._learning_enabled and self._learning_engine:
             self._learning_engine.save()
-        
-        self._active = False
-        if self._thread:
-            self._thread.join(timeout=2)
-            self._thread = None
         
         # Stop data producer from parent class
         super().stop()
@@ -1027,21 +1036,21 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 # Check pinned car first
                 if self._pinned_car.is_pinned:
                     pinned_id = self._pinned_car.pinned_car_id
-                    if pinned_id != self._last_focus_slot:
+                    if pinned_id != self._last_focus_slot and not self._stop_event.is_set():
                         self._focus_on_car(pinned_id)
                 else:
                     # Select and focus on best candidate
                     candidate = self._select_candidate()
-                    if candidate and candidate.slot_id != self._last_focus_slot:
+                    if candidate and candidate.slot_id != self._last_focus_slot and not self._stop_event.is_set():
                         self._focus_on_car(candidate.slot_id)
                 
                 # Wait interval
                 interval = self._get_next_interval()
-                time.sleep(interval)
+                self._stop_event.wait(interval)
                 
             except Exception as e:
                 logger.error(f"[DriverAutopilot] Error: {e}")
-                time.sleep(1)
+                self._stop_event.wait(1)
     
     def _run_loop_v2(self):
         """Enhanced run loop with learning capabilities (matching old V2 behavior)."""
@@ -1060,7 +1069,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     if elapsed < self._interval:
                         # Still in minimum interval, just sleep and continue
                         remaining = self._interval - elapsed
-                        time.sleep(min(remaining, self._interval))
+                        self._stop_event.wait(min(remaining, self._interval))
                         continue
                 
                 # Check pinned car first
@@ -1075,7 +1084,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     candidates = self.get_top_candidates_with_score()
                     if not candidates:
                         logger.debug("[DriverAutopilot] No candidates after filter")
-                        time.sleep(self._interval)
+                        self._stop_event.wait(self._interval)
                         continue
                     
                     # Check if we're in replay mode - skip ML/LSTM during replay
@@ -1158,7 +1167,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     candidate = self._select_candidate(candidates=candidates, allow_ml=not is_replay)
                     if not candidate:
                         logger.debug("[DriverAutopilot] No candidate selected")
-                        time.sleep(self._interval)
+                        self._stop_event.wait(self._interval)
                         continue
                     
                     # Check if should change
@@ -1192,7 +1201,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                                 current_score
                             )
                     
-                    if candidate.slot_id != self._last_focus_slot and should_change:
+                    if candidate.slot_id != self._last_focus_slot and should_change and not self._stop_event.is_set():
                         logger.info(
                             "[DriverAutopilot] CHANGING to slot {} from {} | score={:.2f} "
                             "previous_score={:.2f} class={} position={} candidates={}",
@@ -1216,11 +1225,11 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 # gaps, stopped cars) and duplicate shared-memory detection are off.
                 
                 interval = self._get_next_interval()
-                time.sleep(interval)
+                self._stop_event.wait(interval)
                 
             except Exception as e:
                 logger.error(f"[DriverAutopilot] Error: {e}")
-                time.sleep(1)
+                self._stop_event.wait(1)
     
     # ============== MANUAL OVERRIDE HANDLING ==============
     
