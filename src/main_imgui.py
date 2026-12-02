@@ -375,12 +375,8 @@ class BroadcastBackend:
         slot = getattr(incident, "driver_id", 0) or 0
         if slot < 0:
             return
-        self.replay_manager.queue_incident(ReplayIncidentEvent(
-            driver_id=int(slot),
-            game_time=float(getattr(incident, "game_time", 0.0) or 0.0),
-            driver_name=self.driver_name_for(incident),
-            priority=float(getattr(incident, "replay_priority", 0.0) or 0.0),
-        ))
+        self.replay_manager.queue_incident(ReplayIncidentEvent.from_incident(
+            incident, self.driver_name_for(incident)))
 
     # --------------------------------------------------------------- state
     def prepare_state(self):
