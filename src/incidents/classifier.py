@@ -58,6 +58,7 @@ def _primary_rank(t: IncidentType) -> int:
 class EmitStamp:
     time: float = 0.0
     rank: int = 0
+    impact_et: Optional[float] = None
 
 
 class IncidentClassifier:
@@ -73,10 +74,14 @@ class IncidentClassifier:
 
     def process(self, raw: List[Incident], state: GameState) -> List[Incident]:
         out: List[Incident] = []
+        drivers: Dict[int, DriverInfo] = {d.id: d for d in state.drivers}
+        # Track recovery even on frames without new evidence.
+        for driver_id in list(self._last_emit):
+            d = drivers.get(driver_id)
+            if d is not None and d.speed >= 40.0 and d.status == DriverStatus.RUNNING:
+                self._last_emit.pop(driver_id, None)
         if not raw:
             return out
-
-        drivers: Dict[int, DriverInfo] = {d.id: d for d in state.drivers}
 
         raw = sorted(raw, key=lambda e: e.driver_id)
 
@@ -200,6 +205,18 @@ class IncidentClassifier:
 
             rank = _primary_rank(primary)
             stamp = self._last_emit.get(id_)
+            # A stationary/slow car with old damage is not a new accident.
+            # A fresh physical impact is still eligible (including secondary collisions).
+            impact_et = max((e.game_time for e in raw[i:j]
+                             if e.type == IncidentType.IMPACT), default=None)
+            if stamp is not None and d is not None and d.speed < 40.0:
+                fresh_impact = impact_et is not None and (
+                    impact_et > stamp.time + C.IMPACT_HYSTERESIS_SECONDS
+                    if stamp.impact_et is None else
+                    impact_et > stamp.impact_et + C.IMPACT_HYSTERESIS_SECONDS)
+                if not fresh_impact:
+                    i = j
+                    continue
             if stamp is not None and \
                     (state.game_time - stamp.time) < C.EPISODE_MIN_INTERVAL and \
                     rank >= stamp.rank:
@@ -250,7 +267,7 @@ class IncidentClassifier:
             inc.severity = res.severity
             inc.replay_priority = res.replay_priority
 
-            self._last_emit[id_] = EmitStamp(state.game_time, rank)
+            self._last_emit[id_] = EmitStamp(state.game_time, rank, impact_et)
             out.append(inc)
             i = j
 
