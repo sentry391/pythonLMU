@@ -25,7 +25,9 @@ class IncidentScoreResult:
 
 class IncidentScoreEngine:
     def evaluate(self, inc: Incident, driver: Optional[DriverInfo],
-                 state: GameState) -> IncidentScoreResult:
+                 state: GameState, *, damage_delta: Optional[float] = None,
+                 new_detached: Optional[bool] = None,
+                 physical_impact: bool = True) -> IncidentScoreResult:
         result = IncidentScoreResult()
 
         damage_factor = 0.0
@@ -39,17 +41,23 @@ class IncidentScoreEngine:
                         detached_factor = 1.0
                         break
 
+        if damage_delta is not None:
+            damage_factor = _clamp01(damage_delta / C.MECH_DAMAGE_SEVERE)
+        if new_detached is not None:
+            detached_factor = float(new_detached)
+
         blocked_factor = 0.0
         if driver is not None and driver.speed < C.MECH_STOPPED_SPEED and \
                 not driver.is_pitting and driver.status == DriverStatus.RUNNING:
             blocked_factor = 1.0
 
-        stopped_factor = 1.0 if inc.type in (IncidentType.MECHANICAL, IncidentType.SLOW_CAR) else 0.0
-        spin_factor = 1.0 if inc.type == IncidentType.SPIN else 0.0
-        off_track_factor = 1.0 if inc.type == IncidentType.OFF_TRACK else 0.0
-        wheel_lock_factor = 1.0 if inc.type == IncidentType.WHEEL_LOCK else 0.0
+        evidence = set(inc.modifiers) | {inc.type}
+        stopped_factor = float(bool(evidence & {IncidentType.MECHANICAL, IncidentType.SLOW_CAR, IncidentType.STOPPED}))
+        spin_factor = float(IncidentType.SPIN in evidence)
+        off_track_factor = float(IncidentType.OFF_TRACK in evidence)
+        wheel_lock_factor = float(IncidentType.WHEEL_LOCK in evidence)
 
-        impact_factor = self.magnitude_to_score(inc.magnitude)
+        impact_factor = self.magnitude_to_score(inc.magnitude) if physical_impact else 0.0
 
         total_weight = (C.SCORE_WEIGHT_IMPACT + C.SCORE_WEIGHT_DAMAGE +
                         C.SCORE_WEIGHT_DETACHED + C.SCORE_WEIGHT_OFFTRACK +
@@ -77,7 +85,7 @@ class IncidentScoreEngine:
 
         result.score = max(0.0, min(score, 100.0))
 
-        if inc.type == IncidentType.ACCIDENT:
+        if inc.type == IncidentType.ACCIDENT and physical_impact:
             if inc.magnitude >= C.IMPACT_SEVERE_MAX:
                 result.severity = Severity.CRITICAL
             elif inc.magnitude >= C.IMPACT_MODERATE_MAX:
@@ -95,6 +103,11 @@ class IncidentScoreEngine:
         else:
             result.severity = Severity.LIGHT
 
+        if inc.type == IncidentType.ACCIDENT:
+            if detached_factor:
+                result.severity = max(result.severity, Severity.SEVERE)
+            elif (spin_factor and IncidentType.DAMAGE in evidence) or (not physical_impact and inc.magnitude >= 0.7):
+                result.severity = max(result.severity, Severity.MODERATE)
         result.replay_priority = self.severity_to_priority(
             inc.type, result.severity, bool(inc.involved_drivers))
         return result
