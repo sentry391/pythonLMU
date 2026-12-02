@@ -55,3 +55,51 @@ class TestHeadlessScheduling:
             time.sleep(0.02)
         assert calls == [(1, "x")]
         assert mgr._pending_timers == set()
+
+def test_duplicate_incidents_and_single_reservation(monkeypatch):
+    from types import SimpleNamespace
+    mgr = AutoReplayManager()
+    mgr.enable()
+    scheduled = []
+    monkeypatch.setattr(mgr, "_schedule_thread",
+                        lambda delay, fn, *args: scheduled.append((fn, args)))
+    first = SimpleNamespace(driver_id=3, game_time=100.0)
+    mgr.on_incident_detected(first)
+    mgr.on_incident_detected(SimpleNamespace(driver_id=3, game_time=100.1))
+    mgr.on_incident_detected(SimpleNamespace(driver_id=4, game_time=100.1))
+    assert len(scheduled) == 1
+    assert mgr._incident_queue.qsize() == 1
+    mgr.disable()
+
+
+def test_single_cooldown_retry(monkeypatch):
+    from types import SimpleNamespace
+    mgr = AutoReplayManager()
+    mgr.enable()
+    mgr._last_replay_time = time.monotonic()
+    scheduled = []
+    monkeypatch.setattr(mgr, "_schedule_thread",
+                        lambda delay, fn, *args: scheduled.append((fn, args)))
+    for driver_id in range(3):
+        mgr.on_incident_detected(SimpleNamespace(driver_id=driver_id, game_time=100.0))
+    assert len(scheduled) == 1
+    assert mgr._incident_queue.qsize() == 3
+    mgr.disable()
+
+
+def test_stale_replay_callback_ignored_after_reenable(monkeypatch):
+    from types import SimpleNamespace
+    mgr = AutoReplayManager()
+    mgr.enable()
+    scheduled = []
+    calls = []
+    mgr.set_replay_callback(calls.append)
+    monkeypatch.setattr(mgr, "_schedule_thread",
+                        lambda delay, fn, *args: scheduled.append((fn, args)))
+    mgr.on_incident_detected(SimpleNamespace(driver_id=3, game_time=100.0))
+    fn, args = scheduled[0]
+    mgr.disable()
+    mgr.enable()
+    fn(*args)
+    assert calls == []
+    mgr.disable()
