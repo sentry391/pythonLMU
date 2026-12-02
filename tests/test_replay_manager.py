@@ -445,3 +445,63 @@ def test_deferred_replay_expires_during_protected_shot():
     mgr.tick(0.1, GameState(game_time=116))
     assert not mgr.get_queue()
     assert mgr.get_state() == ReplayState.IDLE
+
+
+def test_external_replay_blocks_queue_and_detection():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    ctrl.replay_active = True
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=2, game_time=100))
+    mgr.tick(0.1, GameState(game_time=120))
+    assert mgr.get_state() == ReplayState.IDLE
+    assert not mgr.live_detection_allowed()
+    assert ctrl.toggles == 0
+    assert len(mgr.get_queue()) == 1
+    ctrl.replay_active = False
+    mgr._external_check_at = 0
+    mgr.tick(0.1, GameState(game_time=121))
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+
+
+def test_unknown_external_status_blocks_detection():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    ctrl.get_replay_status = lambda: None
+    mgr.set_controller(ctrl)
+    mgr.tick(0.1, GameState(game_time=120))
+    assert not mgr.live_detection_allowed()
+    assert ctrl.toggles == 0
+
+
+def test_replay_preserves_camera_until_confirmed_focus_mismatch():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    ctrl.get_focused_driver = lambda: 3
+    mgr.set_controller(ctrl)
+    mgr.tick(0.1, GameState(game_time=120))
+    mgr.trigger_manual_replay(10, driver_id=3)
+    _run(mgr, ctrl, 5, game_time=120)
+    assert len(ctrl.focus) == len(ctrl.cameras) == 1
+    ctrl.get_focused_driver = lambda: 9
+    _run(mgr, ctrl, 2.1, game_time=120)
+    assert len(ctrl.focus) == len(ctrl.cameras) == 2
+
+
+def test_accident_camera_selection():
+    from incidents.models import Incident, IncidentType
+    spin = Incident(driver_id=3, severity=Severity.MODERATE, modifiers=[IncidentType.SPIN])
+    assert ReplayIncidentEvent.from_incident(spin).camera_id == 3
+    spin.involved_drivers = [4]
+    assert ReplayIncidentEvent.from_incident(spin).camera_id == 4
+
+
+def test_controller_uses_actual_slot_including_zero():
+    from services.lmu_replay_controller import LmuReplayController
+    from unittest.mock import Mock
+    client = Mock()
+    ctrl = LmuReplayController(client)
+    assert ctrl.focus_driver(0)
+    client.focus_driver.assert_called_once_with(0)
+    assert ctrl.apply_camera(4, 17)
+    client.change_camera.assert_called_once_with(4, slot_id=17, cycle=False)
