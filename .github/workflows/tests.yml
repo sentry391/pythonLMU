@@ -58,3 +58,24 @@ jobs:
           name: windows-lite-test-results
           path: lite-test-results.xml
           if-no-files-found: warn
+  web-overlays:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate overlay JavaScript
+        run: |
+          node --check src/overlays_web/app.js
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          for (const name of fs.readdirSync('src/overlays_web').filter(n => n.endsWith('.html'))) {
+            const html = fs.readFileSync('src/overlays_web/' + name, 'utf8');
+            for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+              if (match[1].trim()) new vm.Script(match[1], {filename: name});
+            }
+          }
+          JS
