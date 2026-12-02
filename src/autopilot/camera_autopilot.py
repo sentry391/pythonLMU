@@ -412,7 +412,12 @@ class CameraAutopilot:
                 return "pit_stop"
         
         gap_front = current_car.time_behind_next if current_car else 999
-        gap_rear = current_car.lap_delta if current_car else 0
+        gap_rear = 0.0
+        if current_car:
+            for other in cars:
+                if other.position == current_car.position + 1:
+                    gap_rear = other.time_behind_leader - current_car.time_behind_leader
+                    break
         
         in_battle = (
             (gap_front > 0 and gap_front < 1.2) or
@@ -430,11 +435,17 @@ class CameraAutopilot:
             focused = self._driver_autopilot._current_focus_car
             if focused:
                 try:
-                    if not focused.is_problematic:
-                        return focused
+                    latest = next((c for c in cars if c.slot_id == focused.slot_id), None)
+                    if latest is not None and not latest.is_problematic:
+                        return latest
                 except AttributeError:
                     pass
         
+        if self._current_car is not None:
+            latest = next((c for c in cars if c.slot_id == self._current_car.slot_id), None)
+            if latest is not None and not latest.is_problematic:
+                return latest
+
         # Fallback: return first non-problematic car
         valid_cars = [c for c in cars if not c.is_problematic]
         return valid_cars[0] if valid_cars else None
@@ -479,7 +490,7 @@ class CameraAutopilot:
                 filtered.append(c)
         cars = filtered
         
-        current_car = cars[0] if cars else None
+        current_car = self._get_current_focused_car(cars) if cars else None
         
         if current_car and current_car.is_pitting:
             return self._camera("pitstop")
