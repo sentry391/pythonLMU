@@ -263,13 +263,16 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             )
 
             model_path = "models/lstm/lstm_model.pt"
-            if os.path.exists(model_path):
-                self._lstm_predictor.load_model(model_path)
-            else:
+            if not self._lstm_predictor.load_model(model_path):
                 logger.warning(
-                    "[DriverAutopilot] No LSTM checkpoint found at {} - predictions "
-                    "will be untrained until scripts/train_lstm.py produces one".format(model_path)
+                    "[DriverAutopilot] No valid LSTM checkpoint; "
+                    "continuing with conventional decisions"
                 )
+                self._lstm_enabled = False
+                self._lstm_predictor = None
+                self._lstm_integrator = None
+                self._lstm_collector = None
+                return False
 
             self._lstm_integrator = LSTMIntegrator(
                 lstm_predictor=self._lstm_predictor,
