@@ -45,6 +45,7 @@ class ReplayIncidentEvent:
     max_editorial_age: Optional[float] = None
     automatic_duration: Optional[float] = None
     automatic_lead_in: Optional[float] = None
+    urgent: bool = False
 
     @classmethod
     def from_incident(cls, incident, driver_name=''):
@@ -60,7 +61,8 @@ class ReplayIncidentEvent:
         return cls(driver_id=incident.driver_id, game_time=incident.game_time,
                    driver_name=driver_name, priority=incident.replay_priority,
                    max_editorial_age=age, automatic_duration=duration,
-                   automatic_lead_in=lead)
+                   automatic_lead_in=lead,
+                   urgent=incident.severity >= Severity.SEVERE or bool(incident.involved_drivers))
 
 
 # Callbacks invoked by the state machine to control the actual game.
@@ -566,7 +568,20 @@ class ReplayManager:
             lead = event.automatic_lead_in or 0.0
         return max(0.0, duration), max(0.0, lead)
 
+    def _sporting_protection(self) -> float:
+        director = self._driver_autopilot
+        if director is None:
+            return 0.0
+        try:
+            remaining = getattr(director, "sporting_replay_protection_remaining", None)
+            return max(0.0, float(remaining())) if callable(remaining) else 0.0
+        except Exception:
+            logger.debug("[Replay] Sporting protection unavailable", exc_info=True)
+            return 0.0
+
     def _process_queue(self) -> None:
+        # Read the director outside the queue lock, without issuing game commands.
+        protection = self._sporting_protection()
         with self._lock:
             while self._queue:
                 event = self._queue.popleft()
@@ -582,6 +597,10 @@ class ReplayManager:
                         # Keep a not-yet-reached event queued until the live clock catches up.
                         self._queue.appendleft(event)
                         return
+                if event.max_editorial_age is not None and not event.urgent and protection > 0.0:
+                    # No cut during a protected live shot. Expiry still applies.
+                    self._queue.appendleft(event)
+                    return
                 duration, lead = self._event_timing(event)
                 target = max(0.0, event.game_time - lead)
                 if event.automatic_duration is not None and self._config.adaptive_timing:
