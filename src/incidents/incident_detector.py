@@ -12,6 +12,7 @@ import logging
 from typing import Dict, List
 
 from incidents import config as C
+from incidents.diagnostics import shared_diagnostics
 from incidents.car_history import CarHistory, Snapshot
 from incidents.classifier import IncidentClassifier
 from incidents.detectors import (
@@ -184,5 +185,11 @@ class IncidentDetector:
         for inc in incidents:
             inc.id = self._next_id
             self._next_id += 1
+            shared_diagnostics().record('incident_detected', incident_id=inc.id,
+                slot=inc.driver_id, event_time=inc.game_time, severity=inc.severity.name,
+                participants=inc.involved_drivers, priority=inc.replay_priority,
+                magnitude=inc.magnitude, score=inc.score,
+                evidence=[m.name for m in inc.modifiers], description=inc.description,
+                session=state.session, track=state.track_name, live_time=state.game_time)
 
         return incidents
