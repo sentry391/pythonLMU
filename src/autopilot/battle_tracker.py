@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from loguru import logger
 
 from models.race_car import RaceCar, RaceCarProtocol, adapt_to_race_car
+from models.class_mapper import ClassMapper
 
 if TYPE_CHECKING:
     from models.race_car import RaceCar
@@ -97,6 +98,9 @@ class BattleTracker:
         cars = [c for c in cars if getattr(c, 'is_on_track', True)]
         
         if not cars:
+            self._battles.clear()
+            self._car_to_battle.clear()
+            self._previous_positions.clear()
             return
         
         adapted_cars = [self._ensure_protocol_compliance(c) for c in cars]
@@ -115,30 +119,38 @@ class BattleTracker:
     
     def _detect_new_battles(self, cars: List[RaceCar]):
         """Detect new battles between adjacent cars"""
-        cars_sorted = sorted(cars, key=lambda c: c.position)
-        
-        for i in range(len(cars_sorted) - 1):
-            car_a = cars_sorted[i]
-            car_b = cars_sorted[i + 1]
-            
-            gap = self._get_gap(car_a, car_b)
-            
-            if 0 < gap < self._battle_threshold:
-                if car_a.slot_id not in self._car_to_battle and car_b.slot_id not in self._car_to_battle:
-                    battle = Battle(
-                        car1_id=car_a.slot_id,
-                        car2_id=car_b.slot_id,
-                        car1_name=car_a.driver_name,
-                        car2_name=car_b.driver_name,
-                        car1_class=car_a.car_class_raw or "",
-                        car2_class=car_b.car_class_raw or "",
-                        gap_history=[gap],
-                        is_intense=gap < 0.5,
-                    )
-                    self._battles[car_a.slot_id] = battle
-                    self._car_to_battle[car_a.slot_id] = car_a.slot_id
-                    self._car_to_battle[car_b.slot_id] = car_a.slot_id
-    
+        groups = defaultdict(list)
+        for car in cars:
+            category = ClassMapper.normalize(car.car_class_raw or "")
+            if category not in ("Unknown", "PaceCar") and car.position > 0:
+                groups[category].append(car)
+
+        # Match the closest sporting rivals first, even if a different
+        # category sits between them in the overall classification.
+        pairs = []
+        for category, group in groups.items():
+            ordered = sorted(group, key=lambda car: car.position)
+            for ahead, behind in zip(ordered, ordered[1:]):
+                gap = self._get_gap(ahead, behind)
+                if 0 < gap < self._battle_threshold:
+                    pairs.append((gap, ahead.slot_id, behind.slot_id, category, ahead, behind))
+        for gap, _, _, category, car_a, car_b in sorted(pairs, key=lambda pair: pair[:3]):
+            if car_a.slot_id in self._car_to_battle or car_b.slot_id in self._car_to_battle:
+                continue
+            battle = Battle(
+                car1_id=car_a.slot_id,
+                car2_id=car_b.slot_id,
+                car1_name=car_a.driver_name,
+                car2_name=car_b.driver_name,
+                car1_class=category,
+                car2_class=category,
+                gap_history=[gap],
+                is_intense=gap < 0.5,
+            )
+            self._battles[car_a.slot_id] = battle
+            self._car_to_battle[car_a.slot_id] = car_a.slot_id
+            self._car_to_battle[car_b.slot_id] = car_a.slot_id
+
     def _update_existing_battles(self, cars: List[RaceCar]):
         """Update existing battles with new gap data"""
         cars_dict = {c.slot_id: c for c in cars}
@@ -177,6 +189,11 @@ class BattleTracker:
     
     def _get_gap(self, car_a: RaceCar, car_b: RaceCar) -> float:
         """Calculate gap between two cars"""
+        if (ClassMapper.normalize(car_a.car_class_raw or "") !=
+                ClassMapper.normalize(car_b.car_class_raw or "")):
+            return 0.0
+        if car_a.safe_get('laps_completed', 0) != car_b.safe_get('laps_completed', 0):
+            return 0.0
         gap_ahead = car_a.safe_get('time_behind_leader', 0.0)
         gap_behind = car_b.safe_get('time_behind_leader', 0.0)
         
