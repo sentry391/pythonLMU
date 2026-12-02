@@ -618,14 +618,17 @@ Commands:
                 self._return_to_live(driver_was_active, camera_was_active)
                 return
 
-            self._client.set_replay_time(target_time)
+            if not self._client.set_replay_time(target_time):
+                raise RuntimeError("Replay seek failed")
             logger.info(f"[Autoreplay] Replay time set to {target_time:.0f}s")
 
             if incident.driver_id > 0:
-                self._client.focus_driver(incident.driver_id)
+                if not self._client.focus_driver(incident.driver_id):
+                    raise RuntimeError("Replay driver focus failed")
                 logger.info(f"[Autoreplay] Focused on slot {incident.driver_id} ({incident.driver_name})")
 
-            self._client.change_camera("CIRCUITO", incident.driver_id)
+            if not self._client.change_camera("CIRCUITO", incident.driver_id):
+                raise RuntimeError("Replay camera selection failed")
             logger.info(f"[Autoreplay] Circuit camera selected")
 
             # Hold replay for the configured duration, refreshing focus
