@@ -42,6 +42,19 @@ class ReplayIncidentEvent:
     driver_name: str = ""
     priority: float = 0.0
     apply_lead_in: bool = True
+    max_editorial_age: Optional[float] = None
+
+    @classmethod
+    def from_incident(cls, incident, driver_name=''):
+        from incidents.models import Severity
+        # Editorial freshness is independent of technical replay history.
+        age = {Severity.LIGHT: 15.0, Severity.MODERATE: 30.0,
+               Severity.SEVERE: 45.0, Severity.CRITICAL: 60.0}.get(incident.severity, 30.0)
+        if incident.involved_drivers:
+            age = max(age, 60.0)
+        return cls(driver_id=incident.driver_id, game_time=incident.game_time,
+                   driver_name=driver_name, priority=incident.replay_priority,
+                   max_editorial_age=age)
 
 
 # Callbacks invoked by the state machine to control the actual game.
@@ -285,6 +298,10 @@ class ReplayManager:
     def tick(self, delta_time: float, state: GameState) -> None:
         # The replay cursor is not a live clock. Freeze the reference until live.
         if state.game_time > 0.0 and not self.is_replay_active():
+            if self._current_game_time > 0 and state.game_time < self._current_game_time - 2.0:
+                self.clear_queue()
+                self._last_manual_event = ReplayIncidentEvent()
+                logger.info("[Replay] Live clock reset; discarded previous timeline events")
             self._current_game_time = state.game_time
 
         if not self._config.enabled and self._state != ReplayState.RETURNING_TO_LIVE:
@@ -535,6 +552,16 @@ class ReplayManager:
                 event = self._queue.popleft()
                 if event.driver_id < 0:
                     continue
+                if event.max_editorial_age is not None:
+                    age = self._current_game_time - event.game_time
+                    if age > event.max_editorial_age:
+                        logger.info("[Replay] Discarded editorially stale incident: slot=%s age=%.1fs",
+                                    event.driver_id, age)
+                        continue
+                    if age < -0.5 or self._current_game_time <= 0.0:
+                        # Keep a not-yet-reached event queued until the live clock catches up.
+                        self._queue.appendleft(event)
+                        return
                 target = max(0.0, event.game_time - max(0.0, self._config.offset_seconds))
                 earliest = max(0.0, self._current_game_time - self._config.max_replay_depth)
                 if target < earliest:
