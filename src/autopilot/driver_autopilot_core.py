@@ -317,6 +317,14 @@ class DriverAutopilotCore:
             battle = self._battle_tracker.get_battle_for_car(slot_id)
             if battle and battle.is_active:
                 minimum = 16.0 if battle.is_intense else 12.0
+                cars = self.get_cars_from_buffer()
+                metrics = position_metrics(cars)
+                ranks = [metrics.get(participant, (0, 0, 0))[0]
+                         for participant in (battle.car1_id, battle.car2_id)]
+                if (sorted(ranks) == [1, 2]
+                        and battle.car1_class == battle.car2_class
+                        and battle.car1_class):
+                    minimum = max(minimum, 24.0)
         if self._overtake_predictor:
             for prediction in self._overtake_predictor.get_imminent_overtakes():
                 if slot_id in (prediction.chaser_id, prediction.leader_id):
