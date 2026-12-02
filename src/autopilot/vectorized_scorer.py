@@ -194,7 +194,7 @@ class VectorizedScorer:
             car_behind_pos = pos + 1
             if car_behind_pos in position_to_idx:
                 idx_behind = position_to_idx[car_behind_pos]
-                gap_rear[i] = time_behind_leader[i] - time_behind_leader[idx_behind]
+                gap_rear[i] = time_behind_leader[idx_behind] - time_behind_leader[i]
         
         closest = np.where(gap_front > 0, gap_front, 3.0)
         closest = np.minimum(closest, np.where(gap_rear > 0, gap_rear, 3.0))
