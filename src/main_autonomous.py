@@ -607,12 +607,12 @@ Commands:
                 target_time = max(0, current_time - incident.offset_seconds)
 
             # Enter replay mode
-            if not self._client.is_replay_active():
+            if self._client.get_replay_status() is False:
                 self._client.toggle_replay_active()
             time.sleep(0.5)
 
-            if not self._client.is_replay_active():
-                logger.warning("[Autoreplay] Failed to activate replay, returning to live")
+            if self._client.get_replay_status() is not True:
+                logger.warning("[Autoreplay] Failed to confirm replay, returning to live")
                 self._return_to_live(driver_was_active, camera_was_active)
                 return
 
@@ -628,8 +628,10 @@ Commands:
 
             # Hold replay for the configured duration, refreshing focus
             duration = getattr(self._auto_replay_manager, '_replay_duration', 10)
-            end_time = time.time() + duration
-            while time.time() < end_time:
+            end_time = time.monotonic() + duration
+            while self._running and time.monotonic() < end_time:
+                if self._client.get_replay_status() is not True:
+                    break
                 if incident.driver_id > 0:
                     try:
                         self._client.focus_driver(incident.driver_id)
@@ -647,15 +649,28 @@ Commands:
     
     def _return_to_live(self, driver_was_active: bool, camera_was_active: bool):
         """Return to live mode and restart autopilots if they were active."""
-        try:
-            if self._client.is_replay_active():
-                self._client.toggle_replay_active()
-            time.sleep(0.5)
-            if self._client.is_replay_active():
-                self._client.toggle_replay_active()
-            logger.info("[Autoreplay] Back to live")
-        except Exception as e:
-            logger.error(f"[Autoreplay] Return to live error: {e}")
+        attempts = 0
+        while self._running and not self._shutdown_requested:
+            try:
+                status = self._client.get_replay_status()
+                if status is True:
+                    self._client.toggle_replay_active()
+                    time.sleep(0.5)
+                    status = self._client.get_replay_status()
+                if status is False:
+                    logger.info("[Autoreplay] Back to live confirmed")
+                    break
+            except Exception as e:
+                logger.warning(f"[Autoreplay] Return to live error: {e}")
+            attempts += 1
+            if attempts == 3:
+                logger.error("[Autoreplay] Live status unknown; autopilots remain paused")
+            time.sleep(1.0)
+        else:
+            return
+
+        if not self._running or self._shutdown_requested:
+            return
         
         if driver_was_active:
             try:
