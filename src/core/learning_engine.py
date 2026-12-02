@@ -633,11 +633,8 @@ class LearningEngine:
             Tuple of (best_slot_id, score)
         """
         if not ML_AVAILABLE or not self._is_trained or self._driver_model is None:
-            # Fallback to random candidate
-            if candidate_slot_ids:
-                import random
-                return random.choice(candidate_slot_ids), 0.3
-            return current_focus, 0.3
+            # No trained driver model: delegate to the caller's scoring policy.
+            return current_focus, 0.0
         
         try:
             if np is None:
