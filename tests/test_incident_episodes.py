@@ -45,3 +45,58 @@ def test_slot_reset_clears_previous_episode():
     assert classifier.process([impact(100)], frame(100))
     classifier.reset_driver(7)
     assert classifier.process([impact(101)], frame(101))
+
+
+def test_old_damage_does_not_confirm_light_impact():
+    classifier = IncidentClassifier()
+    state = frame(100, 100)
+    state.drivers[0].damage_accumulated_impact = 20.0
+    state.drivers[0].has_detached_parts = True
+    classifier.process([], state)
+    state.game_time = 101
+    event = impact(101)
+    event.magnitude = 2.0
+    assert classifier.process([event], state) == []
+
+
+def test_new_detached_part_escalates_light_impact():
+    from incidents.models import Severity
+    classifier = IncidentClassifier()
+    state = frame(100, 100)
+    classifier.process([], state)
+    state.game_time = 101
+    state.drivers[0].wheel_detached[0] = True
+    event = impact(101)
+    event.magnitude = 2.0
+    result = classifier.process([event], state)
+    assert len(result) == 1
+    assert result[0].severity >= Severity.SEVERE
+
+
+def test_contact_participants_survive_classification():
+    classifier = IncidentClassifier()
+    event = impact(100)
+    event.involved_drivers = [8, 9, 8, 7]
+    result = classifier.process([event], frame(100))
+    assert result[0].involved_drivers == [8, 9]
+
+
+def test_normalized_accident_evidence_is_not_raw_impact():
+    from incidents.models import Severity
+    classifier = IncidentClassifier()
+    result = classifier.process([accident(100)], frame(100))
+    assert result[0].severity >= Severity.MODERATE
+    assert IncidentType.IMPACT not in result[0].modifiers
+
+
+def test_damage_reseed_does_not_treat_replay_damage_as_new():
+    classifier = IncidentClassifier()
+    classifier.process([], frame(100, 100))
+    classifier.reseed_damage()
+    state = frame(120, 100)
+    state.drivers[0].damage_accumulated_impact = 20
+    classifier.process([], state)
+    state.game_time = 121
+    event = impact(121)
+    event.magnitude = 2
+    assert classifier.process([event], state) == []
