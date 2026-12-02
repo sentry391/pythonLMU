@@ -33,17 +33,15 @@
 <script src="/app.js"></script>
 <script>
 async function tick() {
-    const health = await (await fetch("/health?_=" + Date.now())).text().catch(() => "");
-    const standings = await api("standings");
+    const [health, standings] = await Promise.all([request("/health"), api("standings")]);
     const ok = health === "OK";
     document.getElementById("healthDot").style.color = ok ? "#00FF66" : "#ff3838";
     const cars = standings && standings.length ? `${standings.length} coches en los datos` : "sin datos de clasificación todavía";
-    document.getElementById("healthText").textContent = ok
+    setText("healthText", ok
         ? `API conectada · ${cars}`
-        : "Servidor de datos no responde (¿la app está en ejecución?)";
+        : "Servidor de datos no responde (¿la app está en ejecución?)");
 }
-setInterval(tick, 2000);
-tick();
+poll(tick, 2000);
 </script>
 </body>
 </html>
