@@ -122,3 +122,60 @@ def test_explicit_category_rank_is_retained_when_leader_missing():
     vehicle.car_class_raw = "LMGT3"
     vehicle.position_in_class = 3
     assert position_metrics([vehicle])[25][0] == 3
+
+
+@pytest.mark.parametrize("intense, imminent, expected", [
+    (False, False, 12.0),
+    (True, False, 16.0),
+    (True, True, 20.0),
+])
+def test_sporting_shot_minimum(intense, imminent, expected):
+    from autopilot.driver_autopilot_core import DriverAutopilotCore
+    battle = SimpleNamespace(is_active=True, is_intense=intense,
+                             car1_id=3, car2_id=4,
+                             car1_class="Hypercar", car2_class="Hypercar")
+    prediction = SimpleNamespace(chaser_id=4, leader_id=3)
+    pilot = SimpleNamespace(
+        _use_enhanced=True,
+        _battle_tracker=SimpleNamespace(get_battle_for_car=lambda slot: battle),
+        _overtake_predictor=SimpleNamespace(
+            get_imminent_overtakes=lambda: [prediction] if imminent else []),
+        get_cars_from_buffer=lambda: [car(i, i, i * 0.3) for i in range(1, 5)],
+    )
+    assert DriverAutopilotCore._sporting_shot_minimum(pilot, 3) == expected
+
+
+def test_category_lead_battle_receives_extended_protection():
+    from autopilot.driver_autopilot_core import DriverAutopilotCore
+    cars = [car(1, 1, 0), car(25, 25, 80), car(26, 26, 80.4)]
+    for vehicle in cars[1:]:
+        vehicle.car_class_raw = "LMGT3"
+    battle = SimpleNamespace(is_active=True, is_intense=True,
+                             car1_id=25, car2_id=26,
+                             car1_class="LMGT3", car2_class="LMGT3")
+    pilot = SimpleNamespace(
+        _use_enhanced=True,
+        _battle_tracker=SimpleNamespace(get_battle_for_car=lambda slot: battle),
+        _overtake_predictor=None,
+        get_cars_from_buffer=lambda: cars,
+    )
+    assert DriverAutopilotCore._sporting_shot_minimum(pilot, 25) == 24.0
+    assert DriverAutopilotCore._sporting_shot_minimum(pilot, 26) == 24.0
+
+
+def test_shot_protection_blocks_early_switch():
+    from datetime import datetime, timedelta
+    from autopilot.driver_autopilot_core import DriverAutopilotCore
+    pilot = SimpleNamespace(
+        _last_focus_change_time=datetime.now() - timedelta(seconds=10),
+        _get_min_stay_time=lambda: 4.0,
+        _sporting_shot_minimum=lambda slot: 20.0,
+        _get_change_ratio=lambda: 1.2,
+        _random_mode=False,
+    )
+    assert not DriverAutopilotCore._should_change_car(pilot, 1, 2, 100, 50)
+    pilot._last_focus_change_time = datetime.now() - timedelta(seconds=21)
+    assert DriverAutopilotCore._should_change_car(pilot, 1, 2, 100, 50)
+    pilot._last_focus_change_time = datetime.now() - timedelta(seconds=10)
+    pilot._random_mode = True
+    assert DriverAutopilotCore._should_change_car(pilot, 1, 2, 100, 50)
