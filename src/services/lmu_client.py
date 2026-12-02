@@ -339,16 +339,22 @@ class LmuClient:
             logger.warning(f"[LMUClient] Failed to toggle replay: {e}")
             return False
     
-    def is_replay_active(self) -> bool:
-        """Check if replay is active - GET /rest/replay/isActive"""
+    def get_replay_status(self) -> Optional[bool]:
+        """Return True/False only for a confirmed response; None if unknown."""
         try:
             resp = self._session.get(f"{self.base_url}/rest/replay/isActive", timeout=self._timeout)
             if resp.status_code == 200:
-                return resp.text.lower() == "true"
+                value = resp.text.strip().lower()
+                if value in ("true", "false"):
+                    return value == "true"
         except Exception as e:
             logger.warning(f"[LMUClient] Failed to check replay status: {e}")
-        return False
-    
+        return None
+
+    def is_replay_active(self) -> bool:
+        """Legacy boolean interface; use get_replay_status for control decisions."""
+        return self.get_replay_status() is True
+
     def set_replay_time(self, seconds: float) -> bool:
         """Set replay time position - PUT /rest/watch/replaytime/{time}"""
         try:
