@@ -20,12 +20,20 @@ if exist "dist\LMUBroadcasting.exe" (
 )
 
 py -3.12 --version
-
-echo.
-echo Installing dependencies...
-py -3.12 -m pip install -r requirements.txt
+if errorlevel 1 goto failed
+py -3.12 -m pip check
+if errorlevel 1 goto failed
+py -3.12 -c "import imgui_bundle, requests, websockets, loguru, numpy, torch, sklearn, PyQt6.QtCore"
+if errorlevel 1 goto failed
 echo.
 echo Starting LMU Broadcasting...
 py -3.12 -m src.main_imgui
 
+if errorlevel 1 goto failed
 pause
+exit /b 0
+
+:failed
+echo Startup failed. Run install.bat if dependencies are missing.
+pause
+exit /b 1
