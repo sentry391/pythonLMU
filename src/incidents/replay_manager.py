@@ -127,6 +127,8 @@ class ReplayManager:
         self._diagnostics = shared_diagnostics()
         self._last_defer = None
         self._last_status = 'unset'
+        self._external_status = None
+        self._external_check_at = 0.0
 
     def _diag(self, action, event=None, **fields):
         event = event if event is not None else self._current_event
@@ -157,6 +159,16 @@ class ReplayManager:
     def set_autopilots(self, driver_autopilot=None, camera_autopilot=None) -> None:
         self._driver_autopilot = driver_autopilot
         self._camera_autopilot = camera_autopilot
+
+    def live_detection_allowed(self) -> bool:
+        return not self.is_replay_active() and self._external_status is False
+
+    def _poll_external_replay(self) -> bool:
+        now = time.monotonic()
+        if now >= self._external_check_at:
+            self._external_check_at = now + 1.0
+            self._external_status = self._replay_status()
+        return self._external_status is False
 
     # -- Queries ----------------------------------------------------------------
     def is_replay_active(self) -> bool:
@@ -307,6 +319,8 @@ class ReplayManager:
             self._set_state(ReplayState.RETURNING_TO_LIVE)
             self._timer = 0.0
             return
+        self._external_status = False
+        self._external_check_at = 0.0
         self._diag('live_restored')
         self._current_event = ReplayIncidentEvent()
         self._replay_retry_count = 0
@@ -343,6 +357,9 @@ class ReplayManager:
 
     # -- Tick -------------------------------------------------------------------
     def tick(self, delta_time: float, state: GameState) -> None:
+        # Never take ownership of an externally initiated replay while idle.
+        if not self.is_replay_active() and not self._poll_external_replay():
+            return
         # The replay cursor is not a live clock. Freeze the reference until live.
         if state.game_time > 0.0 and not self.is_replay_active():
             if self._current_game_time > 0 and state.game_time < self._current_game_time - 2.0:
