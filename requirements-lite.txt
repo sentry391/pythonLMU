@@ -1,0 +1,11 @@
+# Windows / Python 3.12: standard broadcasting without LSTM inference
+# Keep the remaining dependencies until the lightweight smoke test is verified.
+PyQt6>=6.6.0
+imgui_bundle>=1.92.4
+websockets>=12.0
+requests>=2.31.0
+loguru>=0.7.0
+numpy>=1.26.0
+scikit-learn>=1.3.0
+matplotlib>=3.8.0
+seaborn>=0.12.0
