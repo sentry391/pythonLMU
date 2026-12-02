@@ -45,12 +45,12 @@ jobs:
         run: |
           python -m pip install -r requirements-lite.txt pytest pytest-timeout
           python -m pip check
-      - name: Verify PyTorch is absent
-        run: python -c "import importlib.util; assert importlib.util.find_spec('torch') is None"
+      - name: Verify optional dependencies are absent
+        run: python -c "import importlib.util; assert all(importlib.util.find_spec(p) is None for p in ('torch', 'PyQt6', 'matplotlib', 'seaborn'))"
       - name: Import broadcasting entry point
-        run: python -c "import src.main_imgui; from autopilot.lstm_predictor import TORCH_AVAILABLE; assert not TORCH_AVAILABLE"
+        run: python -c "import src.main_imgui; from autopilot.lstm_predictor import TORCH_AVAILABLE; assert not TORCH_AVAILABLE; import src.main_autonomous; from core.metrics_dashboard import MATPLOTLIB_AVAILABLE; assert not MATPLOTLIB_AVAILABLE"
       - name: Test conventional broadcasting components
-        run: python -m pytest tests/test_broadcast_scoring.py tests/test_worker_lifecycle.py tests/test_camera_autopilot.py tests/test_driver_autopilot.py -m "not network and not skip_ci" --junitxml=lite-test-results.xml
+        run: python -m pytest tests/test_broadcast_scoring.py tests/test_worker_lifecycle.py tests/test_auto_replay_manager.py tests/test_camera_autopilot.py tests/test_driver_autopilot.py -m "not network and not skip_ci" --junitxml=lite-test-results.xml
       - name: Upload lightweight test results
         if: always()
         uses: actions/upload-artifact@v4
