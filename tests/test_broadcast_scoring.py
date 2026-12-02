@@ -104,3 +104,21 @@ def test_vectorized_proximity_includes_following_car():
     scores = scorer._vectorized_proximity(
         np.array([0.0, 0.4]), np.array([0.0, 0.4]), np.array([1, 2]))
     assert scores[0] == pytest.approx(1.0 - 0.4 / 3.0)
+
+
+def test_category_leaders_have_equal_position_priority():
+    from autopilot.class_position_scoring import position_metrics, sporting_position_score
+    cars = [car(1, 1, 0), car(2, 2, 1), car(25, 25, 80), car(26, 26, 81)]
+    for vehicle in cars[2:]:
+        vehicle.car_class_raw = "LMGT3"
+    metrics = position_metrics(cars)
+    assert sporting_position_score(*metrics[1]) == sporting_position_score(*metrics[25]) == 1.0
+    assert sporting_position_score(*metrics[2]) == sporting_position_score(*metrics[26])
+
+
+def test_explicit_category_rank_is_retained_when_leader_missing():
+    from autopilot.class_position_scoring import position_metrics
+    vehicle = car(25, 25, 80)
+    vehicle.car_class_raw = "LMGT3"
+    vehicle.position_in_class = 3
+    assert position_metrics([vehicle])[25][0] == 3
