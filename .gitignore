@@ -1,0 +1,45 @@
+# Entornos y virtualenvs
+pyLMUBroadcastin/
+venv/
+env/
+.venv/
+
+# Cachés de Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.idea/
+.vs/
+.vscode/
+
+# Artefactos generados
+data/telemetry_snapshots/
+logs/
+reports/
+models/**/experiences.json
+*.accdb.laccdb
+
+# Artefactos de diagnóstico sueltos en la raíz
+code*.txt
+diag*.txt
+has.txt
+tmp_cur.txt
+t_*.txt
+prompt*.txt
+prompt-impactos.TXT
+instrucciones replay.txt
+smoke*.ini
+# Local archives and generated learning artifacts
+archive/
+data/lstm_training/
+/models/
+/src/models/**/*.pkl
+/src/models/**/experiences.json
+*.joblib
+*.pt
+build/
+dist/
+*.egg-info/
+.env
+.env.*
