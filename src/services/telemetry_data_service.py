@@ -45,6 +45,8 @@ class TelemetryDataService:
 
         # Incident engine (port of the C++ broadcast incident pipeline)
         self._incident_detector = IncidentDetector()
+        self._live_gate = None
+        self._detection_suspended = False
 
         # Race monitors (track limits + fuel strategy)
         self._track_limits_monitor = TrackLimitsMonitor()
@@ -137,6 +139,24 @@ class TelemetryDataService:
                 self._thread = None
         logger.info("[Telemetry] Stopped")
 
+    def set_live_gate(self, gate: Callable[[], bool]):
+        """Local application replay ownership gate (no network polling)."""
+        self._live_gate = gate
+
+    def _analyze_live_state(self, game_state):
+        if self._live_gate is not None and self._live_gate() is not True:
+            self._detection_suspended = True
+            return
+        if self._detection_suspended:
+            self._incident_detector.reseed()
+            self._track_limits_monitor.reset()
+            self._fuel_monitor.reset()
+            self._detection_suspended = False
+        for inc in self._incident_detector.analyze(game_state):
+            self._dispatch_incident(inc, game_state.game_time)
+        self._track_limits_monitor.analyze(game_state)
+        self._fuel_monitor.analyze(game_state)
+
     async def _update_loop(self):
         """Main update loop"""
         while self._running:
@@ -149,14 +169,7 @@ class TelemetryDataService:
                 # the legacy raw check_impacts() heuristic.
                 game_state = self._reader.get_game_state()
                 if game_state is not None:
-                    incidents = self._incident_detector.analyze(game_state)
-                    for inc in incidents:
-                        self._dispatch_incident(inc, game_state.game_time)
-
-                    # Race monitors: track limits + fuel strategy. Each monitor
-                    # dispatches to its own registered listeners.
-                    self._track_limits_monitor.analyze(game_state)
-                    self._fuel_monitor.analyze(game_state)
+                    self._analyze_live_state(game_state)
 
                 await asyncio.sleep(0.1)  # 10 Hz update rate
             except asyncio.CancelledError:
