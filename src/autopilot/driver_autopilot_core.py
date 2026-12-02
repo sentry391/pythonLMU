@@ -292,6 +292,8 @@ class DriverAutopilotCore:
         
         since_last_change = (datetime.now() - self._last_focus_change_time).total_seconds()
         min_stay = self._get_min_stay_time()
+        if current_score > 0 and not self._random_mode:
+            min_stay = max(min_stay, self._sporting_shot_minimum(current_car_id))
         
         if since_last_change < min_stay:
             return False
@@ -306,6 +308,22 @@ class DriverAutopilotCore:
         
         return should_change
     
+    def _sporting_shot_minimum(self, slot_id: int) -> float:
+        """Protect a developing sporting story without holding a shot forever."""
+        if not self._use_enhanced:
+            return 0.0
+        minimum = 0.0
+        if self._battle_tracker:
+            battle = self._battle_tracker.get_battle_for_car(slot_id)
+            if battle and battle.is_active:
+                minimum = 16.0 if battle.is_intense else 12.0
+        if self._overtake_predictor:
+            for prediction in self._overtake_predictor.get_imminent_overtakes():
+                if slot_id in (prediction.chaser_id, prediction.leader_id):
+                    minimum = max(minimum, 20.0)
+                    break
+        return minimum
+
     def _get_min_stay_time(self) -> float:
         """Get minimum stay time based on phase."""
         if not self._use_enhanced or not self._phase_calculator:
