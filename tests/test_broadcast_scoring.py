@@ -290,3 +290,31 @@ def test_pack_protects_shot_even_without_pair():
     pilot = SimpleNamespace(_use_enhanced=True, _battle_tracker=tracker,
                             _overtake_predictor=None, get_cars_from_buffer=lambda: cars)
     assert DriverAutopilotCore._sporting_shot_minimum(pilot, 1) == 18.0
+
+
+def test_camera_protection_restarts_at_driver_focus_change():
+    from datetime import datetime, timedelta
+    from autopilot.camera_autopilot import CameraAutopilot
+    now = datetime.now()
+    director = SimpleNamespace(is_active=True, last_focus_slot=7,
+                               _last_focus_change_time=now - timedelta(seconds=2),
+                               _sporting_shot_minimum=lambda slot: 20.0)
+    pilot = SimpleNamespace(_driver_autopilot=director,
+                            _last_switch_time=now - timedelta(seconds=30))
+    assert CameraAutopilot._sporting_camera_hold(pilot, "battle")
+    for situation in ("incident", "fcy", "pit_stop"):
+        assert not CameraAutopilot._sporting_camera_hold(pilot, situation)
+    director._last_focus_change_time = now - timedelta(seconds=25)
+    assert not CameraAutopilot._sporting_camera_hold(pilot, "battle")
+
+
+def test_failed_camera_switch_preserves_previous_angle_and_timestamp():
+    from datetime import datetime, timedelta
+    from autopilot.camera_autopilot import CameraAutopilot
+    previous = datetime.now() - timedelta(seconds=30)
+    pilot = SimpleNamespace(_client=SimpleNamespace(change_camera=lambda *a, **k: False),
+                            _current_camera="SWINGMAN", _last_switch_time=previous,
+                            _feature_extractor=None)
+    assert CameraAutopilot._switch_camera(pilot, "CIRCUITO") is False
+    assert pilot._current_camera == "SWINGMAN"
+    assert pilot._last_switch_time == previous
