@@ -314,9 +314,12 @@ class DriverAutopilotCore:
             return 0.0
         minimum = 0.0
         if self._battle_tracker:
+            pack_size = getattr(self._battle_tracker, 'get_pack_size', None)
+            if callable(pack_size) and pack_size(slot_id) >= 3:
+                minimum = 18.0
             battle = self._battle_tracker.get_battle_for_car(slot_id)
             if battle and battle.is_active:
-                minimum = 16.0 if battle.is_intense else 12.0
+                minimum = max(minimum, 16.0 if battle.is_intense else 12.0)
                 cars = self.get_cars_from_buffer()
                 metrics = position_metrics(cars)
                 ranks = [metrics.get(participant, (0, 0, 0))[0]
