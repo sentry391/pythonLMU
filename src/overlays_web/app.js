@@ -1,12 +1,41 @@
 // LMU Broadcasting - shared helpers for web overlays
-async function api(path) {
+async function request(path) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
     try {
-        const res = await fetch(`/api/${path}?_=${Date.now()}`);
+        const res = await fetch(path, {cache: "no-store", signal: controller.signal});
         if (!res.ok) return null;
-        return await res.json();
+        return path.startsWith("/api/") ? await res.json() : await res.text();
     } catch (e) {
         return null;
+    } finally {
+        clearTimeout(timeout);
     }
+}
+
+async function api(path) {
+    return request(`/api/${path}`);
+}
+
+// Schedule the next poll only after the current one finishes.
+function poll(tick, interval) {
+    async function run() {
+        const started = performance.now();
+        try {
+            await tick();
+        } catch (error) {
+            console.warn("Overlay update failed", error);
+        } finally {
+            setTimeout(run, Math.max(100, interval - (performance.now() - started)));
+        }
+    }
+    run();
+}
+
+function setText(id, value) {
+    const el = document.getElementById(id);
+    const text = String(value == null ? "" : value);
+    if (el && el.textContent !== text) el.textContent = text;
 }
 
 function esc(str) {
