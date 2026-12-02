@@ -134,6 +134,8 @@ class CameraAutopilot:
         self._active = False
         self._current_camera = "CIRCUITO"  # Default camera (LMU standard)
         self._last_switch_time = datetime.now()
+        self._pending_camera = None
+        self._pending_camera_count = 0
         self._is_full_course_yellow = False
         self._impact_detected = False
         self._last_impact_time = 0
@@ -362,8 +364,7 @@ class CameraAutopilot:
                     continue
                 
                 # Switch if: minimum cooldown passed AND camera is different
-                if (elapsed > self._min_switch_cooldown and camera != self._current_camera
-                        and not self._sporting_camera_hold(situation)
+                if (self._camera_change_warranted(camera, situation)
                         and self._automatic_camera_allowed()):
                     logger.info(f"[CameraAutopilot] Switching: {self._current_camera} -> {camera}")
                     self._switch_camera(camera)
@@ -555,6 +556,26 @@ class CameraAutopilot:
         
         return selected
     
+    def _camera_change_warranted(self, camera: str, situation: str) -> bool:
+        """Debounce ordinary camera proposals; special situations retain priority."""
+        if camera == self._current_camera:
+            self._pending_camera = None
+            self._pending_camera_count = 0
+            return False
+        elapsed = (datetime.now() - self._last_switch_time).total_seconds()
+        if situation in ("incident", "fcy", "pit_stop"):
+            self._pending_camera = None
+            self._pending_camera_count = 0
+            return elapsed >= self._min_switch_cooldown
+        if camera != self._pending_camera:
+            self._pending_camera = camera
+            self._pending_camera_count = 1
+        else:
+            self._pending_camera_count = min(2, self._pending_camera_count + 1)
+        return (self._pending_camera_count >= 2
+                and elapsed >= max(20.0, self._min_switch_cooldown)
+                and not self._sporting_camera_hold(situation))
+
     def _sporting_camera_hold(self, situation: str) -> bool:
         """Keep the current angle during an early protected sporting shot."""
         if situation in ("incident", "fcy", "pit_stop"):
@@ -589,6 +610,8 @@ class CameraAutopilot:
         if success:
             self._current_camera = camera
             self._last_switch_time = datetime.now()
+            self._pending_camera = None
+            self._pending_camera_count = 0
             
             # Update feature extractor for ML
             if self._feature_extractor:
@@ -702,13 +725,16 @@ class CameraAutopilot:
                 features['time_since_camera_change'] = time_since_change
                 
                 # Get camera and interval from ML
-                camera, decision_source = self._decide_with_learning(features, cars)
+                situation = self._analyze_situation()
+                if situation in ('incident', 'fcy', 'pit_stop'):
+                    camera, decision_source = self._select_camera(situation), 'sporting_override'
+                else:
+                    camera, decision_source = self._decide_with_learning(features, cars)
                 interval = self._get_ml_interval(features)
                 
                 # Check time since last change (minimum cooldown seconds)
                 time_since_change = time.time() - self._last_camera_change_time
-                if (time_since_change >= self._min_switch_cooldown and camera != self._current_camera
-                        and not self._sporting_camera_hold(self._analyze_situation())
+                if (self._camera_change_warranted(camera, situation)
                         and self._automatic_camera_allowed()):
                     if not self._switch_camera(camera):
                         self._stop_event.wait(interval)
@@ -793,7 +819,8 @@ class CameraAutopilot:
                     self._current_camera
                 )
                 
-                if predicted_camera and confidence >= self._ml_confidence_threshold:
+                if (predicted_camera and confidence > 0 and confidence >= self._ml_confidence_threshold
+                        and predicted_camera in Cameras.get_all_names()):
                     self._stats['ml_decisions'] += 1
                     return predicted_camera, "ml"
                     
