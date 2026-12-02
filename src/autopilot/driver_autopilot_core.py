@@ -257,7 +257,7 @@ class DriverAutopilotCore:
         gap_rear = 0.0
         for c in cars:
             if c.position == car.position + 1:
-                gap_rear = car.time_behind_leader - c.time_behind_leader
+                gap_rear = c.time_behind_leader - car.time_behind_leader
                 break
         
         closest = gap_front if gap_front > 0 else 3.0
