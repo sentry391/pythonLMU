@@ -66,16 +66,55 @@ class IncidentClassifier:
     def __init__(self) -> None:
         self._last_emit: Dict[int, EmitStamp] = {}
         self._score_engine = IncidentScoreEngine()
+        self._damage_baseline = {}
+        self._recent_damage = {}
 
     def reset(self) -> None:
         self._last_emit.clear()
+        self._damage_baseline.clear()
+        self._recent_damage.clear()
 
     def reset_driver(self, driver_id: int) -> None:
         self._last_emit.pop(driver_id, None)
+        self._damage_baseline.pop(driver_id, None)
+        self._recent_damage.pop(driver_id, None)
+
+    def reseed_damage(self) -> None:
+        self._damage_baseline.clear()
+        self._recent_damage.clear()
+
+    def _update_damage(self, state: GameState) -> None:
+        active = {d.id for d in state.drivers}
+        for slot in list(self._damage_baseline):
+            if slot not in active:
+                self._damage_baseline.pop(slot, None)
+                self._recent_damage.pop(slot, None)
+        for d in state.drivers:
+            snapshot = (d.damage_accumulated_impact, tuple(d.dent_severity),
+                        d.has_detached_parts, tuple(d.wheel_detached))
+            previous = self._damage_baseline.get(d.id)
+            self._damage_baseline[d.id] = snapshot
+            if previous is None or d.is_pitting or d.in_garage_stall or d.pit_state in (2, 3, 4):
+                self._recent_damage.pop(d.id, None)
+                continue
+            delta = max(0.0, snapshot[0] - previous[0])
+            dent = any(new >= C.DAMAGE_DENT_SEVERE and new > old
+                       for new, old in zip(snapshot[1], previous[1]))
+            detached = ((snapshot[2] and not previous[2]) or
+                        any(new and not old for new, old in zip(snapshot[3], previous[3])))
+            old = self._recent_damage.get(d.id)
+            if old and state.game_time - old[0] > C.IMPACT_FRESH_SECONDS:
+                self._recent_damage.pop(d.id, None)
+                old = None
+            if delta > 0 or dent or detached:
+                self._recent_damage[d.id] = (
+                    state.game_time, delta + (old[1] if old else 0.0),
+                    dent or bool(old and old[2]), detached or bool(old and old[3]))
 
     def process(self, raw: List[Incident], state: GameState) -> List[Incident]:
         out: List[Incident] = []
         drivers: Dict[int, DriverInfo] = {d.id: d for d in state.drivers}
+        self._update_damage(state)
         # Track recovery even on frames without new evidence.
         for driver_id in list(self._last_emit):
             d = drivers.get(driver_id)
@@ -102,6 +141,9 @@ class IncidentClassifier:
             has_stopped = False
             has_wheel_lock = False
             is_car_contact = False
+            involved = set()
+            physical_impact = False
+            heuristic_mag = 0.0
             impact_mag = 0.0
             impact_time = 0.0
             spin_mag = 0.0
@@ -115,9 +157,14 @@ class IncidentClassifier:
                     has_impact = True
                     if e.involved_drivers:
                         is_car_contact = True
+                        involved.update(e.involved_drivers)
+                    if e.type == IncidentType.IMPACT:
+                        physical_impact = True
+                    else:
+                        heuristic_mag = max(heuristic_mag, e.magnitude)
                     if e.type == IncidentType.ACCIDENT:
                         has_raw_accident = True
-                    if e.magnitude > impact_mag:
+                    if e.type == IncidentType.IMPACT and e.magnitude > impact_mag:
                         impact_mag = e.magnitude
                         if length(e.world_pos) > 0.0:
                             impact_pos = e.world_pos
@@ -161,12 +208,14 @@ class IncidentClassifier:
 
             d: Optional[DriverInfo] = drivers.get(id_)
 
-            detached_state = d is not None and _has_detached_state(d)
-            strong_damage = d is not None and (
-                d.damage_accumulated_impact >= C.ACCIDENT_CORROBORATION_DAMAGE or
-                _dent_max_of(d) >= C.DAMAGE_DENT_SEVERE)
-            real_body_damage = d is not None and (
-                _dent_max_of(d) >= C.DAMAGE_DENT_SEVERE or _has_detached_state(d))
+            damage = self._recent_damage.get(id_)
+            if damage and abs(state.game_time - damage[0]) > C.IMPACT_FRESH_SECONDS:
+                damage = None
+            damage_delta = damage[1] if damage else 0.0
+            new_dent = bool(damage and damage[2])
+            detached_state = bool(damage and damage[3])
+            strong_damage = damage_delta >= C.ACCIDENT_CORROBORATION_DAMAGE or new_dent
+            real_body_damage = new_dent or detached_state
             stopped_state = has_stopped or (d is not None and
                 d.speed < C.STOPPED_SPEED and not d.is_pitting and
                 d.status == DriverStatus.RUNNING)
@@ -182,7 +231,7 @@ class IncidentClassifier:
                              (strong_damage or detached_state or stopped_state)))
                 if eligible:
                     primary = IncidentType.ACCIDENT
-                    mag = impact_mag
+                    mag = impact_mag if physical_impact else heuristic_mag
                 else:
                     ignore_reason = "LIGHT_IMPACT_WITHOUT_ADDITIONAL_EVIDENCE"
             elif has_spin and spin_mag >= C.SPIN_PRIMARY_MIN_MAGNITUDE and real_body_damage:
@@ -235,6 +284,7 @@ class IncidentClassifier:
             inc.game_time = impact_time if impact_time > 0.0 else (src.game_time if src else state.game_time)
             inc.magnitude = mag
             inc.active = True
+            inc.involved_drivers = sorted(involved - {id_})
             if length(impact_pos) > 0.0:
                 inc.world_pos = impact_pos
             elif d is not None:
@@ -242,7 +292,7 @@ class IncidentClassifier:
             elif src is not None:
                 inc.world_pos = src.world_pos
 
-            if has_impact:
+            if physical_impact:
                 inc.modifiers.append(IncidentType.IMPACT)
             if has_off_track:
                 inc.modifiers.append(IncidentType.OFF_TRACK)
@@ -250,7 +300,7 @@ class IncidentClassifier:
                 inc.modifiers.append(IncidentType.MECHANICAL)
             if has_spin:
                 inc.modifiers.append(IncidentType.SPIN)
-            if has_damage:
+            if strong_damage or detached_state:
                 inc.modifiers.append(IncidentType.DAMAGE)
             if detached_state and IncidentType.DAMAGE not in inc.modifiers:
                 inc.modifiers.append(IncidentType.DAMAGE)
@@ -268,7 +318,11 @@ class IncidentClassifier:
                     desc += f" {_modifier_name(m)}"
             inc.description = desc
 
-            res = self._score_engine.evaluate(inc, d, state)
+            res = self._score_engine.evaluate(inc, d, state,
+                                              damage_delta=damage_delta,
+                                              new_detached=detached_state,
+                                              physical_impact=physical_impact)
+            self._recent_damage.pop(id_, None)
             inc.score = res.score
             inc.severity = res.severity
             inc.replay_priority = res.replay_priority
