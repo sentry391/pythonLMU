@@ -1672,7 +1672,7 @@ class LMUSharedMemoryReader:
         if state.game_time > 0.0:
             freshest_et = state.game_time - C.IMPACT_FRESH_SECONDS
             for d in drivers:
-                d.has_impact = d.last_impact_et > 0.0 and d.last_impact_et >= freshest_et
+                d.has_impact = 0.0 < d.last_impact_et <= state.game_time + 0.1 and d.last_impact_et >= freshest_et
 
         state.drivers = drivers
         return state
