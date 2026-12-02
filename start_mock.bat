@@ -11,7 +11,7 @@ py -3.12 --version
 if errorlevel 1 goto failed
 py -3.12 -m pip check
 if errorlevel 1 goto failed
-py -3.12 -c "import imgui_bundle, requests, websockets, loguru, numpy, torch, sklearn, PyQt6.QtCore"
+py -3.12 -c "import imgui_bundle, requests, websockets, loguru, numpy, sklearn, PyQt6.QtCore"
 if errorlevel 1 goto failed
 echo.
 echo Starting LMU Broadcasting with demo data...
