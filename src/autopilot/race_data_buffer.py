@@ -167,6 +167,7 @@ class RaceDataProducer:
         self._thread: Optional[threading.Thread] = None
         self._running = False
         self._lock = threading.Lock()
+        self._stop_event = threading.Event()
         
     def start(self):
         """Start the producer thread."""
@@ -174,6 +175,9 @@ class RaceDataProducer:
             if self._running:
                 return
             
+            if self._thread is not None and self._thread.is_alive():
+                raise RuntimeError("Previous race data producer has not stopped")
+            self._stop_event.clear()
             self._running = True
             self._buffer.set_producer_active(True)
             self._thread = threading.Thread(target=self._run, daemon=True)
@@ -186,11 +190,15 @@ class RaceDataProducer:
                 return
             
             self._running = False
+            self._stop_event.set()
             self._buffer.set_producer_active(False)
-            
-        if self._thread:
-            self._thread.join(timeout=2.0)
-            self._thread = None
+            worker = self._thread
+
+        if worker and worker is not threading.current_thread():
+            worker.join(timeout=2.0)
+        with self._lock:
+            if self._thread is worker and worker is not None and not worker.is_alive():
+                self._thread = None
     
     def _run(self):
         """Main producer loop."""
@@ -199,13 +207,14 @@ class RaceDataProducer:
                 cars = self._race_data.get_latest_race_data()
                 session_info = self._race_data.get_session_info()
                 
-                self._buffer.write(cars, session_info)
+                if not self._stop_event.is_set():
+                    self._buffer.write(cars, session_info)
                 
             except Exception as e:
                 import logging
                 logging.getLogger(__name__).warning(f"[RaceDataProducer] Error: {e}")
             
-            time.sleep(self._poll_interval)
+            self._stop_event.wait(self._poll_interval)
     
     @property
     def is_running(self) -> bool:
