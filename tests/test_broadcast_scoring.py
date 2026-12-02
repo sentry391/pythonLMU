@@ -179,3 +179,38 @@ def test_shot_protection_blocks_early_switch():
     pilot._last_focus_change_time = datetime.now() - timedelta(seconds=10)
     pilot._random_mode = True
     assert DriverAutopilotCore._should_change_car(pilot, 1, 2, 100, 50)
+
+
+def test_class_coverage_retains_previous_screen_time():
+    from autopilot.class_focus_tracker import ClassFocusTracker
+    tracker = ClassFocusTracker()
+    tracker.on_focus_changed("Hypercar", None)
+    tracker.update_compensations(["Hypercar", "GT3"], 30.0)
+    tracker.on_focus_changed("GT3", "Hypercar")
+    tracker.update_compensations(["Hypercar", "GT3"], 10.0)
+    percentages = tracker.get_focus_percentages()
+    assert percentages["Hypercar"] == pytest.approx(75.0)
+    assert percentages["GT3"] == pytest.approx(25.0)
+    assert -0.15 <= tracker.get_adjustment("Hypercar") <= 0.25
+    assert tracker.get_adjustment("LMP3") == 0.0
+    tracker.reset()
+    assert sum(tracker.get_focus_percentages().values()) == 0
+    assert tracker.get_adjustment("GT3") == 0.0
+
+
+def test_class_compensation_independent_of_update_frequency():
+    from autopilot.class_focus_tracker import ClassFocusTracker
+    tracker = ClassFocusTracker()
+    for _ in range(8):
+        tracker.update_compensations(["GT3"], 0.1)
+    assert tracker.get_adjustment("GT3") == pytest.approx(0.01)
+
+
+@pytest.mark.parametrize("status, allowed", [(False, True), (True, False), (None, False)])
+def test_camera_requires_confirmed_live_mode(status, allowed):
+    from autopilot.camera_autopilot import CameraAutopilot
+    pilot = SimpleNamespace(_paused=False,
+                            _client=SimpleNamespace(get_replay_status=lambda: status))
+    assert CameraAutopilot._automatic_camera_allowed(pilot) is allowed
+    pilot._paused = True
+    assert not CameraAutopilot._automatic_camera_allowed(pilot)
