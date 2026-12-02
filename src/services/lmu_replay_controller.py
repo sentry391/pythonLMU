@@ -30,3 +30,6 @@ class LmuReplayController(ReplayController):
         if driver_id < 0:
             return False
         return bool(self._client.change_camera(cam, slot_id=int(driver_id), cycle=False))
+
+    def get_focused_driver(self):
+        return self._client.get_current_focused()
