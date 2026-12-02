@@ -143,22 +143,24 @@ class FlakyController(FakeController):
         return super().is_replay_active()
 
 
-def test_controller_exception_still_restores_autopilots():
+def test_controller_exception_keeps_autopilots_paused_until_live():
     dap = FakeAutopilot()
     cap = FakeAutopilot()
     mgr = ReplayManager()
     ctrl = FlakyController()
     mgr.set_controller(ctrl)
     mgr.set_autopilots(dap, cap)
-    mgr.get_config().duration_seconds = 0.5
     mgr.trigger_manual_replay(5.0, driver_id=2)
-    assert dap.active is False and cap.active is False
-    # Runs through the whole cycle while the controller keeps raising.
     _run(mgr, ctrl, 30.0)
-    assert mgr.get_state() in (ReplayState.COOLDOWN, ReplayState.IDLE)
-    assert dap.active is True and cap.active is True
-    assert dap.stopped == 1 and dap.started == 1
-    assert cap.stopped == 1 and cap.started == 1
+    assert mgr.get_state() == ReplayState.RETURNING_TO_LIVE
+    assert not dap.active and not cap.active
+    assert ctrl.toggles == 0
+    ctrl.failing_states.clear()
+    _run(mgr, ctrl, 2.0)
+    assert ctrl.replay_active is False
+    assert mgr.get_state() == ReplayState.COOLDOWN
+    assert dap.active and cap.active
+    assert dap.started == cap.started == 1
 
 
 class FailOnceAutopilot(FakeAutopilot):
@@ -272,3 +274,30 @@ def test_seek_failure_retries_then_continues_without_abort():
     assert mgr.get_state() == ReplayState.PLAYING
     assert mgr.is_replay_active() is True
     assert len(ctrl.times) == MAX_REPLAY_RETRIES
+
+def test_queue_discards_out_of_history_incident():
+    mgr = ReplayManager()
+    mgr.set_controller(FakeController())
+    mgr.get_config().max_replay_depth = 60.0
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=3, game_time=100.0, priority=5))
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=4, game_time=480.0, priority=1))
+    mgr.tick(0.1, GameState(game_time=500.0))
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+    assert mgr.get_current_event().driver_id == 4
+
+
+def test_toggle_success_without_live_confirmation_does_not_resume():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    dap = FakeAutopilot()
+    mgr.set_controller(ctrl)
+    mgr.set_autopilots(dap)
+    mgr.trigger_manual_replay(5.0, driver_id=2)
+    _run(mgr, ctrl, 5.0)
+    ctrl.toggle_replay_mode = lambda: True
+    mgr.abort_replay()
+    assert mgr.get_state() == ReplayState.RETURNING_TO_LIVE
+    assert not dap.active
+    ctrl.replay_active = False
+    _run(mgr, ctrl, 1.0)
+    assert dap.active
