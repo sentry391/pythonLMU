@@ -836,7 +836,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
     
     # ============== CANDIDATE SELECTION ==============
     
-    def _select_candidate(self, candidates: Optional[List[AutopilotCandidate]] = None) -> Optional[AutopilotCandidate]:
+    def _select_candidate(self, candidates: Optional[List[AutopilotCandidate]] = None, allow_ml: bool = True) -> Optional[AutopilotCandidate]:
         """Select best candidate to focus on.
 
         Accepts an optional pre-computed candidate list so callers that already
@@ -862,7 +862,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 return None
         
         # Use ML if enabled
-        if self._learning_enabled and self._learning_engine:
+        if allow_ml and self._learning_enabled and self._learning_engine:
             ml_candidate = self._select_with_ml(candidates)
             if ml_candidate:
                 with self._stats_lock:
@@ -925,7 +925,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 candidate_slots
             )
             
-            if predicted_slot and confidence >= self._ml_confidence_threshold:
+            if predicted_slot is not None and confidence > 0.0 and confidence >= self._ml_confidence_threshold:
                 # Find candidate with predicted slot and verify it's not stopped/pitting
                 for c in candidates:
                     if c.slot_id == predicted_slot:
@@ -1151,7 +1151,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                             logger.debug(f"[DriverAutopilot] LSTM adjustment error: {e}")
                     
                     # Use selection logic from _select_candidate instead of always taking first
-                    candidate = self._select_candidate(candidates=candidates)
+                    candidate = self._select_candidate(candidates=candidates, allow_ml=not is_replay)
                     if not candidate:
                         logger.debug("[DriverAutopilot] No candidate selected")
                         time.sleep(self._interval)
@@ -1189,7 +1189,13 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                             )
                     
                     if candidate.slot_id != self._last_focus_slot and should_change:
-                        logger.info(f"[DriverAutopilot] CHANGING to slot {candidate.slot_id}")
+                        logger.info(
+                            "[DriverAutopilot] CHANGING to slot {} from {} | score={:.2f} "
+                            "previous_score={:.2f} class={} position={} candidates={}",
+                            candidate.slot_id, self._last_focus_slot, candidate.score,
+                            current_score, candidate.car_class, candidate.position,
+                            [(c.slot_id, round(c.score, 2)) for c in candidates[:5]],
+                        )
                         self._save_previous_state()
                         self._focus_on_car(candidate.slot_id)
                         
