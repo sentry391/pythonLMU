@@ -308,6 +308,16 @@ class DriverAutopilotCore:
         
         return should_change
     
+    def sporting_replay_protection_remaining(self) -> float:
+        """Remaining protection of the current live sporting shot, in seconds."""
+        slot = self.last_focus_slot
+        if not self.is_active or slot is None or slot < 0:
+            return 0.0
+        elapsed = max(0.0, (datetime.now() - self._last_focus_change_time).total_seconds())
+        if elapsed >= 24.0:
+            return 0.0
+        return max(0.0, self._sporting_shot_minimum(slot) - elapsed)
+
     def _sporting_shot_minimum(self, slot_id: int) -> float:
         """Protect a developing sporting story without holding a shot forever."""
         if not self._use_enhanced:
