@@ -1,11 +1,11 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-py -3.12 --version
+call "%~dp0find_python.bat"
 if errorlevel 1 goto failed
-py -3.12 -m pip install -r requirements.txt
+%LMU_PY% -m pip install -r requirements.txt
 if errorlevel 1 goto failed
-py -3.12 -m pip check
+%LMU_PY% -m pip check
 if errorlevel 1 goto failed
 echo Installation complete.
 pause
