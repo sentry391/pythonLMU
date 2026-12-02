@@ -88,6 +88,9 @@ class BattleTracker:
     def update_battles(self, cars: List[RaceCar], car_metrics: Dict = None):
         """Update battles based on current car positions"""
         if not cars:
+            self._battles.clear()
+            self._car_to_battle.clear()
+            self._previous_positions.clear()
             return
         
         # Filter to only cars on track - ignore cars in pits/garage
@@ -104,9 +107,9 @@ class BattleTracker:
             if car.slot_id not in self._previous_positions:
                 self._previous_positions[car.slot_id] = car.position
         
-        self._detect_new_battles(adapted_cars)
         self._update_existing_battles(adapted_cars)
         self._remove_inactive_battles(adapted_cars)
+        self._detect_new_battles(adapted_cars)
         
         self._previous_positions = current_positions
     
@@ -128,7 +131,9 @@ class BattleTracker:
                         car1_name=car_a.driver_name,
                         car2_name=car_b.driver_name,
                         car1_class=car_a.car_class_raw or "",
-                        car2_class=car_b.car_class_raw or ""
+                        car2_class=car_b.car_class_raw or "",
+                        gap_history=[gap],
+                        is_intense=gap < 0.5,
                     )
                     self._battles[car_a.slot_id] = battle
                     self._car_to_battle[car_a.slot_id] = car_a.slot_id
@@ -143,7 +148,11 @@ class BattleTracker:
             car2 = cars_dict.get(battle.car2_id)
             
             if car1 and car2:
-                gap = self._get_gap(car1, car2)
+                ahead, behind = sorted((car1, car2), key=lambda c: c.position)
+                gap = self._get_gap(ahead, behind)
+                if not 0 < gap <= self._battle_threshold * 2:
+                    battle.is_active = False
+                    continue
                 battle.gap_history.append(gap)
                 if len(battle.gap_history) > 20:
                     battle.gap_history.pop(0)
@@ -161,6 +170,10 @@ class BattleTracker:
             battle = self._battles[car_id]
             if battle.car1_id not in active_car_ids or battle.car2_id not in active_car_ids:
                 battle.is_active = False
+            if not battle.is_active:
+                self._battles.pop(car_id, None)
+                self._car_to_battle.pop(battle.car1_id, None)
+                self._car_to_battle.pop(battle.car2_id, None)
     
     def _get_gap(self, car_a: RaceCar, car_b: RaceCar) -> float:
         """Calculate gap between two cars"""
@@ -179,8 +192,9 @@ class BattleTracker:
     
     def get_battle_for_car(self, car_id: int) -> Optional[Battle]:
         """Get active battle involving a specific car"""
-        if car_id in self._battles:
-            battle = self._battles[car_id]
+        battle_id = self._car_to_battle.get(car_id)
+        if battle_id in self._battles:
+            battle = self._battles[battle_id]
             if battle.is_active:
                 return battle
         return None
