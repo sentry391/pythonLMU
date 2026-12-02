@@ -228,7 +228,7 @@ class AutonomousBroadcastingSystem:
             LmuReplayController(self._client, CameraSystem(self._client)))
         self._replay_manager.set_autopilots(self._driver_autopilot, self._camera_autopilot)
         self._replay_manager.get_config().auto_replay_enabled = self._autoreplay_enabled
-        self._telemetry.set_live_gate(lambda: not self._replay_manager.is_replay_active())
+        self._telemetry.set_live_gate(self._replay_manager.live_detection_allowed)
         logger.info(f"[System] Auto replay {'ENABLED' if self._autoreplay_enabled else 'DISABLED'}")
 
         # Telemetry impact handler (single accident detection source)
