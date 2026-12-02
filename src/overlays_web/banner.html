@@ -25,16 +25,14 @@ let lastEvents = "";
 let lastEventShown = null;
 
 function banner(title, msg, sub, color) {
-    document.getElementById("bannerType").textContent = title;
-    document.getElementById("bannerMsg").textContent = msg;
-    document.getElementById("bannerSub").textContent = sub;
+    setText("bannerType", title);
+    setText("bannerMsg", msg);
+    setText("bannerSub", sub);
     document.getElementById("bannerAccent").style.background = color || "#FFD700";
 }
 
 async function tick() {
-    const events = await api("events");
-    const session = await api("session");
-    const standings = await api("standings");
+    const [events, session, standings] = await Promise.all([api("events"), api("session"), api("standings")]);
 
     const key = events && events.length ? JSON.stringify(events[0]) : "";
     if (key && key !== lastEvents) {
@@ -46,10 +44,10 @@ async function tick() {
                       ev.type === "OffTrack" ? "#FFAA00" : "#FFD700";
         let msg = `${ev.driver_name || ""}${ev.car_class ? " (" + ev.car_class + ")" : ""}`;
         banner(`ALERT ${type}`, msg, ev.description || "", color);
-        lastEventShown = { title: `ALERT ${type}`, color: color };
-    } else if (!key && (!lastEventShown || Date.now() - (lastEventShown.at || 0) > 8000)) {
+        lastEventShown = { title: `ALERT ${type}`, color: color, at: Date.now() };
+    } else if (!lastEventShown || Date.now() - lastEventShown.at > 8000) {
         lastEventShown = null;
-        lastEvents = "";
+        if (!key && events !== null) lastEvents = "";
         // Default info banner
         const sub = [];
         let lap = "";
@@ -71,15 +69,13 @@ async function tick() {
             banner("LMU BROADCASTING", "Esperando datos de la carrera...", sub.join("  │  "), "#808080");
         }
     }
-    if (lastEventShown) lastEventShown.at = Date.now();
 
     if (session && session.elapsed > 0) {
         let rem = fmtRemaining(session.remaining);
         patch("bannerTime", `ELAPSED ${fmtElapsed(session.elapsed)}  |  REMAINING ${rem}`);
     }
 }
-setInterval(tick, 1000);
-tick();
+poll(tick, 1000);
 </script>
 </body>
 </html>
