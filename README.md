@@ -15,6 +15,21 @@ py -3.12 -m pip install -r requirements.txt
 py -3.12 -m src.main_imgui
 ```
 
+## Lightweight installation (experimental)
+
+For conventional broadcasting without PyTorch/LSTM inference, use a separate Python 3.12 virtual environment:
+
+```bat
+py -3.12 -m venv .venv-lite
+.venv-lite\Scripts\python.exe -m pip install -r requirements-lite.txt
+.venv-lite\Scripts\python.exe -m pip check
+.venv-lite\Scripts\python.exe -m src.main_imgui --mock
+```
+
+Remove `--mock` to use automatic LMU detection. The lightweight profile retains scikit-learn and conventional sporting decisions but does not support PyTorch-based LSTM inference or training. The existing `install.bat` remains the full installation. The regular batch launchers use the Windows Python launcher, so use the explicit virtual environment executable for an isolated lightweight installation. The independent Windows CI job checks imports and selected offline tests without PyTorch; actual GUI rendering and live LMU operation still require manual validation.
+
+## Further documentation
+
 Use `start_mock.bat` for demo mode and `start_autonomous.bat` for autonomous mode. See [MANUAL.md](MANUAL.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [README_AUTONOMOUS.md](README_AUTONOMOUS.md).
 
 Local training data, learned models, logs and IDE caches are not included. Restore the original `fonts/` directory locally if required for the intended typography; verify redistribution rights before publishing.
