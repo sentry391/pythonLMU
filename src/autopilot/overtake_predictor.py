@@ -6,6 +6,7 @@ from datetime import datetime
 from loguru import logger
 
 from models.race_car import RaceCar, RaceCarProtocol, adapt_to_race_car
+from models.class_mapper import ClassMapper
 
 try:
     from core.event_bus import EventBus, EventType
@@ -380,17 +381,25 @@ class OvertakePredictor:
         predictions = []
         
         adapted_cars = [self._ensure_protocol_compliance(c) for c in cars]
-        sorted_cars = sorted(adapted_cars, key=lambda c: c.safe_get('position', 999))
-        
-        for i in range(len(sorted_cars) - 1):
-            chaser = sorted_cars[i]
-            leader = sorted_cars[i + 1]
-            
-            gap = self._get_gap(chaser, leader)
-            if 0 < gap < 5:
-                prediction = self.predict_overtake(chaser, leader, calculate_trends)
-                if prediction.likelihood > 0.3:
-                    predictions.append(prediction)
+        groups = {}
+        for car in adapted_cars:
+            category = ClassMapper.normalize(car.safe_get('car_class_raw', ''))
+            if category in ("Unknown", "PaceCar") or not car.safe_get('is_on_track', True):
+                continue
+            if car.safe_get('position', 0) <= 0:
+                continue
+            groups.setdefault(category, []).append(car)
+
+        for group in groups.values():
+            ordered = sorted(group, key=lambda c: c.safe_get('position', 999))
+            for leader, chaser in zip(ordered, ordered[1:]):
+                if leader.safe_get('laps_completed', 0) != chaser.safe_get('laps_completed', 0):
+                    continue
+                gap = self._get_gap(chaser, leader)
+                if 0 < gap < 5:
+                    prediction = self.predict_overtake(chaser, leader, calculate_trends)
+                    if prediction.likelihood > 0.3:
+                        predictions.append(prediction)
         
         self._previous_predictions = predictions
         return predictions
