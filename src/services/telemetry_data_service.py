@@ -27,9 +27,11 @@ class TelemetryDataService:
 
     def __init__(self, shared_memory_reader: Optional[LMUSharedMemoryReader] = None, use_mock: bool = False):
         if use_mock:
-            self._reader = MockSharedMemoryReader()
+            if shared_memory_reader is not None and not isinstance(shared_memory_reader, MockSharedMemoryReader):
+                raise ValueError("DEMO mode requires a mock shared memory reader")
+            self._reader = shared_memory_reader if shared_memory_reader is not None else MockSharedMemoryReader()
         else:
-            self._reader = shared_memory_reader or LMUSharedMemoryReader()
+            self._reader = shared_memory_reader if shared_memory_reader is not None else LMUSharedMemoryReader()
 
         self._running = False
         self._loop: Optional[asyncio.AbstractEventLoop] = None
