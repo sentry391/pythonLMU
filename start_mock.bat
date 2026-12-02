@@ -7,15 +7,15 @@ echo LMU Broadcasting - DEMO Mode (no LMU)
 echo ========================================
 echo.
 
-py -3.12 --version
+call "%~dp0find_python.bat"
 if errorlevel 1 goto failed
-py -3.12 -m pip check
+%LMU_PY% -m pip check
 if errorlevel 1 goto failed
-py -3.12 -c "import imgui_bundle, requests, websockets, loguru, numpy, sklearn"
+%LMU_PY% -c "import imgui_bundle, requests, websockets, loguru, numpy, sklearn"
 if errorlevel 1 goto failed
 echo.
 echo Starting LMU Broadcasting with demo data...
-py -3.12 -m src.main_imgui --mock
+%LMU_PY% -m src.main_imgui --mock
 
 if errorlevel 1 goto failed
 pause
