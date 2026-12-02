@@ -30,6 +30,7 @@ import signal
 import argparse
 import logging
 import time
+import threading
 from datetime import datetime
 from typing import Optional
 
@@ -64,8 +65,10 @@ from core.learning_engine import LearningEngine
 from core.metrics_dashboard import LearningDashboard
 
 # Autoreplay (headless, no Qt UI needed)
-from replays.auto_replay_manager import AutoReplayManager
-from incidents.models import Incident, IncidentType, Severity
+from incidents.replay_manager import ReplayManager, ReplayIncidentEvent
+from incidents.models import GameState, IncidentType, accident_shown
+from services.lmu_replay_controller import LmuReplayController
+from core.camera_system import CameraSystem
 
 # Shared config application (persisted settings from the normal-mode UI)
 from services.autopilot_settings_applier import apply_autopilot_settings
@@ -95,8 +98,8 @@ class AutonomousBroadcastingSystem:
         self._debug = debug
         self._mock = mock
         self._autoreplay_enabled = autoreplay
-        self._replay_in_progress = False
-        self._last_replay_time = 0.0
+        self._replay_stop = threading.Event()
+        self._replay_worker = None
         self._running = False
         self._shutdown_requested = False
         
@@ -153,7 +156,6 @@ class AutonomousBroadcastingSystem:
         
         # Telemetry Service
         self._telemetry = TelemetryDataService(use_mock=self._mock)
-        self._telemetry.set_live_gate(lambda: not self._replay_in_progress)
         self._telemetry.start()
         logger.info(f"[System] Telemetry service initialized (mock: {self._mock})")
         
@@ -220,13 +222,15 @@ class AutonomousBroadcastingSystem:
         )
         logger.info("[System] Autopilot settings applied from config/settings.json")
         
-        # Auto Replay Manager (headless - uses threading.Timer, no Qt needed)
-        self._auto_replay_manager = AutoReplayManager(main_window=None)
-        self._auto_replay_manager.set_replay_callback(self._replay_incident)
-        if self._autoreplay_enabled:
-            self._auto_replay_manager.enable()
+        # Same replay state machine and controller as ImGui.
+        self._replay_manager = ReplayManager()
+        self._replay_manager.set_controller(
+            LmuReplayController(self._client, CameraSystem(self._client)))
+        self._replay_manager.set_autopilots(self._driver_autopilot, self._camera_autopilot)
+        self._replay_manager.get_config().auto_replay_enabled = self._autoreplay_enabled
+        self._telemetry.set_live_gate(lambda: not self._replay_manager.is_replay_active())
         logger.info(f"[System] Auto replay {'ENABLED' if self._autoreplay_enabled else 'DISABLED'}")
-        
+
         # Telemetry impact handler (single accident detection source)
         self._telemetry.add_impact_handler(self._on_impact_detected)
         self._telemetry.add_incident_handler(self._on_classified_incident)
@@ -251,6 +255,9 @@ class AutonomousBroadcastingSystem:
         self._driver_autopilot.start()
         self._camera_autopilot.start()
         
+        self._replay_stop.clear()
+        self._replay_worker = threading.Thread(target=self._run_replay_loop, daemon=True, name="ReplayManager")
+        self._replay_worker.start()
         logger.info("[System] Autopilots started")
         
         # Print startup info
@@ -267,6 +274,11 @@ class AutonomousBroadcastingSystem:
         
         self._running = False
         
+        self._replay_stop.set()
+        if self._replay_worker is not None:
+            self._replay_worker.join(timeout=10)
+        if self._replay_worker is not None and self._replay_worker.is_alive():
+            logger.error("[Replay] Worker still stopping; live recovery unconfirmed")
         # Stop autopilots
         logger.info("[System] Stopping autopilots...")
         self._camera_autopilot.stop()
@@ -457,6 +469,9 @@ Commands:
     
     def _toggle_driver_autopilot(self):
         """Toggle driver autopilot."""
+        if self._replay_manager.is_replay_active():
+            print('[Driver Autopilot] Replay in progress; try again in live mode')
+            return
         if self._driver_autopilot.is_active:
             self._driver_autopilot.stop()
             print("[Driver Autopilot] STOPPED")
@@ -466,6 +481,9 @@ Commands:
     
     def _toggle_camera_autopilot(self):
         """Toggle camera autopilot."""
+        if self._replay_manager.is_replay_active():
+            print('[Camera Autopilot] Replay in progress; try again in live mode')
+            return
         if self._camera_autopilot.is_active:
             self._camera_autopilot.stop()
             print("[Camera Autopilot] STOPPED")
@@ -497,11 +515,9 @@ Commands:
     def _toggle_autoreplay(self):
         """Toggle automatic accident replay (on/off)."""
         self._autoreplay_enabled = not self._autoreplay_enabled
-        if hasattr(self, '_auto_replay_manager') and self._auto_replay_manager:
-            if self._autoreplay_enabled:
-                self._auto_replay_manager.enable()
-            else:
-                self._auto_replay_manager.disable()
+        self._replay_manager.get_config().auto_replay_enabled = self._autoreplay_enabled
+        if not self._autoreplay_enabled:
+            self._replay_manager.clear_queue()
         state = "ON" if self._autoreplay_enabled else "OFF"
         print(f"[Auto Replay] {state}")
     
@@ -529,14 +545,17 @@ Commands:
         
     def _on_classified_incident(self, incident):
         """Keep original severity, physical magnitude and participants."""
-        if not self._autoreplay_enabled or self._replay_in_progress:
+        if not self._autoreplay_enabled or self._replay_manager.is_replay_active():
             return
         if incident.type != IncidentType.ACCIDENT:
             return
         car = self._race_data.get_car_by_slot(incident.driver_id)
-        incident.driver_name = car.driver_name if car else "Unknown"
-        incident.offset_seconds = 3
-        self._auto_replay_manager.on_incident_detected(incident)
+        if not accident_shown(self._replay_manager.get_config(), incident.severity):
+            return
+        self._replay_manager.queue_incident(ReplayIncidentEvent(
+            driver_id=incident.driver_id, game_time=incident.game_time,
+            driver_name=car.driver_name if car else "Unknown",
+            priority=incident.replay_priority))
 
     def _on_track_limit_detected(self, event):
         """Handle a track-limit violation - notify the driver autopilot."""
@@ -563,132 +582,30 @@ Commands:
             except Exception as e:
                 logger.debug(f"[System] driver on_fuel_low error: {e}")
     
-    def _build_incident(self, impact):
-        """Build an Accident Incident from an impact event."""
-        slot_id = getattr(impact, 'slot_id', 0)
-        car = self._race_data.get_car_by_slot(slot_id) if slot_id > 0 else None
-        session = self._race_data.get_session_info()
-        event_time = getattr(impact, 'race_time', 0.0)
-        if event_time <= 0 and session:
-            event_time = getattr(session, 'current_event_time', 0.0)
-
-        return Incident(
-            type=IncidentType.ACCIDENT,
-            severity=getattr(impact, 'severity', Severity.LIGHT),
-            driver_id=slot_id,
-            driver_name=car.driver_name if car else "Unknown",
-            game_time=event_time,
-            description=f"Impacto detectado por telemetría (mag {getattr(impact, 'magnitude', 0.0):.2f})",
-            magnitude=getattr(impact, 'magnitude', 0.0),
-            offset_seconds=3,
-        )
-
-    def _replay_incident(self, incident):
-        """Execute a headless accident replay (called from AutoReplayManager thread)."""
-        logger.info(f"[Autoreplay] Replaying incident: {incident.type_str} - "
-                    f"{incident.driver_name} (slot {incident.driver_id})")
-
-        driver_was_active = self._driver_autopilot.is_active
-        camera_was_active = self._camera_autopilot.is_active
-        self._replay_in_progress = True
-
-        try:
-            if driver_was_active:
-                logger.info("[Autoreplay] Stopping driver autopilot")
-                self._driver_autopilot.stop()
-            if camera_was_active:
-                logger.info("[Autoreplay] Stopping camera autopilot")
-                self._camera_autopilot.stop()
-
-            target_time = max(0, incident.game_time - incident.offset_seconds)
-
-            session = self._race_data.get_session_info()
-            current_time = getattr(session, 'current_event_time', 0.0) if session else 0.0
-            if target_time > current_time:
-                logger.warning(f"[Autoreplay] target {target_time:.0f}s > current {current_time:.0f}s, adjusting")
-                target_time = max(0, current_time - incident.offset_seconds)
-
-            # Enter replay mode
-            if self._client.get_replay_status() is False:
-                self._client.toggle_replay_active()
-            time.sleep(0.5)
-
-            if self._client.get_replay_status() is not True:
-                logger.warning("[Autoreplay] Failed to confirm replay, returning to live")
-                self._return_to_live(driver_was_active, camera_was_active)
-                return
-
-            if not self._client.set_replay_time(target_time):
-                raise RuntimeError("Replay seek failed")
-            logger.info(f"[Autoreplay] Replay time set to {target_time:.0f}s")
-
-            if incident.driver_id > 0:
-                if not self._client.focus_driver(incident.driver_id):
-                    raise RuntimeError("Replay driver focus failed")
-                logger.info(f"[Autoreplay] Focused on slot {incident.driver_id} ({incident.driver_name})")
-
-            if not self._client.change_camera("CIRCUITO", incident.driver_id):
-                raise RuntimeError("Replay camera selection failed")
-            logger.info(f"[Autoreplay] Circuit camera selected")
-
-            # Hold replay for the configured duration, refreshing focus
-            duration = getattr(self._auto_replay_manager, '_replay_duration', 10)
-            end_time = time.monotonic() + duration
-            while self._running and time.monotonic() < end_time:
-                if self._client.get_replay_status() is not True:
-                    break
-                if incident.driver_id > 0:
-                    try:
-                        self._client.focus_driver(incident.driver_id)
-                    except Exception as e:
-                        logger.debug(f"[Autoreplay] Focus refresh error: {e}")
-                time.sleep(1)
-            
-            # Return to live
-            self._return_to_live(driver_was_active, camera_was_active)
-        except Exception as e:
-            logger.error(f"[Autoreplay] Replay error: {e}")
-            self._return_to_live(driver_was_active, camera_was_active)
-        finally:
-            self._replay_in_progress = False
-    
-    def _return_to_live(self, driver_was_active: bool, camera_was_active: bool):
-        """Return to live mode and restart autopilots if they were active."""
-        attempts = 0
-        while self._running and not self._shutdown_requested:
+    def _run_replay_loop(self):
+        """Drive the shared state machine without blocking console or telemetry."""
+        last = time.monotonic()
+        while not self._replay_stop.is_set():
+            now = time.monotonic()
             try:
-                status = self._client.get_replay_status()
-                if status is True:
-                    self._client.toggle_replay_active()
-                    time.sleep(0.5)
-                    status = self._client.get_replay_status()
-                if status is False:
-                    logger.info("[Autoreplay] Back to live confirmed")
-                    break
-            except Exception as e:
-                logger.warning(f"[Autoreplay] Return to live error: {e}")
-            attempts += 1
-            if attempts == 3:
-                logger.error("[Autoreplay] Live status unknown; autopilots remain paused")
-            time.sleep(1.0)
-        else:
-            return
-
-        if not self._running or self._shutdown_requested:
-            return
-        
-        if driver_was_active:
-            try:
-                self._driver_autopilot.start()
-                logger.info("[Autoreplay] Driver autopilot restarted")
-            except Exception as e:
-                logger.error(f"[Autoreplay] Failed to restart driver autopilot: {e}")
-        if camera_was_active:
-            try:
-                self._camera_autopilot.start()
-                logger.info("[Autoreplay] Camera autopilot restarted")
-            except Exception as e:
-                logger.error(f"[Autoreplay] Failed to restart camera autopilot: {e}")
+                session = self._race_data.get_latest_session_info()
+                game_time = getattr(session, "current_event_time", 0.0) if session else 0.0
+                self._replay_manager.tick(min(now - last, 3.0), GameState(game_time=game_time))
+            except Exception:
+                logger.exception("[Replay] Shared manager tick failed")
+            last = now
+            self._replay_stop.wait(0.1)
+        # Only this worker controls the replay state machine in headless mode.
+        self._replay_manager.clear_queue()
+        if self._replay_manager.is_replay_active():
+            self._replay_manager.set_autopilots(None, None)
+            self._replay_manager.abort_replay()
+            deadline = time.monotonic() + 5.0
+            while self._replay_manager.is_replay_active() and time.monotonic() < deadline:
+                self._replay_manager.tick(0.5, GameState())
+                time.sleep(0.5)
+            if self._replay_manager.is_replay_active():
+                logger.error("[Replay] Shutdown: live mode could not be confirmed")
 
 
 def parse_args():
