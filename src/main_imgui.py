@@ -384,15 +384,9 @@ class BroadcastBackend:
     # --------------------------------------------------------------- state
     def prepare_state(self):
         st = UiState()
-        now = time.time()
-
-        if now - self._session_cache_time >= 1.0:
-            self._session_cache_time = now
-            try:
-                self._session_cache = self.client.get_session_info()
-                self._rest_ok = self._session_cache is not None
-            except Exception:
-                self._rest_ok = False
+        # Reuse the background REST session poll instead of blocking the UI.
+        self._session_cache = self.race_data.get_latest_session_info()
+        self._rest_ok = self.race_data.is_rest_session_fresh()
 
         st.rest_ok = self._rest_ok
         if self._ws_client:
@@ -402,7 +396,7 @@ class BroadcastBackend:
                 st.ws_ok = False
         st.sm_ok = bool(self.telemetry.is_shared_memory_connected)
         st.accidents_enabled = bool(getattr(self.driver_autopilot, "_accident_autofocus_enabled", True))
-        st.session = self._session_cache or self.race_data.get_latest_session_info()
+        st.session = self._session_cache
 
         session_time = 0.0
         if st.session is not None:
