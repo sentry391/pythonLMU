@@ -252,7 +252,7 @@ def test_repeat_last_manual_replay():
     assert mgr.get_state() == ReplayState.ENTERING_REPLAY
 
 
-def test_seek_failure_retries_then_continues_without_abort():
+def test_seek_failure_retries_then_returns_to_live():
     mgr = ReplayManager()
     ctrl = FakeController()
 
@@ -268,12 +268,24 @@ def test_seek_failure_retries_then_continues_without_abort():
     assert mgr.get_state() == ReplayState.ENTERING_REPLAY
     _run(mgr, ctrl, 5.0)
 
-    # A persistently failing seek must retry MAX_REPLAY_RETRIES times and then
-    # keep the replay going (no return to live), so the flow still reaches
-    # PLAYING instead of aborting immediately.
-    assert mgr.get_state() == ReplayState.PLAYING
-    assert mgr.is_replay_active() is True
+    assert mgr.get_state() == ReplayState.COOLDOWN
+    assert ctrl.replay_active is False
+    assert not ctrl.focus
     assert len(ctrl.times) == MAX_REPLAY_RETRIES
+
+def test_failed_focus_or_camera_aborts_replay_and_restores_live():
+    for method in ("focus_driver", "apply_camera"):
+        mgr = ReplayManager()
+        ctrl = FakeController()
+        setattr(ctrl, method, lambda *args: False)
+        dap = FakeAutopilot()
+        mgr.set_controller(ctrl)
+        mgr.set_autopilots(dap)
+        mgr.trigger_manual_replay(5.0, driver_id=2)
+        _run(mgr, ctrl, 5.0)
+        assert mgr.get_state() == ReplayState.COOLDOWN
+        assert ctrl.replay_active is False
+        assert dap.active
 
 def test_queue_discards_out_of_history_incident():
     mgr = ReplayManager()
