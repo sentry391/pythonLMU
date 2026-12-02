@@ -11,6 +11,9 @@ meaningless in this process. All array data is read at its fixed offset.
 """
 import ctypes
 
+# LMU uses the Windows LLP64 ABI: C long is 32 bits even on x64.
+# Explicit widths preserve the SDK layout on other 64-bit test hosts.
+
 
 class TelemVect3(ctypes.Structure):
     _pack_ = 4
@@ -62,10 +65,10 @@ class TelemWheelV01(ctypes.Structure):
 class TelemInfoV01(ctypes.Structure):
     _pack_ = 4
     _fields_ = [
-        ("mID", ctypes.c_long),
+        ("mID", ctypes.c_int32),
         ("mDeltaTime", ctypes.c_double),
         ("mElapsedTime", ctypes.c_double),
-        ("mLapNumber", ctypes.c_long),
+        ("mLapNumber", ctypes.c_int32),
         ("mLapStartET", ctypes.c_double),
         ("mVehicleName", ctypes.c_char * 64),
         ("mTrackName", ctypes.c_char * 64),
@@ -75,7 +78,7 @@ class TelemInfoV01(ctypes.Structure):
         ("mOri", TelemVect3 * 3),
         ("mLocalRot", TelemVect3),
         ("mLocalRotAccel", TelemVect3),
-        ("mGear", ctypes.c_long),
+        ("mGear", ctypes.c_int32),
         ("mEngineRPM", ctypes.c_double),
         ("mEngineWaterTemp", ctypes.c_double),
         ("mEngineOilTemp", ctypes.c_double),
@@ -108,7 +111,7 @@ class TelemInfoV01(ctypes.Structure):
         ("mLastImpactMagnitude", ctypes.c_double),
         ("mLastImpactPos", TelemVect3),
         ("mEngineTorque", ctypes.c_double),
-        ("mCurrentSector", ctypes.c_long),
+        ("mCurrentSector", ctypes.c_int32),
         ("mSpeedLimiter", ctypes.c_uint8),
         ("mMaxGears", ctypes.c_uint8),
         ("mFrontTireCompoundIndex", ctypes.c_uint8),
@@ -176,7 +179,7 @@ class TelemInfoV01(ctypes.Structure):
 class VehicleScoringInfoV01(ctypes.Structure):
     _pack_ = 4
     _fields_ = [
-        ("mID", ctypes.c_long),
+        ("mID", ctypes.c_int32),
         ("mDriverName", ctypes.c_char * 32),
         ("mVehicleName", ctypes.c_char * 64),
         ("mTotalLaps", ctypes.c_short),
@@ -201,9 +204,9 @@ class VehicleScoringInfoV01(ctypes.Structure):
         ("mPlace", ctypes.c_uint8),
         ("mVehicleClass", ctypes.c_char * 32),
         ("mTimeBehindNext", ctypes.c_double),
-        ("mLapsBehindNext", ctypes.c_long),
+        ("mLapsBehindNext", ctypes.c_int32),
         ("mTimeBehindLeader", ctypes.c_double),
-        ("mLapsBehindLeader", ctypes.c_long),
+        ("mLapsBehindLeader", ctypes.c_int32),
         ("mLapStartET", ctypes.c_double),
         ("mPos", TelemVect3),
         ("mLocalVel", TelemVect3),
@@ -215,7 +218,7 @@ class VehicleScoringInfoV01(ctypes.Structure):
         ("mPitState", ctypes.c_uint8),
         ("mServerScored", ctypes.c_uint8),
         ("mIndividualPhase", ctypes.c_uint8),
-        ("mQualification", ctypes.c_long),
+        ("mQualification", ctypes.c_int32),
         ("mTimeIntoLap", ctypes.c_double),
         ("mEstimatedLapTime", ctypes.c_double),
         ("mPitGroup", ctypes.c_char * 24),
@@ -240,13 +243,13 @@ class ScoringInfoV01(ctypes.Structure):
     _pack_ = 4
     _fields_ = [
         ("mTrackName", ctypes.c_char * 64),
-        ("mSession", ctypes.c_long),
+        ("mSession", ctypes.c_int32),
         ("mCurrentET", ctypes.c_double),
         ("mEndET", ctypes.c_double),
-        ("mMaxLaps", ctypes.c_long),
+        ("mMaxLaps", ctypes.c_int32),
         ("mLapDist", ctypes.c_double),
         ("mResultsStream", ctypes.c_void_p),
-        ("mNumVehicles", ctypes.c_long),
+        ("mNumVehicles", ctypes.c_int32),
         ("mGamePhase", ctypes.c_uint8),
         ("mYellowFlagState", ctypes.c_int8),
         ("mSectorFlag", ctypes.c_int8 * 3),
@@ -265,8 +268,8 @@ class ScoringInfoV01(ctypes.Structure):
         ("mGameMode", ctypes.c_uint8),
         ("mIsPasswordProtected", ctypes.c_bool),
         ("mServerPort", ctypes.c_ushort),
-        ("mServerPublicIP", ctypes.c_ulong),
-        ("mMaxPlayers", ctypes.c_long),
+        ("mServerPublicIP", ctypes.c_uint32),
+        ("mMaxPlayers", ctypes.c_int32),
         ("mServerName", ctypes.c_char * 32),
         ("mStartET", ctypes.c_float),
         ("mAvgPathWetness", ctypes.c_double),
@@ -286,10 +289,10 @@ class ApplicationStateV01(ctypes.Structure):
     _pack_ = 4
     _fields_ = [
         ("mAppWindow", ctypes.c_void_p),
-        ("mWidth", ctypes.c_ulong),
-        ("mHeight", ctypes.c_ulong),
-        ("mRefreshRate", ctypes.c_ulong),
-        ("mWindowed", ctypes.c_ulong),
+        ("mWidth", ctypes.c_uint32),
+        ("mHeight", ctypes.c_uint32),
+        ("mRefreshRate", ctypes.c_uint32),
+        ("mWindowed", ctypes.c_uint32),
         ("mOptionsLocation", ctypes.c_uint8),
         ("mOptionsPage", ctypes.c_char * 31),
         ("mExpansion", ctypes.c_uint8 * 204),
@@ -300,8 +303,8 @@ class SharedMemoryGeneric(ctypes.Structure):
     # SharedMemoryEvent is a plain enum; each entry is a long (4 bytes).
     _pack_ = 4
     _fields_ = [
-        ("events", ctypes.c_long * 16),  # SharedMemoryEvent::SME_MAX == 16
-        ("gameVersion", ctypes.c_long),
+        ("events", ctypes.c_int32 * 16),  # SharedMemoryEvent::SME_MAX == 16
+        ("gameVersion", ctypes.c_int32),
         ("FFBTorque", ctypes.c_float),
         ("appInfo", ApplicationStateV01),
     ]
