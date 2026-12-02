@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import tempfile
 from typing import List, Dict, Any
 from dataclasses import dataclass
 from loguru import logger
@@ -76,13 +77,26 @@ class SettingsService:
         self._settings = copy.deepcopy(self.DEFAULT_SETTINGS)
         self._standings_columns: List[ColumnConfig] = []
         
+    @staticmethod
+    def _merge_settings(defaults, overrides):
+        """Preserve nested defaults and unknown user settings."""
+        merged = copy.deepcopy(defaults)
+        for key, value in overrides.items():
+            if isinstance(merged.get(key), dict) and isinstance(value, dict):
+                merged[key] = SettingsService._merge_settings(merged[key], value)
+            else:
+                merged[key] = copy.deepcopy(value)
+        return merged
+
     def load(self):
         """Load settings from file"""
         try:
             if os.path.exists(self._config_path):
                 with open(self._config_path, 'r', encoding='utf-8') as f:
                     loaded = json.load(f)
-                    self._settings.update(loaded)
+                    if not isinstance(loaded, dict):
+                        raise ValueError("Settings root must be a JSON object")
+                    self._settings = self._merge_settings(self.DEFAULT_SETTINGS, loaded)
                 logger.info(f"[Settings] Loaded from {self._config_path}")
             else:
                 logger.info("[Settings] No config file, using defaults")
@@ -91,13 +105,30 @@ class SettingsService:
     
     def save(self):
         """Save settings to file"""
+        temp_path = None
         try:
-            os.makedirs(os.path.dirname(self._config_path), exist_ok=True)
-            with open(self._config_path, 'w', encoding='utf-8') as f:
+            target = os.path.abspath(self._config_path)
+            directory = os.path.dirname(target)
+            os.makedirs(directory, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=directory,
+                prefix=".settings-", suffix=".tmp", delete=False
+            ) as f:
+                temp_path = f.name
                 json.dump(self._settings, f, indent=2, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, target)
+            temp_path = None
             logger.info(f"[Settings] Saved to {self._config_path}")
         except Exception as e:
             logger.error(f"[Settings] Save error: {e}")
+        finally:
+            if temp_path is not None:
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    logger.warning(f"[Settings] Could not remove {temp_path}")
     
     def get(self, key: str, default: Any = None) -> Any:
         """Get setting value"""
