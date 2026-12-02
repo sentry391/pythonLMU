@@ -175,6 +175,7 @@ class CameraAutopilot:
         
         # Task
         self._thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
         
         logger.info("[CameraAutopilot] Initialized with C# style probabilities")
     
@@ -278,6 +279,9 @@ class CameraAutopilot:
         if self._active:
             return
         
+        if self._thread is not None and self._thread.is_alive():
+            raise RuntimeError("Previous camera worker has not stopped")
+        self._stop_event.clear()
         self._active = True
         self._last_camera_change_time = time.time()
         
@@ -299,6 +303,8 @@ class CameraAutopilot:
         if not self._active:
             return
         
+        self._active = False
+        self._stop_event.set()
         # Evaluate current decision before stopping
         if self._current_decision:
             self._evaluate_current_decision()
@@ -308,14 +314,19 @@ class CameraAutopilot:
             self._learning_engine.save()
         
         self._active = False
+        self._stop_event.set()
         if self._thread:
-            self._thread.join(timeout=2)
+            if self._thread is not threading.current_thread():
+                self._thread.join(timeout=2)
+            if self._thread.is_alive():
+                logger.warning("[CameraAutopilot] Worker still stopping")
+                return
             self._thread = None
         logger.info("[CameraAutopilot] Stopped")
     
     def _automatic_camera_allowed(self) -> bool:
         """Automatic decisions require confirmed live mode when supported."""
-        if self._paused:
+        if self._paused or (getattr(self, '_stop_event', None) is not None and self._stop_event.is_set()):
             return False
         try:
             status = getattr(self._client, "get_replay_status", None)
@@ -333,7 +344,7 @@ class CameraAutopilot:
         while self._active:
             try:
                 if not self._automatic_camera_allowed():
-                    time.sleep(self._switch_interval)
+                    self._stop_event.wait(self._switch_interval)
                     continue
                 logger.info("[CameraAutopilot] Loop iteration")
                 
@@ -347,7 +358,7 @@ class CameraAutopilot:
                 # Skip switching if paused (during replay)
                 if getattr(self, '_paused', False):
                     logger.info("[CameraAutopilot] Skipping switch (paused for replay)")
-                    time.sleep(self._switch_interval)
+                    self._stop_event.wait(self._switch_interval)
                     continue
                 
                 # Switch if: minimum cooldown passed AND camera is different
@@ -359,13 +370,13 @@ class CameraAutopilot:
                 else:
                     logger.info(f"[CameraAutopilot] NOT switching (elapsed={elapsed:.1f}s, camera same={camera == self._current_camera})")
                 
-                time.sleep(self._switch_interval)
+                self._stop_event.wait(self._switch_interval)
                 
             except Exception as e:
                 logger.error(f"[CameraAutopilot] Error in loop: {e}")
                 import traceback
                 traceback.print_exc()
-                time.sleep(1)
+                self._stop_event.wait(1)
         
         logger.info("[CameraAutopilot] _run_loop_sync ended")
     
@@ -666,7 +677,7 @@ class CameraAutopilot:
             try:
                 if not self._automatic_camera_allowed():
                     self._current_decision = None
-                    time.sleep(self._switch_interval)
+                    self._stop_event.wait(self._switch_interval)
                     continue
 
                 if self._current_decision:
@@ -674,7 +685,7 @@ class CameraAutopilot:
 
                 cars = self._race_data.get_latest_race_data()
                 if not cars:
-                    time.sleep(self._switch_interval)
+                    self._stop_event.wait(self._switch_interval)
                     continue
 
                 features = self._extract_features(cars)
@@ -706,11 +717,11 @@ class CameraAutopilot:
                         )
                 
                 # Use ML interval or fallback
-                time.sleep(interval)
+                self._stop_event.wait(interval)
                 
             except Exception as e:
                 logger.error(f"[CameraAutopilot] Error: {e}")
-                time.sleep(1)
+                self._stop_event.wait(1)
     
     def _extract_features(self, cars: List[RaceCar]) -> Dict[str, float]:
         """Extract features for learning."""
@@ -1016,10 +1027,16 @@ class CameraAutopilot:
         logger.info("[CameraAutopilot] Restarting thread with new learning state")
         
         self._active = False
+        self._stop_event.set()
         if self._thread:
-            self._thread.join(timeout=2)
+            if self._thread is not threading.current_thread():
+                self._thread.join(timeout=2)
+            if self._thread.is_alive():
+                logger.warning("[CameraAutopilot] Worker still stopping")
+                return
             self._thread = None
         
+        self._stop_event.clear()
         self._active = True
         if self._learning_enabled:
             self._thread = threading.Thread(target=self._run_loop_v2, daemon=True)
