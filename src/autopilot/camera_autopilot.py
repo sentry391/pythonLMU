@@ -567,13 +567,19 @@ class CameraAutopilot:
         if slot_id is None or not callable(protection):
             return False
         try:
-            elapsed = (datetime.now() - self._last_switch_time).total_seconds()
+            # Measure from the driver's actual focus change as well as the
+            # last camera switch, so a new sporting shot is not cut immediately.
+            focus_since = getattr(director, "_last_focus_change_time", None)
+            shot_since = self._last_switch_time
+            if isinstance(focus_since, datetime):
+                shot_since = max(shot_since, focus_since)
+            elapsed = (datetime.now() - shot_since).total_seconds()
             return elapsed < protection(slot_id)
         except Exception as exc:
             logger.debug(f"[CameraAutopilot] Sporting hold unavailable: {exc}")
             return False
 
-    def _switch_camera(self, camera: str):
+    def _switch_camera(self, camera: str) -> bool:
         """Switch to a different camera"""
         # CIRCUITO (ID 4) should have cycle=true, others cycle=false
         # SWINGMAN should not cycle - it's a specific broadcast angle
@@ -589,6 +595,7 @@ class CameraAutopilot:
                 self._feature_extractor.update_camera_change_time()
             
             logger.info(f"[CameraAutopilot] Switched to {camera} (cycle={cycle})")
+        return bool(success)
     
     def set_camera(self, camera: str) -> bool:
         """Manually set camera"""
@@ -703,7 +710,9 @@ class CameraAutopilot:
                 if (time_since_change >= self._min_switch_cooldown and camera != self._current_camera
                         and not self._sporting_camera_hold(self._analyze_situation())
                         and self._automatic_camera_allowed()):
-                    self._switch_camera(camera)
+                    if not self._switch_camera(camera):
+                        self._stop_event.wait(interval)
+                        continue
                     self._last_camera_change_time = time.time()
                     
                     # Don't record decisions during replay
