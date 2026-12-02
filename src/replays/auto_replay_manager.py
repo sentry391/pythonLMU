@@ -7,7 +7,6 @@ import time
 import threading
 import queue
 from typing import Optional, Callable, Any
-from PyQt6.QtCore import QTimer
 from loguru import logger
 
 
@@ -25,6 +24,11 @@ class AutoReplayManager:
         self._cooldown = 12  # seconds between replays
         self._delay_before_replay = 1  # seconds to wait after incident
         self._main = main_window
+        self._qtimer_type = None
+        if main_window is not None:
+            # Only legacy Qt hosts need the GUI-thread timer implementation.
+            from PyQt6.QtCore import QTimer
+            self._qtimer_type = QTimer
         
         # State
         self._last_replay_time = 0.0
@@ -40,7 +44,7 @@ class AutoReplayManager:
         
         # Thread
         self._lock = threading.Lock()
-        self._qtimer: Optional[QTimer] = None
+        self._qtimer: Optional[Any] = None
         self._thread_timer: Optional[threading.Timer] = None
         # Headless timers still pending (cooldown retry / scheduled replay) so
         # they can be cancelled on disable() instead of accumulating.
@@ -148,20 +152,20 @@ class AutoReplayManager:
                 incident = self._incident_queue.get_nowait()
                 self._scheduled = True
         if incident is None:
-            if self._main:
-                QTimer.singleShot(max(1, int(remaining * 1000)), 
+            if self._main is not None:
+                self._qtimer_type.singleShot(max(1, int(remaining * 1000)), 
                                   lambda: self._retry_queue(generation))
             else:
                 self._schedule_thread(remaining, self._retry_queue, generation)
             return
 
         # scheduling fuera del lock (evita bloquear UI)
-        if self._main:
+        if self._main is not None:
             delay_ms = int(self._delay_before_replay * 1000)
             if self._qtimer:
                 self._qtimer.stop()
                 self._qtimer.deleteLater()
-            self._qtimer = QTimer(self._main)
+            self._qtimer = self._qtimer_type(self._main)
             self._qtimer.timeout.connect(
                 lambda inc=incident: self._execute_queued_replay(inc, generation)
             )
