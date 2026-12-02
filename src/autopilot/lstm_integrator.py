@@ -50,7 +50,7 @@ class LSTMIntegrator:
                 continue
             
             # Base score (from existing scoring)
-            base_score = getattr(candidate, 'score', 0.5)
+            base_score = float(getattr(candidate, 'score', 50.0))
             
             # LSTM adjustment
             lstm_adjustment = 0.0
@@ -59,9 +59,8 @@ class LSTMIntegrator:
             if lstm_pred and lstm_pred.confidence >= self._min_confidence:
                 self._lstm_total_predictions += 1
                 
-                # Fractional adjustments on the same 0-1 scale as base_score
-                # (H4): raw values (20/10/15) dwarfed the normalized base and
-                # made the blend meaningless.
+                # Prediction adjustments are fractions; the live driver scorer
+                # uses points (usually 0-100). Convert only the adjustment.
                 
                 # Boost score for high overtake probability
                 if lstm_pred.overtake_probability > 0.7:
@@ -79,7 +78,7 @@ class LSTMIntegrator:
                 lstm_adjustment += lstm_pred.battle_intensity_trend * 0.05
             
             # Combine scores
-            final_score = max(0.0, min(1.0, base_score + lstm_adjustment))
+            final_score = max(0.0, base_score + 100.0 * self._lstm_weight * lstm_adjustment)
             scores[slot_id] = final_score
         
         return scores
