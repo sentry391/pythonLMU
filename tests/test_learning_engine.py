@@ -402,9 +402,15 @@ class TestLearningEngine:
             candidate_slot_ids=[1, 2, 3, 4, 5]
         )
         
-        # Should return fallback (current focus or random)
-        assert slot_id is not None
-        assert 0 <= score <= 1
+        # No trained model must not override deterministic candidate scoring.
+        assert slot_id == 1
+        assert score == 0.0
+        for _ in range(10):
+            assert self.engine.predict_best_driver(
+                features={"position": 5},
+                current_focus=None,
+                candidate_slot_ids=[1, 2, 3, 4, 5]
+            ) == (None, 0.0)
     
     # ============== STATISTICS TESTS ==============
     
