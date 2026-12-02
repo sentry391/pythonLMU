@@ -76,6 +76,7 @@ class IncidentDetector:
         for det in self._detectors:
             det.reset()
         self._classifier.reset()
+        self._multi_car.reset()
         self._next_id = 1
 
     def reseed(self) -> None:
@@ -84,6 +85,7 @@ class IncidentDetector:
         for det in self._detectors:
             det.reset()
         self._classifier.reseed_damage()
+        self._multi_car.discard_pending()
         self._grace_frame = True
 
     def analyze(self, state: GameState) -> List[Incident]:
@@ -171,7 +173,7 @@ class IncidentDetector:
 
         incidents = self._classifier.process(raw, state)
 
-        incidents = self._multi_car.group(incidents)
+        incidents = self._multi_car.update(incidents, state.game_time)
 
         for inc in incidents:
             inc.replay_priority = IncidentScoreEngine.severity_to_priority(
