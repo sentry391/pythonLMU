@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Callable, Deque, List, Optional
 
 from incidents.models import GameState, ReplayConfig, ReplayState
+from incidents.diagnostics import shared_diagnostics
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,9 @@ class ReplayIncidentEvent:
     automatic_duration: Optional[float] = None
     automatic_lead_in: Optional[float] = None
     urgent: bool = False
+    incident_id: int = 0
+    severity_name: str = ''
+    involved_drivers: tuple = ()
 
     @classmethod
     def from_incident(cls, incident, driver_name=''):
@@ -62,7 +66,9 @@ class ReplayIncidentEvent:
                    driver_name=driver_name, priority=incident.replay_priority,
                    max_editorial_age=age, automatic_duration=duration,
                    automatic_lead_in=lead,
-                   urgent=incident.severity >= Severity.SEVERE or bool(incident.involved_drivers))
+                   urgent=incident.severity >= Severity.SEVERE or bool(incident.involved_drivers),
+                   incident_id=incident.id, severity_name=incident.severity.name,
+                   involved_drivers=tuple(incident.involved_drivers))
 
 
 # Callbacks invoked by the state machine to control the actual game.
@@ -118,6 +124,22 @@ class ReplayManager:
 
         # Guards queue/state mutations shared with the telemetry thread.
         self._lock = threading.Lock()
+        self._diagnostics = shared_diagnostics()
+        self._last_defer = None
+        self._last_status = 'unset'
+
+    def _diag(self, action, event=None, **fields):
+        event = event if event is not None else self._current_event
+        self._diagnostics.record(action, incident_id=event.incident_id,
+            slot=event.driver_id, event_time=event.game_time, severity=event.severity_name,
+            participants=list(event.involved_drivers), priority=event.priority,
+            live_time=self._current_game_time, state=self._state.name, **fields)
+
+    def _defer(self, event, reason):
+        key = (event.driver_id, event.game_time, reason)
+        if key != self._last_defer:
+            self._diag('deferred', event, reason=reason)
+            self._last_defer = key
 
     # -- Configuration / wiring -------------------------------------------------
     def set_controller(self, controller: ReplayController) -> None:
@@ -193,13 +215,16 @@ class ReplayManager:
     def queue_incident(self, event: ReplayIncidentEvent) -> None:
         with self._lock:
             if not self._config.auto_replay_enabled:
+                self._diag('rejected', event, reason='automatic_disabled')
                 return
             for e in self._queue:
                 if e.driver_id == event.driver_id and \
                         abs(e.game_time - event.game_time) < 0.5:
+                    self._diag('rejected', event, reason='queued_duplicate')
                     return
             if self._current_event.driver_id == event.driver_id and \
                     abs(self._current_event.game_time - event.game_time) < 0.5:
+                self._diag('rejected', event, reason='active_duplicate')
                 return
 
             # Insert keeping the queue sorted by priority (highest first).
@@ -209,12 +234,16 @@ class ReplayManager:
                     break
                 idx += 1
             self._queue.insert(idx, event)
+            self._diag('queued', event)
             while len(self._queue) > self._config.max_queue_size:
-                self._queue.pop()
+                self._diag('discarded', self._queue.pop(), reason='queue_capacity')
 
     def clear_queue(self) -> None:
         with self._lock:
+            for event in self._queue:
+                self._diag('discarded', event, reason='queue_cleared')
             self._queue.clear()
+            self._last_defer = None
 
     def trigger_manual_replay(self, seconds_back: float, driver_id: int = -1,
                               camera_id: int = 4) -> None:
@@ -278,6 +307,7 @@ class ReplayManager:
             self._set_state(ReplayState.RETURNING_TO_LIVE)
             self._timer = 0.0
             return
+        self._diag('live_restored')
         self._current_event = ReplayIncidentEvent()
         self._replay_retry_count = 0
         self._return_to_live_retry_count = 0
@@ -289,7 +319,11 @@ class ReplayManager:
             return False
         try:
             status = self._controller.get_replay_status()
-            return status if isinstance(status, bool) else None
+            status = status if isinstance(status, bool) else None
+            if status != self._last_status:
+                self._diag('simulator_status', replay_active=status)
+                self._last_status = status
+            return status
         except Exception as e:
             logger.warning("[Replay] Cannot confirm replay status: %s", e)
             return None
@@ -438,6 +472,7 @@ class ReplayManager:
             return
         old_state = self._state
         self._state = new_state
+        self._diag('state_changed', previous=old_state.name, next_state=new_state.name)
         self._timer = 0.0
         if new_state in (ReplayState.PLAYING, ReplayState.RETURNING_TO_LIVE,
                          ReplayState.COOLDOWN, ReplayState.IDLE):
@@ -455,6 +490,8 @@ class ReplayManager:
             self._startup_timer = 0.0
             self._camera_refresh_timer = 0.0
             self._replay_verify_timer = 0.0
+        self._last_defer = None
+        self._diag('replay_selected', duration=self._active_duration, lead_in=self._active_lead_in)
         self._set_state(ReplayState.ENTERING_REPLAY)
         try:
             self._pause_autopilots()
@@ -515,8 +552,11 @@ class ReplayManager:
             return False
         try:
             fn = getattr(self._controller, what)
-            return bool(fn(*args))
+            result = bool(fn(*args))
+            self._diag('command', command=what, arguments=list(args), accepted=result)
+            return result
         except Exception as e:
+            self._diag('command', command=what, arguments=list(args), accepted=False, error=str(e))
             logger.warning(f"[Replay] Controller {what} error: {e}")
             return False
 
@@ -549,11 +589,11 @@ class ReplayManager:
             self._return_to_live()
 
     def _abort_startup(self) -> None:
-        logger.warning("[Replay] Replay startup timed out, aborting to live")
+        self._diag('startup_aborted')
+        logger.warning("[Replay] Replay startup failed, aborting to live")
         self._startup_timer = 0.0
         self._replay_retry_count = 0
         self._return_to_live_retry_count = 0
-        self._current_event = ReplayIncidentEvent()
         self._return_to_live()
 
     def _return_to_live(self) -> None:
@@ -586,19 +626,23 @@ class ReplayManager:
             while self._queue:
                 event = self._queue.popleft()
                 if event.driver_id < 0:
+                    self._diag('discarded', event, reason='invalid_slot')
                     continue
                 if event.max_editorial_age is not None:
                     age = self._current_game_time - event.game_time
                     if age > event.max_editorial_age:
+                        self._diag('discarded', event, reason='editorial_expiry', age=age)
                         logger.info("[Replay] Discarded editorially stale incident: slot=%s age=%.1fs",
                                     event.driver_id, age)
                         continue
                     if age < -0.5 or self._current_game_time <= 0.0:
                         # Keep a not-yet-reached event queued until the live clock catches up.
+                        self._defer(event, 'live_clock')
                         self._queue.appendleft(event)
                         return
                 if event.max_editorial_age is not None and not event.urgent and protection > 0.0:
                     # No cut during a protected live shot. Expiry still applies.
+                    self._defer(event, 'sporting_protection')
                     self._queue.appendleft(event)
                     return
                 duration, lead = self._event_timing(event)
@@ -607,10 +651,12 @@ class ReplayManager:
                     # Do not request footage newer than the confirmed live clock.
                     # Retain this event until the desired aftermath exists.
                     if target + duration > self._current_game_time:
+                        self._defer(event, 'aftermath_not_available')
                         self._queue.appendleft(event)
                         return
                 earliest = max(0.0, self._current_game_time - self._config.max_replay_depth)
                 if target < earliest:
+                    self._diag('discarded', event, reason='outside_history')
                     logger.info("[Replay] Discarded incident outside replay history: slot=%s time=%s",
                                 event.driver_id, event.game_time)
                     continue
