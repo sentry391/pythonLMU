@@ -774,3 +774,35 @@ def test_requested_pit_stop_does_not_exclude_car_on_track():
     car = create_test_car()
     car.pit_status = "Requested"
     assert not DriverAutopilot._is_pit_or_garage(car)
+
+
+@pytest.mark.parametrize("pinned,impact,initially_in_pits,expected_waits", [
+    (False, False, False, 1),
+    (True, False, False, 4),
+    (False, True, False, 4),
+    (False, False, True, 4),
+])
+def test_pit_watchdog_interrupts_only_new_unprotected_pit_entry(
+        pinned, impact, initially_in_pits, expected_waits):
+    from unittest.mock import patch
+    client = MockLmuClient()
+    race_data = MockRaceDataService()
+    pin = MockPinnedCarService()
+    pilot = DriverAutopilot(client, race_data, pin, use_enhanced=False,
+                            learning_enabled=False)
+    if pinned:
+        pin.pin(1, "Driver", "1")
+    pilot._impact_detected = impact
+    pilot._current_focus_in_pits = Mock(
+        side_effect=[initially_in_pits, True, True, True, True])
+    pilot._stop_event.wait = Mock(return_value=False)
+    pilot._client = Mock()
+    pilot.get_top_candidates_with_score = Mock(
+        side_effect=AssertionError("Scoring must not run while waiting"))
+    with patch("autopilot.driver_autopilot.time.monotonic",
+               side_effect=[0, 0, 0.5, 1.0, 1.5, 2.0]):
+        pilot._wait_for_next_decision(2.0)
+    assert pilot._stop_event.wait.call_count == expected_waits
+    assert all(call.args[0] <= 0.5 for call in pilot._stop_event.wait.call_args_list)
+    assert not pilot._client.mock_calls
+    pilot.get_top_candidates_with_score.assert_not_called()
