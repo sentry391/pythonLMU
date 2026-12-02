@@ -30,6 +30,7 @@ class AutoReplayManager:
         self._last_replay_time = 0.0
         self._replay_callback: Optional[Callable] = None
         self._replay_in_progress = False
+        self._scheduled = False
         
         # Queue for replay requests - ensures FIFO order
         self._incident_queue: queue.Queue = queue.Queue(maxsize=5)
@@ -139,12 +140,13 @@ class AutoReplayManager:
             # Double-check dentro del lock
             if not self.is_active:
                 return
-            if self._replay_in_progress:
-                logger.debug("[AutoReplay] Replay in progress (double-check), skipping")
+            if self._replay_in_progress or self._scheduled:
+                logger.debug("[AutoReplay] Replay in progress or scheduled, skipping")
                 return
             
             try:
                 incident = self._incident_queue.get_nowait()
+                self._scheduled = True
                 logger.info(f"[AutoReplay] Got incident from queue: {getattr(incident, 'driver_name', 'unknown')}")
             except queue.Empty:
                 logger.warning("[AutoReplay] Queue is empty, returning")
@@ -179,7 +181,8 @@ class AutoReplayManager:
     def _execute_queued_replay(self, incident: Any):
         """Execute the queued replay for a pending incident."""
         with self._lock:
-            if not self.is_active:
+            self._scheduled = False
+            if not self.is_active or self._replay_in_progress:
                 return
             
             self._replay_in_progress = True
@@ -232,6 +235,7 @@ class AutoReplayManager:
             self._qtimer = None
         # Cancel pending headless timers so they cannot fire after disable.
         with self._lock:
+            self._scheduled = False
             for t in list(self._pending_timers):
                 t.cancel()
             self._pending_timers.clear()
