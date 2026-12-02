@@ -52,6 +52,9 @@ class ReplayController:
     def is_replay_active(self) -> bool:
         return False
 
+    def get_replay_status(self) -> Optional[bool]:
+        return self.is_replay_active()
+
     def set_replay_time(self, target_time: float) -> bool:
         return False
 
@@ -189,6 +192,8 @@ class ReplayManager:
                               camera_id: int = 4) -> None:
         if self._state != ReplayState.IDLE:
             self.abort_replay()
+            if self._state == ReplayState.RETURNING_TO_LIVE:
+                return
         event = ReplayIncidentEvent()
         event.driver_id = driver_id
         event.camera_id = camera_id
@@ -202,6 +207,8 @@ class ReplayManager:
                                 camera_id: int = 4) -> None:
         if self._state != ReplayState.IDLE:
             self.abort_replay()
+            if self._state == ReplayState.RETURNING_TO_LIVE:
+                return
         event = ReplayIncidentEvent()
         # Sanitise the slot: an out-of-range id (negative or > real vehicles)
         # would be handed to the controller and focus a non-existent vehicle.
@@ -226,13 +233,18 @@ class ReplayManager:
             return
         if self._state != ReplayState.IDLE:
             self.abort_replay()
+            if self._state == ReplayState.RETURNING_TO_LIVE:
+                return
         self._begin_replay(self._last_manual_event)
 
     def abort_replay(self) -> None:
-        should_toggle = self._state in (ReplayState.PLAYING, ReplayState.FOCUSING,
-                                        ReplayState.FOCUSING_CAMERA, ReplayState.SEEKING)
-        if self._controller and should_toggle and self._ctrl("is_replay_active"):
-            self._ctrl("toggle_replay_mode")
+        if self._state not in (ReplayState.IDLE, ReplayState.COOLDOWN):
+            self._return_to_live()
+            self._attempt_return_to_live()
+            return
+        self._finish_return_to_live()
+
+    def _finish_return_to_live(self) -> None:
         self._restore_autopilots()
         self._current_event = ReplayIncidentEvent()
         self._replay_retry_count = 0
@@ -240,13 +252,36 @@ class ReplayManager:
         self._cooldown_timer = self._config.cooldown_seconds
         self._set_state(ReplayState.COOLDOWN)
 
+    def _replay_status(self) -> Optional[bool]:
+        if self._controller is None:
+            return False
+        try:
+            status = self._controller.get_replay_status()
+            return status if isinstance(status, bool) else None
+        except Exception as e:
+            logger.warning("[Replay] Cannot confirm replay status: %s", e)
+            return None
+
+    def _attempt_return_to_live(self) -> None:
+        status = self._replay_status()
+        if status is True:
+            self._ctrl("toggle_replay_mode")
+            status = self._replay_status()
+        if status is False:
+            self._finish_return_to_live()
+        else:
+            self._return_to_live_retry_count += 1
+            if self._return_to_live_retry_count == MAX_RETURN_RETRIES:
+                logger.error("[Replay] Live status unconfirmed; autopilots remain paused while retrying")
+            self._timer = 0.0
+
     # -- Tick -------------------------------------------------------------------
     def tick(self, delta_time: float, state: GameState) -> None:
         if state.game_time > 0.0:
             self._current_game_time = state.game_time
 
-        if not self._config.enabled:
-            if self._state != ReplayState.IDLE:
+        if not self._config.enabled and self._state != ReplayState.RETURNING_TO_LIVE:
+            if self.is_replay_active():
                 self.abort_replay()
             return
 
@@ -348,7 +383,7 @@ class ReplayManager:
             self._replay_verify_timer += delta_time
             if self._replay_verify_timer >= REPLAY_VERIFY_INTERVAL:
                 self._replay_verify_timer = 0.0
-                if self._controller is not None and not self._ctrl("is_replay_active"):
+                if self._controller is not None and self._replay_status() is False:
                     logger.warning("[Replay] Game exited replay mode unexpectedly")
                     self._return_to_live()
                     return
@@ -359,33 +394,7 @@ class ReplayManager:
         elif self._state == ReplayState.RETURNING_TO_LIVE:
             self._timer += delta_time
             if self._timer >= RETURN_TO_LIVE_DELAY:
-                if self._controller is None:
-                    self._restore_autopilots()
-                    self._cooldown_timer = self._config.cooldown_seconds
-                    self._set_state(ReplayState.COOLDOWN)
-                elif not self._ctrl("is_replay_active"):
-                    self._return_to_live_retry_count = 0
-                    self._restore_autopilots()
-                    self._cooldown_timer = self._config.cooldown_seconds
-                    self._set_state(ReplayState.COOLDOWN)
-                elif self._ctrl("toggle_replay_mode"):
-                    self._return_to_live_retry_count = 0
-                    self._restore_autopilots()
-                    self._cooldown_timer = self._config.cooldown_seconds
-                    self._set_state(ReplayState.COOLDOWN)
-                else:
-                    self._return_to_live_retry_count += 1
-                    logger.warning(
-                        f"[Replay] Failed to exit replay mode (attempt "
-                        f"{self._return_to_live_retry_count}/{MAX_RETURN_RETRIES})")
-                    if self._return_to_live_retry_count < MAX_RETURN_RETRIES:
-                        self._timer = 0.0
-                    else:
-                        logger.warning("[Replay] Max return retries reached, forcing live")
-                        self._return_to_live_retry_count = 0
-                        self._restore_autopilots()
-                        self._cooldown_timer = self._config.cooldown_seconds
-                        self._set_state(ReplayState.COOLDOWN)
+                self._attempt_return_to_live()
 
     # -- Internals --------------------------------------------------------------
     def _set_state(self, new_state: ReplayState) -> None:
@@ -469,13 +478,14 @@ class ReplayManager:
             self._return_to_live()
             return
 
-        if self._ctrl("is_replay_active"):
+        status = self._replay_status()
+        if status is True:
             self._replay_retry_count = 0
             self._set_state(ReplayState.SEEKING)
             return
 
-        if self._ctrl("toggle_replay_mode"):
-            if self._ctrl("is_replay_active"):
+        if status is False and self._ctrl("toggle_replay_mode"):
+            if self._replay_status() is True:
                 self._replay_retry_count = 0
                 self._set_state(ReplayState.SEEKING)
                 return
