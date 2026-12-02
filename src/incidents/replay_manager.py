@@ -166,6 +166,8 @@ class ReplayManager:
     # -- Public control ---------------------------------------------------------
     def queue_incident(self, event: ReplayIncidentEvent) -> None:
         with self._lock:
+            if not self._config.auto_replay_enabled:
+                return
             for e in self._queue:
                 if e.driver_id == event.driver_id and \
                         abs(e.game_time - event.game_time) < 0.5:
@@ -277,7 +279,8 @@ class ReplayManager:
 
     # -- Tick -------------------------------------------------------------------
     def tick(self, delta_time: float, state: GameState) -> None:
-        if state.game_time > 0.0:
+        # The replay cursor is not a live clock. Freeze the reference until live.
+        if state.game_time > 0.0 and not self.is_replay_active():
             self._current_game_time = state.game_time
 
         if not self._config.enabled and self._state != ReplayState.RETURNING_TO_LIVE:
@@ -285,9 +288,12 @@ class ReplayManager:
                 self.abort_replay()
             return
 
+        if not self._config.auto_replay_enabled:
+            self.clear_queue()
+
         if self._state == ReplayState.IDLE:
             self._cooldown_timer = max(0.0, self._cooldown_timer - delta_time)
-            if self._cooldown_timer <= 0.0 and self._queue:
+            if self._config.auto_replay_enabled and self._cooldown_timer <= 0.0 and self._queue:
                 self._process_queue()
 
         elif self._state == ReplayState.COOLDOWN:
@@ -415,8 +421,8 @@ class ReplayManager:
             self._startup_timer = 0.0
             self._camera_refresh_timer = 0.0
             self._replay_verify_timer = 0.0
-        self._pause_autopilots()
         self._set_state(ReplayState.ENTERING_REPLAY)
+        self._pause_autopilots()
 
     def _pause_autopilots(self) -> None:
         if self._driver_autopilot is not None and hasattr(self._driver_autopilot, "is_active"):
