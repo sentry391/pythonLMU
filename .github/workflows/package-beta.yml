@@ -16,7 +16,16 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+      - name: Check candidate metadata
+        id: candidate
+        shell: pwsh
+        run: |
+          $ready = (Test-Path 'CHANGELOG.md') -and (Test-Path 'setup.py')
+          if ($ready) { $ready = (Get-Content 'setup.py' -Raw).Contains('version="2.1.0b1"') }
+          "ready=$($ready.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          if (!$ready) { Write-Host 'Skipping older commit without beta metadata.' }
       - name: Create source distribution
+        if: steps.candidate.outputs.ready == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -32,6 +41,7 @@ jobs:
           $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $name.zip" | Set-Content "$name.zip.sha256" -Encoding ascii
       - uses: actions/upload-artifact@v4
+        if: steps.candidate.outputs.ready == 'true'
         with:
           name: pythonLMU-windows-beta
           path: |
