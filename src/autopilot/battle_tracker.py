@@ -72,6 +72,7 @@ class BattleTracker:
         self._lap_counter: int = 0
         self._battle_threshold = battle_threshold_seconds
         self._previous_positions: Dict[int, int] = {}
+        self._pack_sizes: Dict[int, int] = {}
     
     def _ensure_protocol_compliance(self, car) -> 'RaceCar':
         """Ensure car conforms to RaceCarProtocol.
@@ -92,6 +93,7 @@ class BattleTracker:
             self._battles.clear()
             self._car_to_battle.clear()
             self._previous_positions.clear()
+            self._pack_sizes.clear()
             return
         
         # Filter to only cars on track - ignore cars in pits/garage
@@ -101,6 +103,7 @@ class BattleTracker:
             self._battles.clear()
             self._car_to_battle.clear()
             self._previous_positions.clear()
+            self._pack_sizes.clear()
             return
         
         adapted_cars = [self._ensure_protocol_compliance(c) for c in cars]
@@ -114,6 +117,7 @@ class BattleTracker:
         self._update_existing_battles(adapted_cars)
         self._remove_inactive_battles(adapted_cars)
         self._detect_new_battles(adapted_cars)
+        self._update_pack_sizes(adapted_cars)
         
         self._previous_positions = current_positions
     
@@ -150,6 +154,30 @@ class BattleTracker:
             self._battles[car_a.slot_id] = battle
             self._car_to_battle[car_a.slot_id] = car_a.slot_id
             self._car_to_battle[car_b.slot_id] = car_a.slot_id
+
+    def _update_pack_sizes(self, cars: List[RaceCar]):
+        """Track contiguous groups of close, same-class rivals."""
+        self._pack_sizes.clear()
+        groups = defaultdict(list)
+        for car in cars:
+            category = ClassMapper.normalize(car.car_class_raw or "")
+            if category not in ("Unknown", "PaceCar") and car.position > 0:
+                groups[category].append(car)
+        for group in groups.values():
+            ordered = sorted(group, key=lambda car: car.position)
+            pack = []
+            for car in ordered:
+                if pack and not 0 < self._get_gap(pack[-1], car) < self._battle_threshold:
+                    for member in pack:
+                        self._pack_sizes[member.slot_id] = len(pack)
+                    pack = []
+                pack.append(car)
+            for member in pack:
+                self._pack_sizes[member.slot_id] = len(pack)
+
+    def get_pack_size(self, slot_id: int) -> int:
+        """Return number of close sporting rivals including the car itself."""
+        return self._pack_sizes.get(slot_id, 0)
 
     def _update_existing_battles(self, cars: List[RaceCar]):
         """Update existing battles with new gap data"""
