@@ -247,7 +247,11 @@ class ReplayManager:
         self._finish_return_to_live()
 
     def _finish_return_to_live(self) -> None:
-        self._restore_autopilots()
+        if not self._restore_autopilots():
+            logger.warning('[Replay] Live confirmed; autopilot restoration still pending')
+            self._set_state(ReplayState.RETURNING_TO_LIVE)
+            self._timer = 0.0
+            return
         self._current_event = ReplayIncidentEvent()
         self._replay_retry_count = 0
         self._return_to_live_retry_count = 0
@@ -422,9 +426,15 @@ class ReplayManager:
             self._camera_refresh_timer = 0.0
             self._replay_verify_timer = 0.0
         self._set_state(ReplayState.ENTERING_REPLAY)
-        self._pause_autopilots()
+        try:
+            self._pause_autopilots()
+        except Exception:
+            logger.exception("[Replay] Cannot suspend autopilots")
+            self._abort_startup()
 
     def _pause_autopilots(self) -> None:
+        self._driver_autopilot_was_enabled = False
+        self._camera_autopilot_was_enabled = False
         if self._driver_autopilot is not None and hasattr(self._driver_autopilot, "is_active"):
             self._driver_autopilot_was_enabled = bool(self._driver_autopilot.is_active)
             if self._driver_autopilot_was_enabled:
@@ -434,7 +444,7 @@ class ReplayManager:
             if self._camera_autopilot_was_enabled:
                 self._camera_autopilot.stop()
 
-    def _restore_autopilots(self) -> None:
+    def _restore_autopilots(self) -> bool:
         if self._driver_autopilot_was_enabled and self._driver_autopilot is not None:
             if self._try_resume(self._driver_autopilot):
                 self._driver_autopilot_was_enabled = False
@@ -442,7 +452,10 @@ class ReplayManager:
             if self._try_resume(self._camera_autopilot):
                 self._camera_autopilot_was_enabled = False
 
-    def _try_resume(self, autopilot, attempts: int = 3) -> bool:
+        return not ((self._driver_autopilot_was_enabled and self._driver_autopilot is not None)
+                    or (self._camera_autopilot_was_enabled and self._camera_autopilot is not None))
+
+    def _try_resume(self, autopilot, attempts: int = 1) -> bool:
         """Resume an autopilot with a few bounded retries.
 
         A failing start (thread re-spawn race after a short join) must not
@@ -451,12 +464,14 @@ class ReplayManager:
         for i in range(max(1, attempts)):
             try:
                 autopilot.start()
-                return True
+                if autopilot.is_active:
+                    return True
+                raise RuntimeError('Autopilot did not become active')
             except Exception:
                 logger.warning(f"[Replay] Failed to resume autopilot "
                                f"(attempt {i + 1}/{attempts})")
-                if i < attempts - 1:
-                    time.sleep(0.2)
+                # Retry on the next state-machine tick rather than sleeping here.
+                break
         return False
 
     def _ctrl(self, what: str, *args) -> bool:
