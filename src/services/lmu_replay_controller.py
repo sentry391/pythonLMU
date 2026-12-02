@@ -9,8 +9,11 @@ class LmuReplayController(ReplayController):
     def toggle_replay_mode(self) -> bool:
         return bool(self._client.toggle_replay_active())
 
+    def get_replay_status(self):
+        return self._client.get_replay_status()
+
     def is_replay_active(self) -> bool:
-        return bool(self._client.is_replay_active())
+        return self.get_replay_status() is True
 
     def set_replay_time(self, target_time: float) -> bool:
         return bool(self._client.set_replay_time(float(target_time)))
