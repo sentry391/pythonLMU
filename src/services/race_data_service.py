@@ -23,6 +23,7 @@ class RaceDataService:
         self._latest_standings: List[DriverStanding] = []
         self._session_info: Optional[SessionInfo] = None
         self._last_update: float = 0
+        self._last_rest_session_update: Optional[float] = None
         
         # Thread safety
         self._lock = threading.Lock()
@@ -37,36 +38,55 @@ class RaceDataService:
         # Update thread
         self._running = False
         self._thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
+        self._lifecycle_lock = threading.Lock()
     
     def add_update_handler(self, callback: Callable[[], None]):
         """Add handler for data updates"""
         self._on_update_callbacks.append(callback)
     
     def start(self):
-        """Start the race data service"""
-        if self._running:
-            return
-        
-        self._running = True
-        self._thread = threading.Thread(target=self._update_loop, daemon=True)
-        self._thread.start()
+        """Start the race data service."""
+        with self._lifecycle_lock:
+            if self._running:
+                return
+            if self._thread is not None and self._thread.is_alive():
+                raise RuntimeError("Previous race data worker has not stopped")
+            self._stop_event.clear()
+            with self._lock:
+                self._last_rest_session_update = None
+            self._running = True
+            self._thread = threading.Thread(target=self._update_loop, daemon=True)
+            self._thread.start()
         logger.info("[RaceData] Started")
-    
+
     def stop(self):
-        """Stop the race data service"""
-        self._running = False
-        if self._thread:
-            self._thread.join(timeout=2)
-            self._thread = None
+        """Stop the worker without allowing overlapping restarts."""
+        with self._lifecycle_lock:
+            self._running = False
+            self._stop_event.set()
+            worker = self._thread
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=2)
+        with self._lifecycle_lock:
+            if worker is not None and self._thread is worker:
+                if worker.is_alive():
+                    logger.warning("[RaceData] Worker still stopping")
+                    return
+                self._thread = None
         logger.info("[RaceData] Stopped")
-    
+
     def _update_loop(self):
         """Main update loop (single REST call, derive both models)"""
         while self._running:
             try:
                 standings = self._client.get_standings()
+                if self._stop_event.is_set():
+                    break
                 session = self._client.get_session_info()
-                
+                if self._stop_event.is_set():
+                    break
+
                 with self._lock:
                     if standings:
                         self._update_standings_inplace(standings)
@@ -75,8 +95,9 @@ class RaceDataService:
                         cars = [s.to_race_car() for s in standings]
                         self._update_cars_inplace(cars)
                     
-                    if session:
+                    if session is not None:
                         self._session_info = session
+                        self._last_rest_session_update = time.monotonic()
                 
                 # Notify callbacks (outside lock)
                 for callback in self._on_update_callbacks:
@@ -85,11 +106,11 @@ class RaceDataService:
                     except Exception as e:
                         logger.error(f"[RaceData] Callback error: {e}")
                 
-                time.sleep(0.5)  # 2 Hz update rate
+                self._stop_event.wait(0.5)  # 2 Hz update rate
                 
             except Exception as e:
                 logger.error(f"[RaceData] Update error: {e}")
-                time.sleep(1)
+                self._stop_event.wait(1)
     
     def _update_cars_inplace(self, new_cars: List[RaceCar]):
         """Update existing cars in-place instead of replacing"""
@@ -202,6 +223,14 @@ class RaceDataService:
         with self._lock:
             return self._session_info
     
+    def is_rest_session_fresh(self, max_age_seconds: float = 3.0) -> bool:
+        """Whether the latest successful REST session poll is still recent."""
+        with self._lock:
+            updated = self._last_rest_session_update
+            return self._running and updated is not None and (
+                time.monotonic() - updated <= max_age_seconds
+            )
+
     def get_latest_session_info(self) -> Optional[SessionInfo]:
         """Alias for get_session_info"""
         return self.get_session_info()
