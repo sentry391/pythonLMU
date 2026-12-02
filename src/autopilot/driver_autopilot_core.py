@@ -11,6 +11,7 @@ from typing import List, Callable, Optional, Dict, Any
 from loguru import logger
 
 from models.race_car import RaceCar, CarClass
+from autopilot.class_position_scoring import position_metrics, sporting_position_score
 from incidents.models import Incident
 from services.lmu_client import LmuClient
 from services.race_data_service import RaceDataService
@@ -269,29 +270,12 @@ class DriverAutopilotCore:
     
     def _calculate_position_score(self, car: RaceCar, cars: List[RaceCar], phase) -> float:
         """Calculate position score based on phase."""
-        total = len(cars)
-        if total == 0:
-            return 0.5
-        
-        pos_score = 1.0 - ((car.position - 1) / max(total - 1, 1))
-        
-        gap_leader = getattr(car, 'time_behind_leader', 0) or 0
-        if gap_leader > 45:
-            pos_score *= 0.3
-        elif gap_leader > 25:
-            pos_score *= 0.5
-        elif gap_leader > 12:
-            pos_score *= 0.75
-        
-        if phase and hasattr(phase, 'value'):
-            if phase.value in ("ClosingLaps", "Finish"):
-                if car.position <= 3:
-                    pos_score *= 1.3
-                elif car.position <= 5:
-                    pos_score *= 1.1
-        
-        return pos_score
-    
+        metrics = position_metrics(cars)
+        rank, size, gap = metrics.get(car.slot_id, (
+            car.position, len(cars), getattr(car, "time_behind_leader", 0) or 0
+        ))
+        return sporting_position_score(rank, size, gap, phase)
+
     def _should_change_car(
         self,
         current_car_id: int,
