@@ -324,21 +324,14 @@ class ReplayManager:
                     self._replay_retry_count = 0
                     self._set_state(ReplayState.FOCUSING)
                 else:
-                    # The LMU REST replay/seek API is unreliable mid-session: a
-                    # failed seek must not abort the whole replay. Retry a few
-                    # times, then continue from the current timeline position
-                    # instead of returning to live (resilience fix).
                     self._replay_retry_count += 1
-                    logger.warning(
-                        f"[Replay] Failed to set replay time (attempt "
-                        f"{self._replay_retry_count}/{MAX_REPLAY_RETRIES})")
+                    logger.warning("[Replay] Failed to seek to incident (attempt %s/%s)",
+                                   self._replay_retry_count, MAX_REPLAY_RETRIES)
                     if self._replay_retry_count < MAX_REPLAY_RETRIES:
                         self._timer = 0.0
                     else:
-                        self._replay_retry_count = 0
-                        logger.warning("[Replay] Max seek retries reached, "
-                                       "continuing from current replay position")
-                        self._set_state(ReplayState.FOCUSING)
+                        logger.warning("[Replay] Aborting unprepared replay")
+                        self._abort_startup()
 
         elif self._state == ReplayState.FOCUSING:
             self._timer += delta_time
@@ -348,7 +341,9 @@ class ReplayManager:
                 return
             if self._timer >= FOCUS_DELAY:
                 if self._current_event.driver_id >= 0:
-                    self._ctrl("focus_driver", self._current_event.driver_id)
+                    if not self._ctrl("focus_driver", self._current_event.driver_id):
+                        self._abort_startup()
+                        return
                 self._set_state(ReplayState.FOCUSING_CAMERA)
 
         elif self._state == ReplayState.FOCUSING_CAMERA:
@@ -359,8 +354,10 @@ class ReplayManager:
                 return
             if self._timer >= CAMERA_SWITCH_DELAY:
                 if self._current_event.driver_id >= 0:
-                    self._ctrl("apply_camera", self._current_event.camera_id,
-                               self._current_event.driver_id)
+                    if not self._ctrl("apply_camera", self._current_event.camera_id,
+                                      self._current_event.driver_id):
+                        self._abort_startup()
+                        return
                 self._focus_refresh_timer = 0.0
                 self._set_state(ReplayState.PLAYING)
 
