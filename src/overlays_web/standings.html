@@ -28,8 +28,7 @@
 <script src="/app.js"></script>
 <script>
 async function tick() {
-    const standings = await api("standings");
-    const session = await api("session");
+    const [standings, session] = await Promise.all([api("standings"), api("session")]);
 
     if (standings && standings.length) {
         let html = "";
@@ -41,13 +40,13 @@ async function tick() {
             const gapNextCls = gapNext !== "-" ? "gap-next" : "best-none";
             const team = s.team_name ? `<span class="team">${esc(s.team_name)}</span>` : "";
             html += `<div class="row">
-                <div><span class="pos-badge ${posCls}">${s.position}</span></div>
+                <div><span class="pos-badge ${posCls}">${esc(s.position)}</span></div>
                 <div><span class="cls-badge" style="background:${clsColor(esc(s.car_class))}">${clsShort(esc(s.car_class))}</span></div>
                 <div class="driver">${esc(s.driver_name)}${team}</div>
                 <div class="col-gap ${gapLeadCls}">${esc(s.gap_leader)}</div>
                 <div class="col-gap ${gapNextCls}">${esc(gapNext)}</div>
                 <div class="col-best ${bestCls}">${esc(s.best_lap)}</div>
-                <div class="col-laps">${s.laps_completed || 0}</div>
+                <div class="col-laps">${esc(s.laps_completed || 0)}</div>
             </div>`;
         });
         patch("rows", html);
@@ -60,7 +59,7 @@ async function tick() {
         if (session.elapsed > 0) parts.push("ELAPSED " + fmtElapsed(session.elapsed));
         if (session.max_players > 0) parts.push(`${session.num_players}/${session.max_players}`);
 
-        const s = await api("standings");
+        const s = standings;
         if (s && s.length) {
             const maxLap = Math.max(...s.map(x => x.laps_completed || 0));
             parts.push(`${maxLap}L`);
@@ -73,8 +72,7 @@ async function tick() {
 
     if (!standings) patch("footer", "SIN CONEXIÓN");
 }
-setInterval(tick, 1000);
-tick();
+poll(tick, 1000);
 </script>
 </body>
 </html>
