@@ -716,3 +716,61 @@ def test_candidate_selection_skips_ml_when_disallowed():
     ]
     assert pilot._select_candidate(candidates=candidates, allow_ml=False).slot_id == 1
     pilot._select_with_ml.assert_not_called()
+
+
+@pytest.mark.parametrize("fields", [
+    {"in_garage_stall": True},
+    {"pit_status": "Entering"},
+    {"pit_status": "Stopped"},
+    {"pit_status": "Exiting"},
+    {"pit_status": "InPit"},
+    {"pit_status": "3"},
+    {"sector": "PIT"},
+    {"laps_completed": 0, "lap_distance": 0, "speed": 0},
+])
+def test_sporting_candidates_exclude_pits_even_without_pitting_flag(fields):
+    client = MockLmuClient()
+    race_data = MockRaceDataService()
+    pilot = DriverAutopilot(client, race_data, MockPinnedCarService(),
+                            use_enhanced=False, learning_enabled=False)
+    pit = create_test_car(slot_id=1, position=1, pitting=False)
+    for name, value in fields.items():
+        setattr(pit, name, value)
+    track = create_test_car(slot_id=2, position=2)
+    race_data.set_cars([pit, track])
+    assert [c.slot_id for c in pilot.get_top_candidates_with_score()] == [2]
+    assert not pilot._focus_sporting_candidate(1)
+    assert client.focused_slot is None
+
+
+def test_pit_exit_refreshes_existing_car_and_restores_eligibility():
+    service = RaceDataService(MockLmuClient())
+    car = create_test_car(slot_id=1)
+    service._update_cars_inplace([car])
+    entering = create_test_car(slot_id=1)
+    entering.pit_status = "Entering"
+    entering.in_garage_stall = True
+    service._update_cars_inplace([entering])
+    assert DriverAutopilot._is_pit_or_garage(service.get_car_by_slot(1))
+    service._update_cars_inplace([create_test_car(slot_id=1)])
+    assert not DriverAutopilot._is_pit_or_garage(service.get_car_by_slot(1))
+
+
+def test_current_pit_focus_bypasses_sporting_hold():
+    client = MockLmuClient()
+    race_data = MockRaceDataService()
+    pilot = DriverAutopilot(client, race_data, MockPinnedCarService(),
+                            use_enhanced=False, learning_enabled=False)
+    current = create_test_car(slot_id=1)
+    current.pit_status = "Entering"
+    track = create_test_car(slot_id=2, position=2)
+    race_data.set_cars([current, track])
+    pilot._last_focus_slot = 1
+    pilot._last_focus_change_time = datetime.now()
+    assert pilot._select_candidate().slot_id == 2
+
+
+def test_requested_pit_stop_does_not_exclude_car_on_track():
+    car = create_test_car()
+    car.pit_status = "Requested"
+    assert not DriverAutopilot._is_pit_or_garage(car)
