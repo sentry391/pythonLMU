@@ -313,3 +313,56 @@ def test_toggle_success_without_live_confirmation_does_not_resume():
     ctrl.replay_active = False
     _run(mgr, ctrl, 1.0)
     assert dap.active
+
+
+def test_editorial_expiry_discards_old_light_accident_but_keeps_critical():
+    from incidents.models import Incident
+    mgr = ReplayManager()
+    mgr.set_controller(FakeController())
+    mgr.queue_incident(ReplayIncidentEvent.from_incident(
+        Incident(driver_id=1, game_time=470, severity=Severity.LIGHT, replay_priority=100)))
+    mgr.queue_incident(ReplayIncidentEvent.from_incident(
+        Incident(driver_id=2, game_time=470, severity=Severity.CRITICAL, replay_priority=90)))
+    mgr.tick(0.1, GameState(game_time=500))
+    assert mgr.get_current_event().driver_id == 2
+
+
+def test_manual_old_replay_is_not_subject_to_editorial_expiry():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.tick(0.1, GameState(game_time=500))
+    mgr.trigger_incident_replay(3, 100)
+    _run(mgr, ctrl, 5, game_time=500)
+    assert mgr.is_playing_replay()
+    assert ctrl.times[0] == 95
+
+
+def test_live_clock_reset_clears_previous_queue():
+    mgr = ReplayManager()
+    mgr.set_controller(FakeController())
+    mgr.tick(0.1, GameState(game_time=500))
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=1, game_time=499))
+    mgr.tick(0.1, GameState(game_time=10))
+    assert mgr.get_queue() == []
+    assert mgr.get_state() == ReplayState.IDLE
+
+
+def test_recovery_retries_until_autopilot_really_active():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    dap = FakeAutopilot()
+    cap = FakeAutopilot()
+    mgr.set_controller(ctrl)
+    mgr.set_autopilots(dap, cap)
+    original_start = dap.start
+    dap.start = lambda: None
+    mgr.trigger_manual_replay(5, driver_id=2)
+    _run(mgr, ctrl, 20)
+    assert ctrl.replay_active is False
+    assert mgr.get_state() == ReplayState.RETURNING_TO_LIVE
+    assert not dap.active and cap.active
+    dap.start = original_start
+    _run(mgr, ctrl, 1)
+    assert mgr.get_state() == ReplayState.COOLDOWN
+    assert dap.active and cap.started == 1
