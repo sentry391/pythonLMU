@@ -295,6 +295,7 @@ class ReplayConfig:
     offset_seconds: float = 5.0
     max_queue_size: int = 5
     max_replay_depth: float = 3600.0
+    adaptive_timing: bool = True
 
 
 def accident_shown(cfg: ReplayConfig, severity: Severity) -> bool:
