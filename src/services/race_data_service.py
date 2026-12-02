@@ -173,7 +173,9 @@ class RaceDataService:
                       'team_name', 'pit_stop_count', 'stint_laps', 'speed',
                       'time_behind_leader', 'time_behind_next', 'lap_delta',
                       'position_change', 'finish_status', 'fuel_fraction',
-                      'tire_compound_front', 'tire_compound_rear']:
+                      'tire_compound_front', 'tire_compound_rear',
+                      'pit_status', 'in_garage_stall', 'position_in_class',
+                      'disconnected', 'suspended', 'driver_status']:
             if hasattr(new, field):
                 setattr(existing, field, getattr(new, field))
         # Recompute derived fields (staleness from in-place copy, H3)
