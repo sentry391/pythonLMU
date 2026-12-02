@@ -35,6 +35,8 @@ class TelemetryDataService:
 
         self._running = False
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._task: Optional[asyncio.Task] = None
+        self._lifecycle_lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._impact_callbacks: List[Callable[[ImpactEvent], None]] = []
         self._incident_callbacks: List[Callable[[Incident], None]] = []
@@ -85,42 +87,54 @@ class TelemetryDataService:
         self._fuel_low_callbacks.append(callback)
 
     def _run_loop(self):
-        """Run the async loop in a separate thread"""
-        self._loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(self._loop)
-        self._task = self._loop.create_task(self._update_loop())
+        """Own the telemetry loop and release its reader only after polling ends."""
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        self._loop = loop
+        task = loop.create_task(self._update_loop())
+        self._task = task
         try:
-            self._loop.run_until_complete(self._task)
+            loop.run_until_complete(task)
         except asyncio.CancelledError:
             pass
         finally:
-            self._loop.close()
+            loop.close()
             self._loop = None
             self._task = None
+            self._running = False
+            self._reader.disconnect()
 
     def start(self):
-        """Start the telemetry service"""
-        if self._running:
-            return
-
-        self._reader.connect()
-        self._running = True
-        self._thread = threading.Thread(target=self._run_loop, daemon=True)
-        self._thread.start()
+        """Start the telemetry service."""
+        with self._lifecycle_lock:
+            if self._running:
+                return
+            if self._thread is not None and self._thread.is_alive():
+                raise RuntimeError("Previous telemetry worker has not stopped")
+            self._reader.connect()
+            self._running = True
+            self._thread = threading.Thread(target=self._run_loop, daemon=True)
+            self._thread.start()
         logger.info("[Telemetry] Started")
 
     def stop(self):
-        """Stop the telemetry service"""
-        self._running = False
-        if self._loop and self._loop.is_running():
-            if self._task:
-                self._loop.call_soon_threadsafe(self._task.cancel)
-            else:
-                self._loop.call_soon_threadsafe(self._loop.stop)
-        if self._thread:
-            self._thread.join(timeout=2)
-            self._thread = None
-        self._reader.disconnect()
+        """Request cancellation without disconnecting an active reader."""
+        with self._lifecycle_lock:
+            self._running = False
+            loop, task, worker = self._loop, self._task, self._thread
+            if loop is not None and task is not None:
+                try:
+                    loop.call_soon_threadsafe(task.cancel)
+                except RuntimeError:
+                    pass  # The worker may already be closing its loop.
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=2)
+        with self._lifecycle_lock:
+            if self._thread is worker and worker is not None:
+                if worker.is_alive():
+                    logger.warning("[Telemetry] Worker still stopping")
+                    return
+                self._thread = None
         logger.info("[Telemetry] Stopped")
 
     async def _update_loop(self):
