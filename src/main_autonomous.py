@@ -153,6 +153,7 @@ class AutonomousBroadcastingSystem:
         
         # Telemetry Service
         self._telemetry = TelemetryDataService(use_mock=self._mock)
+        self._telemetry.set_live_gate(lambda: not self._replay_in_progress)
         self._telemetry.start()
         logger.info(f"[System] Telemetry service initialized (mock: {self._mock})")
         
@@ -228,6 +229,7 @@ class AutonomousBroadcastingSystem:
         
         # Telemetry impact handler (single accident detection source)
         self._telemetry.add_impact_handler(self._on_impact_detected)
+        self._telemetry.add_incident_handler(self._on_classified_incident)
         logger.info("[System] Impact handler registered")
         
         # Track limits + fuel strategy handlers
@@ -525,16 +527,16 @@ Commands:
             except Exception as e:
                 logger.debug(f"[Autoreplay] driver on_impact_detected error: {e}")
         
-        if not self._autoreplay_enabled:
+    def _on_classified_incident(self, incident):
+        """Keep original severity, physical magnitude and participants."""
+        if not self._autoreplay_enabled or self._replay_in_progress:
             return
-        if not hasattr(self, '_auto_replay_manager') or not self._auto_replay_manager:
+        if incident.type != IncidentType.ACCIDENT:
             return
-        
-        try:
-            incident = self._build_incident(impact)
-            self._auto_replay_manager.on_incident_detected(incident)
-        except Exception as e:
-            logger.error(f"[Autoreplay] Failed to queue incident: {e}")
+        car = self._race_data.get_car_by_slot(incident.driver_id)
+        incident.driver_name = car.driver_name if car else "Unknown"
+        incident.offset_seconds = 3
+        self._auto_replay_manager.on_incident_detected(incident)
 
     def _on_track_limit_detected(self, event):
         """Handle a track-limit violation - notify the driver autopilot."""
