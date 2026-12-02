@@ -866,6 +866,16 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             if not candidates:
                 return None
         
+        # Revalidate scored candidates against current data before ML or random selection.
+        latest = self.get_cars_from_buffer()
+        if latest:
+            allowed = {car.slot_id for car in self._filter_problematic_cars(latest)}
+            candidates = [candidate for candidate in candidates if candidate.slot_id in allowed]
+        if not candidates:
+            return None
+        if self._current_focus_in_pits():
+            return candidates[0]
+
         # Use ML if enabled
         if allow_ml and self._learning_enabled and self._learning_engine:
             ml_candidate = self._select_with_ml(candidates)
@@ -938,7 +948,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                         car = next((x for x in cars if x.slot_id == predicted_slot), None)
                         if car:
                             speed = getattr(car, 'speed', 0) or getattr(car, '_telemetry_speed', 0) or 0
-                            if speed <= 0 or getattr(car, 'pitting', False):
+                            if speed <= 0 or self._is_pit_or_garage(car):
                                 logger.info(f"[DriverAutopilot] ML selected car {predicted_slot} is stopped/pitting, using fallback")
                                 break
                         logger.info(f"[DriverAutopilot] ML selected: slot={predicted_slot} conf={confidence:.2f}")
@@ -1042,7 +1052,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     # Select and focus on best candidate
                     candidate = self._select_candidate()
                     if candidate and candidate.slot_id != self._last_focus_slot and not self._stop_event.is_set():
-                        self._focus_on_car(candidate.slot_id)
+                        self._focus_sporting_candidate(candidate.slot_id)
                 
                 # Wait interval
                 interval = self._get_next_interval()
@@ -1066,7 +1076,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 # Check minimum interval before making changes
                 if self._last_focus_slot and self._last_focus_change_time:
                     elapsed = (datetime.now() - self._last_focus_change_time).total_seconds()
-                    if elapsed < self._interval:
+                    if elapsed < self._interval and not self._current_focus_in_pits():
                         # Still in minimum interval, just sleep and continue
                         remaining = self._interval - elapsed
                         self._stop_event.wait(min(remaining, self._interval))
@@ -1181,7 +1191,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                         cars_all = self.get_cars_from_buffer()
                         for c in cars_all:
                             if c.slot_id == self._last_focus_slot:
-                                current_car_is_pitting = getattr(c, 'pitting', False)
+                                current_car_is_pitting = self._is_pit_or_garage(c)
                                 break
                         
                         for c in candidates:
@@ -1449,19 +1459,49 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
     
     # ============== HELPER METHODS ==============
     
+    @staticmethod
+    def _is_pit_or_garage(car) -> bool:
+        """Explicit pit/garage signals take priority over sporting scores."""
+        if getattr(car, 'in_garage_stall', False) or getattr(car, 'pitting', False):
+            return True
+        status = getattr(car, 'pit_status', '') or ''
+        status = str(getattr(status, 'value', status)).lower()
+        status = ''.join(ch for ch in status if ch.isalnum())
+        if status in ('2', '3', '4') or any(
+            status.endswith(state) for state in
+            ('entering', 'stopped', 'pitting', 'exiting', 'inpit', 'inpitbox', 'pitlane', 'garage')
+        ):
+            return True
+        sector = str(getattr(car, 'sector', '') or '').upper()
+        if 'PIT' in sector or 'GARAGE' in sector:
+            return True
+        # A stationary car before its first lap can still be in the garage
+        # when REST has not populated the explicit flags yet.
+        return (getattr(car, 'laps_completed', 0) <= 0
+                and getattr(car, 'lap_distance', 0) <= 0
+                and (getattr(car, 'speed', 0) or 0) <= 1)
+
     def _filter_problematic_cars(self, cars: List[RaceCar]) -> List[RaceCar]:
-        """Exclude cars with no driver, pitting, or out of the race."""
-        filtered = []
-        for c in cars:
-            if not c.driver_name:
-                continue
-            if c.pitting:
-                continue
-            if getattr(c, 'is_out_of_race', False):
-                continue
-            filtered.append(c)
-        
-        return filtered
-    
+        """Exclude pit-lane and garage cars from all sporting selection modes."""
+        return [c for c in cars if c.driver_name
+                and not self._is_pit_or_garage(c)
+                and not getattr(c, 'is_out_of_race', False)
+                and not getattr(c, 'disconnected', False)]
+
+    def _current_focus_in_pits(self) -> bool:
+        if self._last_focus_slot is None:
+            return False
+        car = self._race_data.get_car_by_slot(self._last_focus_slot)
+        return car is not None and self._is_pit_or_garage(car)
+
+    def _focus_sporting_candidate(self, slot_id: int) -> bool:
+        """Recheck the newest available data before issuing an automatic focus."""
+        car = self._race_data.get_car_by_slot(slot_id)
+        if car is None or not self._filter_problematic_cars([car]):
+            logger.info(f"[DriverAutopilot] Rejected automatic focus slot={slot_id}: unavailable or pit/garage")
+            return False
+        self._focus_on_car(slot_id)
+        return self._last_focus_slot == slot_id
+
     # ============== LEARNING METHODS ==============
     # (extracted to DriverAutopilotLearningMixin in driver_autopilot_learning.py)
