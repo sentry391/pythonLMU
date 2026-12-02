@@ -4,6 +4,12 @@ Python broadcasting system for Le Mans Ultimate with ImGui, autonomous camera an
 
 ## Windows / Python 3.12
 
+Run `install.bat` once after cloning the repository, and again whenever the dependencies change. Python 3.12 must be installed with the Windows Python launcher.
+
+Then launch `start.bat` for the ImGui dashboard, `start_mock.bat` for DEMO, or `start_autonomous.bat` for autonomous mode. The normal launch scripts do not install or upgrade packages.
+
+Manual equivalent:
+
 ```bat
 py -3.12 -m pip install -r requirements.txt
 py -3.12 -m src.main_imgui
