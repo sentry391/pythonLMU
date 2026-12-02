@@ -10,7 +10,8 @@ class ClassFocusData:
     """Data for tracking focus time per class"""
     car_class: str
     focus_time_seconds: float = 0.0
-    accumulated_seconds: float = 0.0
+    accumulated_seconds: float = 0.0  # Total completed focus time
+    adjustment: float = 0.0
     freeze_accumulation: bool = False
 
 
@@ -104,6 +105,11 @@ class ClassFocusTracker:
     
     def on_focus_changed(self, new_class: str, previous_class: Optional[str]):
         """Called when focus changes to a new car"""
+        previous = self._currently_focused_class
+        if previous in self._class_focus_times:
+            data = self._class_focus_times[previous]
+            data.accumulated_seconds += data.focus_time_seconds
+            data.focus_time_seconds = 0.0
         if not new_class:
             self._currently_focused_class = None
             return
@@ -115,14 +121,6 @@ class ClassFocusTracker:
             logger.debug(f"[ClassFocusTracker] Ignoring non-standard class: {normalized_new}")
             self._currently_focused_class = None
             return
-        
-        # Finalizar la clase anterior
-        if previous_class and previous_class.strip():
-            normalized_prev = self._normalize_class_name(previous_class)
-            if normalized_prev in self._class_focus_times:
-                prev_data = self._class_focus_times[normalized_prev]
-                prev_data.accumulated_seconds += prev_data.focus_time_seconds
-                prev_data.focus_time_seconds = 0.0
         
         self._currently_focused_class = normalized_new
         logger.info(f"[ClassFocusTracker] Now focusing on class: {normalized_new}")
@@ -161,24 +159,26 @@ class ClassFocusTracker:
             if normalized in self.STANDARD_CLASSES and normalized not in self._class_focus_times:
                 self.register_class(normalized)
         
+        present = {self._normalize_class_name(name) for name in classes}
+        delta_seconds = max(0.0, delta_seconds)
         # Actualizar compensación para cada clase estándar
         for normalized, data in self._class_focus_times.items():
             # Solo aplicar si no está congelado
-            if data.freeze_accumulation:
+            if normalized not in present or data.freeze_accumulation:
                 continue
             
             # Si está enfocado: penalty (baja)
             if normalized == self._currently_focused_class:
                 data.focus_time_seconds += delta_seconds
-                data.accumulated_seconds += delta_seconds * self._penalty_per_1s
+                data.adjustment += delta_seconds * self._penalty_per_1s
             else:
                 # Si NO está enfocado: compensation (sube)
-                compensation_intervals = int(delta_seconds / 0.8)
+                compensation_intervals = delta_seconds / 0.8
                 compensation_gain = compensation_intervals * self._compensation_per_800ms
-                data.accumulated_seconds += compensation_gain
+                data.adjustment += compensation_gain
             
             # Limitar dentro de rangos
-            data.accumulated_seconds = max(self._max_penalty, min(self._max_compensation, data.accumulated_seconds))
+            data.adjustment = max(self._max_penalty, min(self._max_compensation, data.adjustment))
     
     def get_adjustment(self, car_class: str) -> float:
         """Get compensation adjustment for a class"""
@@ -187,7 +187,7 @@ class ClassFocusTracker:
         
         normalized = self._normalize_class_name(car_class)
         if normalized in self._class_focus_times:
-            return self._class_focus_times[normalized].accumulated_seconds
+            return self._class_focus_times[normalized].adjustment
         return 0.0
     
     def get_debug_info(self) -> str:
@@ -198,25 +198,25 @@ class ClassFocusTracker:
         for name, data in self._class_focus_times.items():
             marker = " 👉 FOCUSED" if name == self._currently_focused_class else ""
             frozen = " [FROZEN]" if data.freeze_accumulation else ""
-            lines.append(f"  {name:12}{marker}{frozen}: focus={data.focus_time_seconds:6.1f}s, adj={data.accumulated_seconds:+.3f}")
+            lines.append(f"  {name:12}{marker}{frozen}: focus={data.focus_time_seconds:6.1f}s, adj={data.adjustment:+.3f}")
         
         return "\n".join(lines)
     
     def get_all_adjustments(self) -> Dict[str, float]:
         """Get all class adjustments"""
         return {
-            name: data.accumulated_seconds 
+            name: data.adjustment 
             for name, data in self._class_focus_times.items()
         }
     
     def get_focus_percentages(self) -> Dict[str, float]:
         """Get focus time percentages for each class"""
-        total_focus_time = sum(data.focus_time_seconds for data in self._class_focus_times.values())
+        total_focus_time = sum(data.focus_time_seconds + data.accumulated_seconds for data in self._class_focus_times.values())
         if total_focus_time == 0:
             return {name: 0.0 for name in self._class_focus_times}
         
         return {
-            name: (data.focus_time_seconds / total_focus_time) * 100
+            name: ((data.focus_time_seconds + data.accumulated_seconds) / total_focus_time) * 100
             for name, data in self._class_focus_times.items()
         }
     
@@ -225,6 +225,7 @@ class ClassFocusTracker:
         for data in self._class_focus_times.values():
             data.focus_time_seconds = 0.0
             data.accumulated_seconds = 0.0
+            data.adjustment = 0.0
             data.freeze_accumulation = False
         self._currently_focused_class = None
         logger.info("[ClassFocusTracker] Reset all tracking data")
