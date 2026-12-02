@@ -62,7 +62,11 @@ class ReplayIncidentEvent:
         if incident.involved_drivers:
             age = max(age, 60.0)
             lead, duration = 7.0, 20.0
-        return cls(driver_id=incident.driver_id, game_time=incident.game_time,
+        # Circuit view for multi-car and severe crashes; chase for an isolated spin.
+        from incidents.models import IncidentType
+        camera = 3 if (not incident.involved_drivers and incident.severity < Severity.SEVERE
+                       and IncidentType.SPIN in incident.modifiers) else 4
+        return cls(driver_id=incident.driver_id, game_time=incident.game_time, camera_id=camera,
                    driver_name=driver_name, priority=incident.replay_priority,
                    max_editorial_age=age, automatic_duration=duration,
                    automatic_lead_in=lead,
@@ -90,6 +94,9 @@ class ReplayController:
 
     def apply_camera(self, camera_id: int, driver_id: int) -> bool:
         return False
+
+    def get_focused_driver(self) -> Optional[int]:
+        return None
 
 
 class ReplayManager:
@@ -454,19 +461,8 @@ class ReplayManager:
         elif self._state == ReplayState.PLAYING:
             self._timer += delta_time
 
-            self._focus_refresh_timer += delta_time
-            if self._focus_refresh_timer >= FOCUS_REFRESH_INTERVAL:
-                self._focus_refresh_timer = 0.0
-                if self._current_event.driver_id >= 0:
-                    self._ctrl("focus_driver", self._current_event.driver_id)
-
-            self._camera_refresh_timer += delta_time
-            if self._camera_refresh_timer >= CAMERA_REFRESH_INTERVAL:
-                self._camera_refresh_timer = 0.0
-                if self._current_event.driver_id >= 0:
-                    self._ctrl("apply_camera", self._current_event.camera_id,
-                               self._current_event.driver_id)
-
+            # Keep the shot stable; repair focus only if the simulator reports
+            # that it has actually changed. Never reissue camera commands blindly.
             self._replay_verify_timer += delta_time
             if self._replay_verify_timer >= REPLAY_VERIFY_INTERVAL:
                 self._replay_verify_timer = 0.0
@@ -474,6 +470,19 @@ class ReplayManager:
                     logger.warning("[Replay] Game exited replay mode unexpectedly")
                     self._return_to_live()
                     return
+                if self._current_event.driver_id >= 0 and self._controller is not None:
+                    try:
+                        focused = self._controller.get_focused_driver()
+                    except Exception:
+                        focused = None
+                    if focused is not None and focused != self._current_event.driver_id:
+                        if not self._ctrl("focus_driver", self._current_event.driver_id):
+                            self._return_to_live()
+                            return
+                        if not self._ctrl("apply_camera", self._current_event.camera_id,
+                                          self._current_event.driver_id):
+                            self._return_to_live()
+                            return
 
             if self._timer >= self._active_duration:
                 self._return_to_live()
