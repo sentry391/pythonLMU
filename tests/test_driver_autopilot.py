@@ -698,3 +698,21 @@ class TestIntegrationWithPinnedCar:
 # Run tests if executed directly
 if __name__ == "__main__":
     pytest.main([__file__, '-v', '--tb=short'])
+
+def test_candidate_selection_skips_ml_when_disallowed():
+    client = MockLmuClient()
+    race_data = MockRaceDataService()
+    pinned = MockPinnedCarService()
+    pilot = DriverAutopilot(client, race_data, pinned, use_enhanced=False,
+                            learning_enabled=False)
+    pilot._learning_enabled = True
+    pilot._learning_engine = Mock()
+    pilot._select_with_ml = Mock(side_effect=AssertionError("ML must not run"))
+    candidates = [
+        AutopilotCandidate(slot_id=1, driver_name="Leader", car_class="Hypercar",
+                           position=1, score=90.0),
+        AutopilotCandidate(slot_id=2, driver_name="Second", car_class="Hypercar",
+                           position=2, score=80.0),
+    ]
+    assert pilot._select_candidate(candidates=candidates, allow_ml=False).slot_id == 1
+    pilot._select_with_ml.assert_not_called()
