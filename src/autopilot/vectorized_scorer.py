@@ -3,6 +3,7 @@ from typing import List, Tuple, Dict, Optional, Any
 import numpy as np
 
 from models.race_car import RaceCar
+from autopilot.class_position_scoring import position_metrics, sporting_position_score
 
 
 class VectorizedScorer:
@@ -84,29 +85,12 @@ class VectorizedScorer:
         
         base_score = np.full(n, 50.0, dtype=np.float32)
         
-        total_cars = max(n, 1)
-        position_scores = 1.0 - ((positions - 1) / max(total_cars - 1, 1))
-        mask_large_gap = time_behind_leader > 45
-        position_scores = np.where(mask_large_gap, position_scores * 0.3, position_scores)
-        mask_medium_gap = (time_behind_leader > 25) & (time_behind_leader <= 45)
-        position_scores = np.where(mask_medium_gap, position_scores * 0.5, position_scores)
-        mask_small_gap = (time_behind_leader > 12) & (time_behind_leader <= 25)
-        position_scores = np.where(mask_small_gap, position_scores * 0.75, position_scores)
-        
-        phase_bonus = np.zeros(n, dtype=np.float32)
-        if phase and hasattr(phase, 'value'):
-            phase_name = phase.value
-            if phase_name in ("ClosingLaps", "Finish"):
-                # Flat bonus in score points. The previous code multiplied
-                # position_scores by itself again (position_scores * weight *
-                # phase_bonus where phase_bonus already contained
-                # position_scores), producing a quadratic term. Keep the bonus
-                # flat so position scoring stays linear (medium fix).
-                top3_mask = positions <= 3
-                top5_mask = (positions > 3) & (positions <= 5)
-                phase_bonus = np.where(top3_mask, 3.0,
-                             np.where(top5_mask, 1.0, 0.0))
-        
+        metrics = position_metrics(cars)
+        position_scores = np.array([
+            sporting_position_score(*metrics.get(int(slot), (int(pos), n, float(gap))), phase)
+            for slot, pos, gap in zip(slot_ids, positions, time_behind_leader)
+        ], dtype=np.float32)
+
         proximity_scores = self._vectorized_proximity(time_behind_next, time_behind_leader, positions)
         
         battle_scores = np.zeros(n, dtype=np.float32)
@@ -156,7 +140,6 @@ class VectorizedScorer:
             base_score +
             proximity_scores * proximity_weight +
             position_scores * position_weight +
-            phase_bonus +
             battle_scores * battle_weight +
             overtake_scores +
             class_scores -
@@ -222,6 +205,7 @@ class VectorizedScorer:
         
         results = []
         cooldown_last_focused = cooldown_last_focused or {}
+        metrics = position_metrics(cars)
         
         for car in cars:
             score = 50.0
@@ -233,15 +217,9 @@ class VectorizedScorer:
             is_pitting = car.safe_get('pitting', False)
             car_class = car.safe_get('car_class_raw', '')
             
-            total = len(cars)
-            pos_score = 1.0 - ((position - 1) / max(total - 1, 1))
-            if time_behind > 45:
-                pos_score *= 0.3
-            elif time_behind > 25:
-                pos_score *= 0.5
-            elif time_behind > 12:
-                pos_score *= 0.75
-            
+            pos_score = sporting_position_score(
+                *metrics.get(slot_id, (position, len(cars), time_behind)), phase)
+
             proximity = 1.0 - (min(max(time_next, 0), 3.0) / 3.0)
             
             battle_score = battle_intensities.get(slot_id, 0.0) * 20
