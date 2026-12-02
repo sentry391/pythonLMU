@@ -3,7 +3,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="lmu-broadcasting",
-    version="2.0.0",  # Updated: Professional TV Style release
+    version="2.1.0b1",  # Experimental Windows release
     description="LMU Broadcasting System - Professional TV Style with AI Autopilots",
     long_description=open("ARCHITECTURE.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",
@@ -31,7 +31,7 @@ setup(
         ],
     },
     classifiers=[
-        "Development Status :: 5 - Production/Stable",
+        "Development Status :: 4 - Beta",
         "Environment :: Console",
         "Environment :: Win32 (MS Windows)",
         "Environment :: X11 Applications",
