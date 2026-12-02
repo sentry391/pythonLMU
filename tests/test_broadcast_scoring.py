@@ -214,3 +214,54 @@ def test_camera_requires_confirmed_live_mode(status, allowed):
     assert CameraAutopilot._automatic_camera_allowed(pilot) is allowed
     pilot._paused = True
     assert not CameraAutopilot._automatic_camera_allowed(pilot)
+
+
+def test_battle_across_interleaved_categories():
+    tracker = BattleTracker()
+    cars = [car(1, 1, 0), car(2, 2, 0.2), car(3, 3, 0.6)]
+    cars[1].car_class_raw = "GT3"
+    for vehicle in cars:
+        vehicle.laps_completed = 10
+    tracker.update_battles(cars)
+    assert tracker.get_battle_for_car(1) is tracker.get_battle_for_car(3)
+    assert tracker.get_battle_for_car(3) is not None
+    assert tracker.get_battle_for_car(2) is None
+    cars[2].laps_completed = 9
+    tracker.update_battles(cars)
+    assert not tracker.get_all_active_battles()
+
+
+def test_battle_prefers_closest_pair_and_clears_when_all_off_track():
+    tracker = BattleTracker()
+    cars = [car(1, 1, 0), car(2, 2, 0.8), car(3, 3, 1.0)]
+    tracker.update_battles(cars)
+    assert tracker.get_battle_for_car(1) is None
+    assert tracker.get_battle_for_car(2) is tracker.get_battle_for_car(3)
+    assert tracker.get_battle_for_car(3) is not None
+    for vehicle in cars:
+        vehicle.is_on_track = False
+    tracker.update_battles(cars)
+    assert not tracker.get_all_active_battles()
+    assert tracker.get_battle_for_car(3) is None
+
+
+def test_overtake_pace_records_each_completed_lap_once():
+    from autopilot.overtake_predictor import OvertakePredictor
+    predictor = OvertakePredictor()
+    vehicle = car(1, 1, 0)
+    vehicle.laps_completed = 10
+    vehicle.last_lap_time = 100.0
+    for _ in range(20):
+        predictor.update_lap_data(vehicle)
+    assert len(predictor._car_lap_history[1]) == 1
+    vehicle.laps_completed = 11
+    vehicle.last_lap_time = 90.0
+    for _ in range(20):
+        predictor.update_lap_data(vehicle)
+    assert predictor.get_average_pace(1) == 95.0
+    vehicle.laps_completed = 1
+    vehicle.last_lap_time = 110.0
+    predictor.update_lap_data(vehicle)
+    assert predictor.get_average_pace(1) == 110.0
+    predictor.reset_gap_history()
+    assert predictor.get_average_pace(1) == 0.0
