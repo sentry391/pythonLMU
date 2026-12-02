@@ -72,6 +72,7 @@ class OvertakePredictor:
         """
         self._car_lap_history: Dict[int, deque] = {}
         self._max_lap_history = max_lap_history
+        self._last_recorded_lap: Dict[int, int] = {}
         
         self._gap_history: Dict[Tuple[int, int], deque] = {}
         self._max_gap_history = max_gap_history
@@ -106,19 +107,26 @@ class OvertakePredictor:
         slot_id = car.safe_get('slot_id', 0)
         lap_time = car.safe_get('last_lap_time', 0.0)
         
-        if slot_id <= 0 or lap_time <= 0:
+        completed = car.safe_get('laps_completed', 0)
+        if slot_id < 0:
             return
-        
-        if slot_id not in self._car_lap_history:
-            self._car_lap_history[slot_id] = deque(maxlen=self._max_lap_history)
-        
-        if lap_time > 0:
-            self._car_lap_history[slot_id].append(LapData(
-                slot_id=slot_id,
-                lap_time=lap_time,
-                timestamp=datetime.now().timestamp()
-            ))
-    
+
+        previous = self._last_recorded_lap.get(slot_id)
+        if previous is not None and completed < previous:
+            self._car_lap_history.pop(slot_id, None)
+            self._last_recorded_lap.pop(slot_id, None)
+            previous = None
+        if completed <= 0 or lap_time <= 0 or previous == completed:
+            return
+        if getattr(car, 'pitting', False) or getattr(car, 'in_garage_stall', False):
+            self._last_recorded_lap[slot_id] = completed
+            return
+        self._last_recorded_lap[slot_id] = completed
+        self._car_lap_history.setdefault(slot_id, deque(maxlen=self._max_lap_history)).append(
+            LapData(slot_id=slot_id, lap_time=lap_time,
+                    timestamp=datetime.now().timestamp())
+        )
+
     def update_gap_data(self, chaser: RaceCar, leader: RaceCar):
         """Update gap data between two cars for trend analysis"""
         chaser = self._ensure_protocol_compliance(chaser)
@@ -423,5 +431,7 @@ class OvertakePredictor:
     def reset_gap_history(self):
         """Reset all gap history (useful for new race)"""
         self._gap_history.clear()
+        self._car_lap_history.clear()
+        self._last_recorded_lap.clear()
         self._previous_predictions.clear()
         self._last_imminent_event.clear()
