@@ -619,7 +619,11 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             if not car:
                 continue
             
-            if cooldown_hard_exclude and slot_id in self._last_focused_time:
+            # Keep the current shot eligible, and honor the intense-battle exception.
+            if (cooldown_config.get("enabled", True) and cooldown_hard_exclude
+                    and slot_id != self._last_focus_slot
+                    and battle_intensities.get(slot_id, 0.0) < cooldown_config.get("intensity_threshold", 0.8)
+                    and slot_id in self._last_focused_time):
                 last_focused = self._last_focused_time[slot_id]
                 # Safe cooldown calculation - handle both datetime and float timestamps
                 try:
