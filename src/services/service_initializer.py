@@ -12,7 +12,7 @@ from services.hybrid_data_service import HybridDataService
 from services.overlay_server_service import OverlayServerService
 from services.settings_service import SettingsService
 from replays.replay_events_store import ReplayEventsStore
-from sharedmemory.lmu_shared_memory_reader import LMUSharedMemoryReader
+from sharedmemory.lmu_shared_memory_reader import LMUSharedMemoryReader, MockSharedMemoryReader
 
 
 class ServiceInitializer:
@@ -42,7 +42,7 @@ class ServiceInitializer:
             
             # Single shared shared-memory reader for all consumers.
             # Sharing avoids duplicate impact detection (each reader keeps its own cooldown state).
-            shared_mem_reader = LMUSharedMemoryReader()
+            shared_mem_reader = MockSharedMemoryReader() if use_mock else LMUSharedMemoryReader()
             telemetry = TelemetryDataService(shared_memory_reader=shared_mem_reader, use_mock=use_mock)
             pinned_car = PinnedCarService()
             history_tracker = DriverHistoryTracker()
