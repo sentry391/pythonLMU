@@ -19,17 +19,14 @@ class LmuReplayController(ReplayController):
         return bool(self._client.set_replay_time(float(target_time)))
 
     def focus_driver(self, driver_id: int) -> bool:
-        if driver_id <= 0:
+        if driver_id < 0:
             return False
         return bool(self._client.focus_driver(int(driver_id)))
 
     def apply_camera(self, camera_id: int, driver_id: int) -> bool:
-        ok_focus = True
-        if driver_id > 0:
-            ok_focus = bool(self._client.focus_driver(int(driver_id)))
-        if self._camera_system is not None:
-            ok_cam = bool(self._camera_system.apply_camera(camera_id, driver_id))
-        else:
-            cam = camera_id if camera_id and camera_id > 0 else 1
-            ok_cam = bool(self._client.change_camera(cam, slot_id=0, cycle=False))
-        return bool(ok_focus and ok_cam)
+        # ReplayManager already confirms the initial focus. Apply the view to
+        # the actual participant, not a hard-coded slot zero.
+        cam = camera_id if camera_id and camera_id > 0 else 4
+        if driver_id < 0:
+            return False
+        return bool(self._client.change_camera(cam, slot_id=int(driver_id), cycle=False))
