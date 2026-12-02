@@ -127,6 +127,9 @@ class MockLmuClient(LmuClient):
         self._replay = not self._replay
         return True
 
+    def get_replay_status(self):
+        return self.is_replay_active()
+
     def is_replay_active(self) -> bool:
         return self._replay
 
