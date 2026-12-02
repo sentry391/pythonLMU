@@ -31,6 +31,9 @@ class AutoReplayManager:
         self._replay_callback: Optional[Callable] = None
         self._replay_in_progress = False
         self._scheduled = False
+        self._retry_scheduled = False
+        self._generation = 0
+        self._recent_incidents = {}
         
         # Queue for replay requests - ensures FIFO order
         self._incident_queue: queue.Queue = queue.Queue(maxsize=5)
@@ -96,62 +99,62 @@ class AutoReplayManager:
         If auto replay is active, adds incident to queue.
         Queue ensures FIFO order - multiple incidents will replay in sequence.
         """
-        if not self.is_active:
-            return
-        
-        try:
-            self._incident_queue.put_nowait(incident)
-            logger.debug(f"[AutoReplay] Queued incident: {getattr(incident, 'driver_name', 'unknown')} (queue size: {self._incident_queue.qsize()})")
-        except queue.Full:
-            logger.warning(f"[AutoReplay] Queue full - dropping incident: {getattr(incident, 'driver_name', 'unknown')}")
-            return
-        
-        # If no replay in progress, start processing queue
-        if not self._replay_in_progress:
-            self._process_queue()
-    
-    def _process_queue(self):
-        """Process the next incident from the queue."""
-        logger.info(f"[AutoReplay] _process_queue called (active={self.is_active}, in_progress={self._replay_in_progress}, queue_size={self._incident_queue.qsize()})")
-        
-        # Verificar estado SINCRONICO sin lock primero (evita deadlock)
-        if not self.is_active:
-            logger.warning("[AutoReplay] Not active, returning")
-            return
-        if self._replay_in_progress:
-            logger.debug("[AutoReplay] Replay in progress, skipping")
-            return
-        
-        # Check cooldown (sin lock primero para evitar deadlock)
-        now = time.time()
-        cooldown_remaining = self._cooldown - (now - self._last_replay_time)
-        if cooldown_remaining > 0:
-            logger.warning(f"[AutoReplay] Cooldown active ({cooldown_remaining:.1f}s remaining), will retry in 1s...")
-            # Schedule retry - ejecutar fuera del lock
-            if self._main:
-                QTimer.singleShot(1000, self._process_queue)
-            else:
-                # Headless mode: retry via threading.Timer (no Qt event loop)
-                self._schedule_thread(1.0, self._process_queue)
-            return
-        
-        # Ahora adquirir lock solo para operaciones atómicas
         with self._lock:
-            # Double-check dentro del lock
             if not self.is_active:
                 return
-            if self._replay_in_progress or self._scheduled:
-                logger.debug("[AutoReplay] Replay in progress or scheduled, skipping")
-                return
-            
+            now = time.monotonic()
+            self._recent_incidents = {
+                key: seen for key, seen in self._recent_incidents.items()
+                if now - seen < 30.0
+            }
+            driver_id = getattr(incident, "driver_id", None)
+            game_time = getattr(incident, "game_time", None)
+            if driver_id is not None and game_time is not None:
+                key = (driver_id, float(game_time))
+                if any(k[0] == driver_id and abs(k[1] - key[1]) < 0.5
+                       for k in self._recent_incidents):
+                    return
+            else:
+                key = None
             try:
+                self._incident_queue.put_nowait(incident)
+            except queue.Full:
+                logger.warning("[AutoReplay] Queue full - dropping incident")
+                return
+            if key is not None:
+                self._recent_incidents[key] = now
+        self._process_queue()
+
+    def _retry_queue(self, generation):
+        with self._lock:
+            if generation != self._generation:
+                return
+            self._retry_scheduled = False
+        self._process_queue()
+
+    def _process_queue(self):
+        """Reserve at most one replay or cooldown retry."""
+        with self._lock:
+            if (not self.is_active or self._replay_in_progress or
+                    self._scheduled or self._retry_scheduled or
+                    self._incident_queue.empty()):
+                return
+            generation = self._generation
+            remaining = self._cooldown - (time.monotonic() - self._last_replay_time)
+            if self._last_replay_time and remaining > 0:
+                self._retry_scheduled = True
+                incident = None
+            else:
                 incident = self._incident_queue.get_nowait()
                 self._scheduled = True
-                logger.info(f"[AutoReplay] Got incident from queue: {getattr(incident, 'driver_name', 'unknown')}")
-            except queue.Empty:
-                logger.warning("[AutoReplay] Queue is empty, returning")
-                return
-        
+        if incident is None:
+            if self._main:
+                QTimer.singleShot(max(1, int(remaining * 1000)), 
+                                  lambda: self._retry_queue(generation))
+            else:
+                self._schedule_thread(remaining, self._retry_queue, generation)
+            return
+
         # scheduling fuera del lock (evita bloquear UI)
         if self._main:
             delay_ms = int(self._delay_before_replay * 1000)
@@ -160,7 +163,7 @@ class AutoReplayManager:
                 self._qtimer.deleteLater()
             self._qtimer = QTimer(self._main)
             self._qtimer.timeout.connect(
-                lambda inc=incident: self._execute_queued_replay(inc)
+                lambda inc=incident: self._execute_queued_replay(inc, generation)
             )
             self._qtimer.setSingleShot(True)
             self._qtimer.start(delay_ms)
@@ -175,19 +178,21 @@ class AutoReplayManager:
             self._schedule_thread(
                 self._delay_before_replay,
                 self._execute_queued_replay,
-                incident,
+                incident, generation,
             )
     
-    def _execute_queued_replay(self, incident: Any):
+    def _execute_queued_replay(self, incident: Any, generation=None):
         """Execute the queued replay for a pending incident."""
         with self._lock:
+            if generation is not None and generation != self._generation:
+                return
             self._scheduled = False
             if not self.is_active or self._replay_in_progress:
                 return
             
             self._replay_in_progress = True
             # Update time BEFORE callback to avoid cooldown stuck on error
-            self._last_replay_time = time.time()
+            self._last_replay_time = time.monotonic()
         
         # Execute outside lock to avoid blocking
         if self._replay_callback:
@@ -236,6 +241,9 @@ class AutoReplayManager:
         # Cancel pending headless timers so they cannot fire after disable.
         with self._lock:
             self._scheduled = False
+            self._retry_scheduled = False
+            self._generation += 1
+            self._recent_incidents.clear()
             for t in list(self._pending_timers):
                 t.cancel()
             self._pending_timers.clear()
@@ -251,14 +259,14 @@ class AutoReplayManager:
         if self._replay_callback:
             try:
                 self._replay_callback(incident)
-                self._last_replay_time = time.time()
+                self._last_replay_time = time.monotonic()
             except Exception as e:
                 logger.error(f"[AutoReplay] Force replay error: {e}")
     
     def get_status(self) -> dict:
         """Get current status."""
-        now = time.time()
-        cooldown_remaining = max(0, self._cooldown - (now - self._last_replay_time))
+        now = time.monotonic()
+        cooldown_remaining = max(0, self._cooldown - (now - self._last_replay_time)) if self._last_replay_time else 0
         
         return {
             'enabled': self._enabled,
