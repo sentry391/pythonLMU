@@ -100,3 +100,43 @@ def test_damage_reseed_does_not_treat_replay_damage_as_new():
     event = impact(121)
     event.magnitude = 2
     assert classifier.process([event], state) == []
+
+
+def test_multicar_across_frames_uses_strongest_protagonist():
+    from incidents.multi_car import MultiCarDetector
+    from incidents.models import Severity, Vector3
+    tracker = MultiCarDetector()
+    first = Incident(driver_id=1, type=IncidentType.ACCIDENT, game_time=100,
+                     severity=Severity.LIGHT, world_pos=Vector3(100, 0, 100))
+    second = Incident(driver_id=2, type=IncidentType.ACCIDENT, game_time=100.2,
+                      severity=Severity.CRITICAL, score=85,
+                      world_pos=Vector3(110, 0, 100), involved_drivers=[3])
+    assert tracker.update([first], 100) == []
+    assert tracker.update([second], 100.2) == []
+    result = tracker.update([], 100.8)
+    assert len(result) == 1
+    assert result[0].driver_id == 2
+    assert result[0].severity == Severity.CRITICAL
+    assert result[0].game_time == 100
+    assert result[0].involved_drivers == [1, 3]
+    assert tracker.update([first], 101) == []
+
+
+def test_multicar_does_not_merge_unknown_or_distant_positions():
+    from incidents.multi_car import MultiCarDetector
+    from incidents.models import Vector3
+    tracker = MultiCarDetector()
+    a = Incident(driver_id=1, game_time=100)
+    b = Incident(driver_id=2, game_time=100.1)
+    assert len(tracker.group([a, b])) == 2
+    a.world_pos = Vector3(100, 0, 100)
+    b.world_pos = Vector3(900, 0, 900)
+    assert len(tracker.group([a, b])) == 2
+
+
+def test_multicar_session_reset_discards_pending_events():
+    from incidents.multi_car import MultiCarDetector
+    tracker = MultiCarDetector()
+    assert tracker.update([impact(100)], 100) == []
+    tracker.reset()
+    assert tracker.update([], 101) == []
