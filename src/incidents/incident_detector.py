@@ -83,6 +83,7 @@ class IncidentDetector:
         self._history.clear()
         for det in self._detectors:
             det.reset()
+        self._classifier.reseed_damage()
         self._grace_frame = True
 
     def analyze(self, state: GameState) -> List[Incident]:
@@ -165,6 +166,7 @@ class IncidentDetector:
         # classifier: emitting bookkeeping there would wrongly suppress a real
         # incident on the first racing frame (e.g. a T1 accident).
         if grace_frame:
+            self._classifier.process([], state)
             return []
 
         incidents = self._classifier.process(raw, state)
