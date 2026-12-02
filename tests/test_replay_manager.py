@@ -366,3 +366,82 @@ def test_recovery_retries_until_autopilot_really_active():
     _run(mgr, ctrl, 1)
     assert mgr.get_state() == ReplayState.COOLDOWN
     assert dap.active and cap.started == 1
+
+
+def test_adaptive_replay_waits_for_aftermath_and_freezes_timing():
+    from incidents.models import Incident
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    event = ReplayIncidentEvent.from_incident(
+        Incident(driver_id=3, game_time=100, severity=Severity.SEVERE))
+    mgr.queue_incident(event)
+    mgr.tick(0.1, GameState(game_time=108))
+    assert mgr.get_state() == ReplayState.IDLE
+    mgr.tick(0.1, GameState(game_time=109))
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+    assert mgr.get_active_duration() == 14
+    mgr.get_config().duration_seconds = 3
+    _run(mgr, ctrl, 5, game_time=110)
+    assert ctrl.times[0] == 95
+    assert mgr.get_active_duration() == 14
+
+
+def test_adaptive_timing_can_be_disabled():
+    from incidents.models import Incident
+    mgr = ReplayManager()
+    mgr.set_controller(FakeController())
+    mgr.get_config().adaptive_timing = False
+    mgr.get_config().duration_seconds = 8
+    mgr.get_config().offset_seconds = 2
+    mgr.queue_incident(ReplayIncidentEvent.from_incident(
+        Incident(driver_id=3, game_time=100, severity=Severity.CRITICAL)))
+    mgr.tick(0.1, GameState(game_time=115))
+    assert mgr.get_active_duration() == 8
+    assert mgr._active_lead_in == 2
+
+
+def test_ordinary_replay_waits_for_protected_sporting_shot():
+    from incidents.models import Incident
+    mgr = ReplayManager()
+    mgr.set_controller(FakeController())
+    director = FakeAutopilot()
+    director.sporting_replay_protection_remaining = lambda: 10
+    mgr.set_autopilots(director)
+    mgr.queue_incident(ReplayIncidentEvent.from_incident(
+        Incident(driver_id=3, game_time=100, severity=Severity.MODERATE)))
+    mgr.tick(0.1, GameState(game_time=110))
+    assert mgr.get_state() == ReplayState.IDLE
+    assert director.active
+    director.sporting_replay_protection_remaining = lambda: 0
+    mgr.tick(0.1, GameState(game_time=111))
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+
+
+def test_urgent_replay_overrides_sporting_protection():
+    from incidents.models import Incident
+    mgr = ReplayManager()
+    mgr.set_controller(FakeController())
+    director = FakeAutopilot()
+    director.sporting_replay_protection_remaining = lambda: 20
+    mgr.set_autopilots(director)
+    mgr.queue_incident(ReplayIncidentEvent.from_incident(
+        Incident(driver_id=3, game_time=100, severity=Severity.CRITICAL)))
+    mgr.tick(0.1, GameState(game_time=112))
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+
+
+def test_deferred_replay_expires_during_protected_shot():
+    from incidents.models import Incident
+    mgr = ReplayManager()
+    mgr.set_controller(FakeController())
+    director = FakeAutopilot()
+    director.sporting_replay_protection_remaining = lambda: 10
+    mgr.set_autopilots(director)
+    mgr.queue_incident(ReplayIncidentEvent.from_incident(
+        Incident(driver_id=3, game_time=100, severity=Severity.LIGHT)))
+    mgr.tick(0.1, GameState(game_time=110))
+    assert len(mgr.get_queue()) == 1
+    mgr.tick(0.1, GameState(game_time=116))
+    assert not mgr.get_queue()
+    assert mgr.get_state() == ReplayState.IDLE
