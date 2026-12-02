@@ -13,7 +13,8 @@ if exist "dist\LMUAutonomous.exe" (
     set RUNNER=dist\LMUAutonomous.exe
 ) else (
     set EXE=0
-    set RUNNER=py -3.12 -m src.main_autonomous
+    call "%~dp0find_python.bat"
+    if errorlevel 1 goto failed
 )
 
 echo.
@@ -42,7 +43,7 @@ echo Running with MOCK data...
 if %EXE%==1 (
     "dist\LMUAutonomous.exe" --mock
 ) else (
-    py -3.12 -m src.main_autonomous --mock
+    %LMU_PY% -m src.main_autonomous --mock
 )
 goto end
 
@@ -52,7 +53,7 @@ echo Running with REAL LMU...
 if %EXE%==1 (
     "dist\LMUAutonomous.exe"
 ) else (
-    py -3.12 -m src.main_autonomous
+    %LMU_PY% -m src.main_autonomous
 )
 goto end
 
@@ -62,7 +63,7 @@ echo Running with DEBUG logging...
 if %EXE%==1 (
     "dist\LMUAutonomous.exe" --debug
 ) else (
-    py -3.12 -m src.main_autonomous --debug
+    %LMU_PY% -m src.main_autonomous --debug
 )
 goto end
 
@@ -72,9 +73,13 @@ echo Resetting learning and running...
 if %EXE%==1 (
     "dist\LMUAutonomous.exe" --mock --reset-learning
 ) else (
-    py -3.12 -m src.main_autonomous --mock --reset-learning
+    %LMU_PY% -m src.main_autonomous --mock --reset-learning
 )
 goto end
 
 :end
 pause
+exit /b 0
+:failed
+pause
+exit /b 1
