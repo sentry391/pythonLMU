@@ -1,0 +1,241 @@
+"""Race Data Service"""
+import threading
+import time
+import copy
+from typing import Optional, List, Callable
+from loguru import logger
+
+from models.race_car import RaceCar
+from models.driver_standing import DriverStanding
+from models.session_info import SessionInfo
+from models.class_mapper import ClassMapper
+from services.lmu_client import LmuClient
+
+
+class RaceDataService:
+    """Service for managing race data from LMU"""
+    
+    def __init__(self, client: LmuClient):
+        self._client = client
+        
+        # Cached data
+        self._latest_cars: List[RaceCar] = []
+        self._latest_standings: List[DriverStanding] = []
+        self._session_info: Optional[SessionInfo] = None
+        self._last_update: float = 0
+        
+        # Thread safety
+        self._lock = threading.Lock()
+        
+        # Cached sorted standings (avoid re-sorting on every call)
+        self._sorted_standings: List[DriverStanding] = []
+        self._standings_dirty = True
+        
+        # Callbacks
+        self._on_update_callbacks: List[Callable[[], None]] = []
+        
+        # Update thread
+        self._running = False
+        self._thread: Optional[threading.Thread] = None
+    
+    def add_update_handler(self, callback: Callable[[], None]):
+        """Add handler for data updates"""
+        self._on_update_callbacks.append(callback)
+    
+    def start(self):
+        """Start the race data service"""
+        if self._running:
+            return
+        
+        self._running = True
+        self._thread = threading.Thread(target=self._update_loop, daemon=True)
+        self._thread.start()
+        logger.info("[RaceData] Started")
+    
+    def stop(self):
+        """Stop the race data service"""
+        self._running = False
+        if self._thread:
+            self._thread.join(timeout=2)
+            self._thread = None
+        logger.info("[RaceData] Stopped")
+    
+    def _update_loop(self):
+        """Main update loop (single REST call, derive both models)"""
+        while self._running:
+            try:
+                standings = self._client.get_standings()
+                session = self._client.get_session_info()
+                
+                with self._lock:
+                    if standings:
+                        self._update_standings_inplace(standings)
+                        self._standings_dirty = True
+                        # Derive RaceCar list from DriverStanding (avoids duplicate REST call)
+                        cars = [s.to_race_car() for s in standings]
+                        self._update_cars_inplace(cars)
+                    
+                    if session:
+                        self._session_info = session
+                
+                # Notify callbacks (outside lock)
+                for callback in self._on_update_callbacks:
+                    try:
+                        callback()
+                    except Exception as e:
+                        logger.error(f"[RaceData] Callback error: {e}")
+                
+                time.sleep(0.5)  # 2 Hz update rate
+                
+            except Exception as e:
+                logger.error(f"[RaceData] Update error: {e}")
+                time.sleep(1)
+    
+    def _update_cars_inplace(self, new_cars: List[RaceCar]):
+        """Update existing cars in-place instead of replacing"""
+        if not new_cars:
+            return
+        
+        # Create index of new cars by slot_id
+        new_index = {car.slot_id: car for car in new_cars}
+        
+        # Update existing cars or add new ones
+        if not self._latest_cars:
+            self._latest_cars = copy.copy(new_cars)
+        else:
+            existing_index = {car.slot_id: i for i, car in enumerate(self._latest_cars)}
+            
+            for new_car in new_cars:
+                slot_id = new_car.slot_id
+                if slot_id in existing_index:
+                    # Update existing car in-place
+                    existing_car = self._latest_cars[existing_index[slot_id]]
+                    self._copy_car_data(existing_car, new_car)
+                else:
+                    # Add new car
+                    self._latest_cars.append(new_car)
+            
+            # Remove cars that are no longer in new data
+            self._latest_cars = [c for c in self._latest_cars if c.slot_id in new_index]
+    
+    def _update_standings_inplace(self, new_standings: List[DriverStanding]):
+        """Update existing standings in-place instead of replacing"""
+        if not new_standings:
+            return
+        
+        # Create index of new standings by slot_id
+        new_index = {s.slot_id: s for s in new_standings}
+        
+        if not self._latest_standings:
+            self._latest_standings = copy.copy(new_standings)
+        else:
+            existing_index = {s.slot_id: i for i, s in enumerate(self._latest_standings)}
+            
+            for new_standing in new_standings:
+                slot_id = new_standing.slot_id
+                if slot_id in existing_index:
+                    # Update existing standing in-place
+                    existing = self._latest_standings[existing_index[slot_id]]
+                    self._copy_standing_data(existing, new_standing)
+                else:
+                    # Add new standing
+                    self._latest_standings.append(new_standing)
+            
+            # Remove standings that are no longer in new data
+            self._latest_standings = [s for s in self._latest_standings if s.slot_id in new_index]
+    
+    def _copy_car_data(self, existing: RaceCar, new: RaceCar):
+        """Copy data from new car to existing car"""
+        for field in ['driver_name', 'car_class_raw', 'position', 'laps_completed', 
+                      'last_lap_time', 'best_lap_time', 'lap_distance', 'sector', 
+                      'pitting', 'penalties', 'vehicle_name', 'vehicle_filename',
+                      'team_name', 'pit_stop_count', 'stint_laps', 'speed',
+                      'time_behind_leader', 'time_behind_next', 'lap_delta',
+                      'position_change', 'finish_status', 'fuel_fraction',
+                      'tire_compound_front', 'tire_compound_rear']:
+            if hasattr(new, field):
+                setattr(existing, field, getattr(new, field))
+        # Recompute derived fields (staleness from in-place copy, H3)
+        existing._car_class = existing._normalize_class(existing.car_class_raw)
+        existing._pit_state = existing._determine_pit_state()
+    
+    def _copy_standing_data(self, existing: DriverStanding, new: DriverStanding):
+        """Copy data from new standing to existing standing"""
+        for field in ['driver_name', 'car_class', 'position', 'laps_completed',
+                      'last_lap_time', 'best_lap_time', 'lap_distance', 'sector',
+                      'pitting', 'penalties', 'vehicle_name', 'vehicle_filename',
+                      'team_name', 'pit_stop_count', 'stint_laps', 'speed',
+                      'tire_compound_name_front', 'tire_compound_name_rear',
+                      'fuel_fraction', 'time_behind_leader', 'time_behind_next',
+                      'lap_delta', 'position_change', 'finish_status',
+                      'position_in_class', 'steam_id', 'car_number', 'has_focus',
+                      'in_control', 'pit_status', 'in_garage_stall',
+                      'laps_behind_next', 'laps_behind_leader', 'time_behind_leader',
+                      'time_behind_next', 'speed']:
+            if hasattr(new, field):
+                setattr(existing, field, getattr(new, field))
+        # Recompute derived fields (staleness from in-place copy, H3)
+        existing._car_class_order = ClassMapper.get_order(existing.car_class)
+        existing._dorsal = existing._extract_dorsal()
+    
+    def get_latest_race_data(self) -> List[RaceCar]:
+        """Get latest race data (thread-safe)"""
+        with self._lock:
+            return copy.copy(self._latest_cars)
+    
+    def get_latest_standings(self) -> List[DriverStanding]:
+        """Get latest standings ordered by class, with real position tracked (thread-safe, cached)"""
+        with self._lock:
+            if not self._latest_standings:
+                return []
+            if self._standings_dirty:
+                self._sorted_standings = sorted(
+                    self._latest_standings,
+                    key=lambda s: (s.car_class_order, s.position)
+                    # Mantiene posición original del API en cada DriverStanding.position
+                )
+                self._standings_dirty = False
+            return copy.copy(self._sorted_standings)
+    
+    def get_session_info(self) -> Optional[SessionInfo]:
+        """Get current session info (thread-safe)"""
+        with self._lock:
+            return self._session_info
+    
+    def get_latest_session_info(self) -> Optional[SessionInfo]:
+        """Alias for get_session_info"""
+        return self.get_session_info()
+    
+    def get_car_by_slot(self, slot_id: int) -> Optional[RaceCar]:
+        """Get car by slot ID (thread-safe)"""
+        with self._lock:
+            for car in self._latest_cars:
+                if car.slot_id == slot_id:
+                    return car
+            return None
+    
+    def get_standings_by_class(self, car_class: str) -> List[DriverStanding]:
+        """Get standings filtered by car class (thread-safe)"""
+        with self._lock:
+            return [s for s in self._latest_standings if s.car_class == car_class]
+    
+    def get_leader(self) -> Optional[RaceCar]:
+        """Get race leader (thread-safe)"""
+        with self._lock:
+            for car in self._latest_cars:
+                if car.position == 1:
+                    return car
+            return None
+    
+    def get_focused_car(self) -> Optional[RaceCar]:
+        """Get currently focused car"""
+        focused_slot = self._client.last_focused_slot_id
+        if focused_slot:
+            return self.get_car_by_slot(focused_slot)
+        return None
+    
+    def update_session_info(self, session: SessionInfo):
+        """Update session info (thread-safe)"""
+        with self._lock:
+            self._session_info = session
+        logger.debug(f"[RaceData] Session updated: {session.session}")

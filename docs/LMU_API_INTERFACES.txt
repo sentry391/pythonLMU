@@ -1,0 +1,894 @@
+================================================================================
+  LE MANS ULTIMATE — INTERFACES TECNICAS
+  Shared Memory · WebSocket · REST API
+================================================================================
+  Fecha: Julio 2026
+  Fuentes: SDK oficial LMU, analisis del codigo fuente del proyecto,
+           documentacion de la comunidad (rFactor 2 Shared Memory Map Plugin)
+================================================================================
+
+
+INDICE
+--------------------------------------------------------------------------------
+  1.  SHARED MEMORY
+  1.1 Nombres de objetos
+  1.2 Layout general de memoria
+  1.3 Estructura: GenericSection
+  1.4 Estructura: ScoringInfoV01
+  1.5 Estructura: VehicleScoringInfoV01 (por vehiculo)
+  1.6 Estructura: TelemInfoV01 (por vehiculo)
+  1.7 Estructura: TelemWheelV01 (por rueda)
+  1.8 Estructura: GraphicsInfoV02
+  1.9 Constantes de tamano
+  1.10 rFactor 2 Shared Memory Map Plugin (alternativa)
+  1.11 Lectura desde Python
+  1.12 Uso actual en el proyecto
+
+  2.  WEBSOCKET
+  2.1 Conexion
+  2.2 Mensajes recibidos (server -> cliente)
+  2.3 Mensajes enviados (cliente -> server)
+  2.4 Manejo de errores
+  2.5 Uso actual en el proyecto
+
+  3.  REST API (HTTP)
+  3.1 Conexion
+  3.2 Endpoints de Watch/Replay
+  3.3 Endpoints de Broadcast Overlay
+  3.4 Endpoints de Sesion
+  3.5 Endpoints de Replay
+  3.6 Endpoints de Garage
+  3.7 Endpoints de Estrategia
+  3.8 Otros endpoints
+  3.9 Formato de datos
+  3.10 Manejo de errores
+  3.11 Uso actual en el proyecto
+
+  4.  OTHER COMMUNICATION PATTERNS
+  4.1 Overlay HTTP Server (local)
+  4.2 UDP Telemetry Listener
+  4.3 Tabla resumen
+
+  5.  NOTAS ADICIONALES
+================================================================================
+
+
+
+================================================================================
+  1. SHARED MEMORY
+================================================================================
+
+LMU expone datos de telemetria y clasificacion a traves de un archivo
+mapeado en memoria de Windows (memory-mapped file). Los encabezados SDk
+se encuentran en la carpeta Support\SharedMemoryInterface\ del juego.
+
+El alineamiento de todas las estructuras es de 4 bytes
+(#pragma pack(push, 4)), little-endian.
+
+
+================================================================================
+1.1 Nombres de objetos
+================================================================================
+
+  Archivo mapeado:      LMU_Data
+  Nombre local completo:  Local\LMU_Data  (o Local\LMUSharedMem)
+  Evento de sincronia:  LMU_Data_Event
+  Lock de datos:        LMU_SharedMemoryLockData
+  Lock de eventos:      LMU_SharedMemoryLockEvent
+
+
+================================================================================
+1.2 Layout general de memoria
+================================================================================
+
+  Offset     Seccion                          Tamano (bytes)
+  ------     -------                          --------------
+  0x0000     GenericSection                   GENERIC_SECTION_SIZE (~244)
+  0x00F4     PathSection (5 x 260 bytes)      PATH_SECTION_SIZE (1300)
+  0x05F8     ScoringInfoV01                   SCORING_INFO_SIZE (400)
+  0x0788     VehicleScoringInfoV01[104]       VEHICLE_SCORING_SIZE * 104 (~37440)
+  0x9F20     ScoringStream (raw data)         SCORING_STREAM_SIZE (65536)
+
+  (despues de ScoringStream)
+             Telemetry section header         TELEMETRY_HEADER_SIZE (8)
+             TelemInfoV01[104]                TELEMETRY_VEHICLE_SIZE * 104 (~79936)
+             GraphicsInfoV02                   ~200
+
+
+
+================================================================================
+1.3 Estructura: GenericSection (inicio del memory map)
+================================================================================
+
+  Offset  Tipo        Campo                 Descripcion
+  ------  ----        -----                 -----------
+  0       uint32[16]  mEvent                Eventos LMU (cada uno uint32)
+  64      int32       mGameVersion          Version del juego
+  68      float32     mFFBTorque            Torque FFB actual
+  72      ApplicationStateV01  mAppInfo     Estado de la aplicacion
+
+
+================================================================================
+1.4 Estructura: ScoringInfoV01 (~400 bytes)
+================================================================================
+
+  Offset  Tipo        Campo                 Descripcion
+  ------  ----        -----                 -----------
+  0       char[64]    mTrackName            Nombre del circuito
+  64      int32       mSession              Tipo de sesion:
+                                              0=testday, 1-4=practice,
+                                              5-8=qual, 9=warmup,
+                                              10-13=race
+  68                     (padding)
+  72      double      mCurrentET            Tiempo transcurrido (seg)
+  80      double      mEndET                Tiempo fin de sesion (seg)
+  88      int32       mMaxLaps              Maximo de vueltas
+  92                     (padding)
+  96      double      mLapDist              Longitud del circuito (m)
+  104     ubyte[8]    mResultsStreamPointer  (puntero interno)
+  112     int32       mNumVehicles           Numero de vehiculos
+  116     uint8       mGamePhase             Fase del juego:
+                                              0=garage, 1=warmup,
+                                              2=gridwalk, 3=formation,
+                                              4=countdown, 5=green,
+                                              6=FCY, 7=stopped,
+                                              8=over, 9=paused
+  117     int8        mYellowFlagState       Estado bandera amarilla:
+                                              -1=invalid, 0=none,
+                                              1=pending, 2=pits closed,
+                                              3=pit lead lap, 4=pits open,
+                                              5=last lap, 6=resume,
+                                              7=race halt
+  118     uint8[3]    mSectorFlag            Banderas locales por sector
+  121     uint8       mStartLight            Frame de luz de salida
+  122     uint8       mNumRedLights          Luces rojas en secuencia
+  123     bool        mInRealtime            En tiempo real (vs monitor)
+  124     char[32]    mPlayerName            Nombre del jugador
+  156     char[64]    mPlrFileName           Archivo del jugador
+  220     double      mDarkCloud             Nubosidad (0.0-1.0)
+  228     double      mRaining               Lluvia (0.0-1.0)
+  236     double      mAmbientTemp           Temperatura ambiente (C)
+  244     double      mTrackTemp             Temperatura pista (C)
+  252     LMUVect3    mWind                  Vector viento (x, y, z)
+  276     double      mMinPathWetness        Humedad minima (0.0-1.0)
+  284     double      mMaxPathWetness        Humedad maxima (0.0-1.0)
+  292     double      mAvgPathWetness        Humedad promedio (0.0-1.0)
+  300     float       mSessionTimeRemaining  Tiempo restante sesion (seg)
+  304     float       mTimeOfDay             Hora del dia (horas)
+  308     bool        mIsFixedSetup          Configuracion fija activa
+  309     uint8       mTrackGripLevel        Nivel de agarre:
+                                              0=green, 1=low, 2=medium,
+                                              3=high, 4=saturated
+  310     uint8       mCloudCoverage         Cobertura nubes (0-10)
+  311+    ubyte[187]  mExpansion             Reservado para futuro
+
+
+================================================================================
+1.5 Estructura: VehicleScoringInfoV01 (~360 bytes por vehiculo, max 104)
+================================================================================
+
+  Offset  Tipo        Campo                 Descripcion
+  ------  ----        -----                 -----------
+  0       int32       mID                   Slot ID (puede reutilizarse)
+  4       char[32]    mDriverName           Nombre del piloto
+  36      char[64]    mVehicleName          Nombre del vehiculo
+  100     int16       mTotalLaps            Vueltas completadas
+  102     int8        mSector               Sector actual (0=s3, 1=s1, 2=s2)
+  103     int8        mFinishStatus         Estado final:
+                                              0=none, 1=finished,
+                                              2=dnf, 3=dq
+  104     double      mLapDist              Distancia en pista (m)
+  112     double      mPathLateral          Posicion lateral
+  120     double      mTrackEdge            Borde de pista
+  128                     (padding)
+  136     double      mBestSector1          Mejor sector 1
+  144     double      mBestSector2          Mejor sector 1+2
+  152     double      mBestLapTime          Mejor tiempo de vuelta
+  160     double      mLastSector1          Ultimo sector 1
+  168     double      mLastSector2          Ultimo sector 1+2
+  176     double      mLastLapTime          Ultimo tiempo de vuelta
+  184     int16       mNumPitstops          Paradas en boxes
+  186     int16       mNumPenalties         Penalizaciones pendientes
+  188     bool        mIsPlayer             Es el vehiculo del jugador
+  189     int8        mControl              Control:
+                                              -1=nobody, 0=player,
+                                              1=AI, 2=remote, 3=replay
+  190     bool        mInPits               Entre entrada/salida de boxes
+  191     uint8       mPlace                Posicion (1-based)
+  192     char[32]    mVehicleClass         Clase del vehiculo
+  224     double      mTimeBehindNext       Tiempo respecto al de adelante
+  232     int32       mLapsBehindNext       Vueltas respecto al de adelante
+  236     double      mTimeBehindLeader     Tiempo respecto al lider
+  244     int32       mLapsBehindLeader     Vueltas respecto al lider
+  ~252+   ...         ...                   (campos adicionales)
+  ~264    LMUVect3    mPos                  Posicion mundial (x, y, z)
+  ~288    LMUVect3    mLocalVel             Velocidad local (x, y, z)
+  ~312    LMUVect3    mLocalAccel           Aceleracion local (x, y, z)
+  ~256    uint8       mHeadlights           Estado de luces
+  ~260    uint8       mPitState             Estado de boxes:
+                                              0=none, 1=requested,
+                                              2=entering, 3=stopped,
+                                              4=exiting
+  ~340    uint8       mFuelFraction         Fraccion de combustible (0-255)
+  ~341    bool        mDRSState             DRS activo
+
+
+================================================================================
+1.6 Estructura: TelemInfoV01 (~768 bytes por vehiculo, max 104)
+================================================================================
+
+  Offset  Tipo        Campo                 Descripcion
+  ------  ----        -----                 -----------
+  0       int32       mID                   Slot ID
+  4-7                 (padding)
+  8       double      mElapsedTime          Tiempo de sesion
+  16      int32       mLapNumber            Vuelta actual
+  20-23               (padding)
+  24      LMUVect3    mPos                  Posicion mundial (x, y, z)
+  48      LMUVect3    mLocalVel             Velocidad local (x, y, z)
+  72      LMUVect3    mLocalAccel           Aceleracion local (x, y, z)
+  96      int32       mGear                 Marcha (-1=R, 0=N, 1+)
+  100-103             (padding)
+  104     double      mEngineRPM            RPM del motor
+  112-151             (temps de motor)      mEngineWaterTemp, mEngineOilTemp
+  152     double      mUnfilteredThrottle   Acelerador (0.0-1.0)
+  160     double      mUnfilteredBrake      Freno (0.0-1.0)
+  272     double      mFuel                 Combustible (litros)
+  280     double      mFuelCapacity         Capacidad (litros)
+  288     double      mLastImpactET         Tiempo del ultimo impacto
+  296     double      mLastImpactMagnitude  Magnitud del ultimo impacto
+  ~592    double      mDeltaBest            Delta respecto al mejor tiempo
+  ~600    double      mBatteryChargeFraction  Carga de bateria (0.0-1.0)
+  624     char[18]    mFrontTireCompoundName  Compuesto neumatico delantero
+  642     char[18]    mRearTireCompoundName    Compuesto neumatico trasero
+  ~660+   ...         ...                   (TC, ABS, datos motor electrico,
+                                             recuperacion, SoC, VE, etc.)
+  (final) TelemWheelV01[4]  mWheels         Datos por rueda (FL, FR, RL, RR)
+
+
+================================================================================
+1.7 Estructura: TelemWheelV01 (~276 bytes por rueda)
+================================================================================
+
+  Tipo        Campo                     Descripcion
+  ----        -----                     -----------
+  double      mSuspensionDeflection     Deformacion suspension (m)
+  double      mRideHeight              Altura del vehiculo (m)
+  double      mBrakeTemp               Temperatura de freno (C)
+  double      mRotation                Rotacion (rad/s)
+  double      mCamber                  Camber (radianes)
+  double      mLateralForce            Fuerza lateral (N)
+  double      mLongitudinalForce       Fuerza longitudinal (N)
+  double      mTireLoad                Carga del neumatico (N)
+  double      mPressure                Presion (kPa)
+  double[3]   mTemperature             Temperatura (K) (int/ext/centro)
+  double      mWear                    Desgaste (0.0-1.0)
+  double      mVerticalTireDeflection  Deformacion vertical
+  double      mCarcassTemperature      Temperatura carcasa (K)
+  double[3]   mInnerLayerTemperature   Temperatura capa interna (K)
+  uint8       mCompoundIndex           Indice de compuesto
+  uint8       mCompoundType            0=soft, 1=medium, 2=hard, 3=wet
+
+
+================================================================================
+1.8 Estructura: GraphicsInfoV02
+================================================================================
+
+  Campo                    Descripcion
+  -----                    -----------
+  uint32     mGameState    Estado del juego
+  uint32     mPlayerCarIndex   Indice del coche del jugador
+  LMUVect3   mCameraState  Estado de la camara (orientacion/posicion)
+
+
+================================================================================
+1.9 Constantes de tamano (definidas en el codigo)
+================================================================================
+
+  MAX_VEHICLES            = 104
+  GENERIC_SECTION_SIZE    = ((14*4 + 4 + 4 + 204) + 3) & ~3  (~244 bytes)
+  PATH_SECTION_SIZE       = 5 * 260                            (1300 bytes)
+  SCORING_INFO_SIZE       = 400
+  VEHICLE_SCORING_SIZE    = 360
+  SCORING_STREAM_SIZE     = 65536
+  TELEMETRY_HEADER_SIZE   = 8
+  TELEMETRY_VEHICLE_SIZE  = 768
+
+  Limites de validacion:
+    MAX_REASONABLE_SPEED_KPH   = 450.0
+    MAX_REASONABLE_G_FORCE     = 20.0
+    MAX_REASONABLE_RPM         = 25000.0
+    MAX_REASONABLE_FUEL_LITERS = 200.0
+    MIN_REASONABLE_SLOT_ID     = 0
+    MAX_REASONABLE_POSITION    = 104
+
+
+================================================================================
+1.10 rFactor 2 Shared Memory Map Plugin (alternativa)
+================================================================================
+
+Plugin de TheIronWolf que refleja las estructuras internas de rF2 en buffers
+de memoria independientes con mayores frecuencias de actualizacion.
+
+Instalacion: colocar rFactor2SharedMemoryMapPlugin64.dll en
+             Le Mans Ultimate\Plugins\ y configurar
+             CustomPluginVariables.json.
+
+Buffers de salida (lectura):
+  Nombre del buffer              Contenido                Frecuencia
+  --------------------           --------                 ----------
+  $rFactor2SMMP_Telemetry$       rF2VehicleTelemetry[128]   ~50 FPS
+  $rFactor2SMMP_Scoring$         rF2Scoring                  5 FPS
+  $rFactor2SMMP_Rules$           rF2Rules                    3 FPS
+  $rFactor2SMMP_MultiRules$      rF2MultiRules            On change
+  $rFactor2SMMP_ForceFeedback$   double (FFB)              400 FPS
+  $rFactor2SMMP_Graphics$        rF2Graphics (camara)      400 FPS
+  $rFactor2SMMP_PitInfo$         rF2PitMenu                100 FPS
+  $rFactor2SMMP_Weather$         rF2Weather                  1 FPS
+  $rFactor2SMMP_Extended$        rF2Extended                 5 FPS
+
+Buffers de entrada (escritura al juego):
+  $rFactor2SMMP_HWControl$       Enviar inputs HW al juego
+  $rFactor2SMMP_WeatherControl$  Cambiar clima dinamicamente
+  $rFactor2SMMP_RulesControl$    Enviar reglas
+  $rFactor2SMMP_PluginControl$   Activar/desactivar buffers
+
+UnsubscribedBuffersMask (en CustomPluginVariables.json):
+  Telemetry=1, Scoring=2, Rules=4, MultiRules=8,
+  ForceFeedback=16, Graphics=32, PitInfo=64, Weather=128
+
+Detector de frames rotos (torn frame detection):
+  struct rF2MappedBufferVersionBlock {
+      uint32 mVersionUpdateBegin;
+      uint32 mVersionUpdateEnd;
+  };
+  // Si mVersionUpdateBegin == mVersionUpdateEnd, el buffer es consistente.
+
+
+================================================================================
+1.11 Lectura desde Python
+================================================================================
+
+  -- Shared memory nativa LMU --
+  import mmap
+  import ctypes
+  import struct
+
+  mm = mmap.mmap(-1, ctypes.sizeof(LMUObjectOut), "LMU_Data")
+  data = LMUObjectOut.from_buffer(mm)
+
+  version = data.generic.gameVersion
+  track = data.scoring.scoringInfo.mTrackName.decode()
+  speed = data.telemetry.telemInfo[0].mLocalVel.z  # m/s
+
+  -- rF2 Shared Memory Map Plugin --
+  mmap.mmap(-1, size, "$rFactor2SMMP_Telemetry$")
+  # Cada buffer comienza con rF2MappedBufferVersionBlock
+
+
+================================================================================
+1.12 Uso actual en el proyecto PYTHON-LMUBROADCASTING
+================================================================================
+
+  Archivo:  src/sharedmemory/lmu_shared_memory_reader.py
+  Clase:    LMUSharedMemoryReader
+
+  Conexion:
+    - OpenFileMappingW -> MapViewOfFile -> OpenEventW
+    - disconnect(): UnmapViewOfFile + CloseHandle
+
+  Lectura:
+    - VehicleTelemetryData: slot_id, speed, gx/gy/gz, pos(x/y/z), RPM,
+      gear, throttle, brake, steering, fuel, fuel_capacity, battery,
+      last_impact_time, last_impact_magnitude, lap_number, elapsed_time,
+      delta_best, tire_compounds
+    - VehicleScoringData: slot_id, driver_name, vehicle_name, vehicle_class,
+      position, laps_completed, sector, finish_status, lap_distance,
+      best_lap_time, last_lap_time, time_behind_next/leader, in_pits,
+      pit_state, is_player, control, num_pitstops, num_penalties,
+      fuel_fraction, drs_state, headlights, lap_start_et, pit_group
+    - ScoringInfo: track_name, session, current_et, end_et, max_laps,
+      lap_distance, num_vehicles, game_phase, yellow_flag_state,
+      ambient_temp, track_temp, raining, dark_cloud, wind, path_wetness,
+      session_time_remaining, time_of_day, track_grip_level, cloud_coverage
+    - GraphicsInfo: gameState, playerCarIndex, cameraState
+
+  Deteccion de impactos (check_impacts):
+    - lmu_collision: basado en LastImpactMagnitude > umbral
+    - speed_drop: caida de velocidad > umbral
+    - g_force_impact: fuerza G > umbral
+
+  MockSharedMemoryReader (linea 809):
+    Subclase de prueba que retorna datos hardcodeados.
+
+  Otros archivos que usan shared memory:
+    - services/hybrid_data_service.py     (50-100Hz)
+    - services/telemetry_data_service.py  (10Hz, detecta impactos)
+    - overlays/banner.py                  (datos graphics + scoring)
+    - autopilot/driver_autopilot.py       (enriquece datos de telemetria)
+    - models/hybrid_race_car.py           (update_from_shared_memory)
+    - main.py                             (pasa reader a servicios)
+
+
+
+================================================================================
+  2. WEBSOCKET
+================================================================================
+
+LMU expone un servidor WebSocket en el puerto 6398 para actualizaciones
+en tiempo real de datos de sesion y clasificacion.
+
+================================================================================
+2.1 Conexion
+================================================================================
+
+  URI:       ws://localhost:6398
+  Protocolo: WebSocket estandar (sin sub-protocolo)
+  Ping:      Intervalo recomendado 30s
+
+  Configurable via LMU_WS_URL (default: ws://localhost:6398)
+
+  Clase en el proyecto: LmuWebSocketClient (src/services/lmu_websocket_client.py)
+
+  Metodos principales:
+    connect()                 -> Conecta con ping_interval=30, ping_timeout=10,
+                                 close_timeout=5
+    disconnect()              -> Cierra conexion
+    start_listening()         -> Bucle de reconexion (max 10 intentos, 2s delay)
+    send(data)                -> Envia JSON
+    send_command(cmd, **kwargs) -> Envia {"type": cmd, ...}
+
+  Callbacks registrables:
+    on_message(callback)      -> Todos los mensajes
+    on_session_info(callback) -> Mensajes type="sessionInfo"
+    on_standings(callback)    -> Mensajes type="standings"
+
+
+================================================================================
+2.2 Mensajes recibidos (server -> cliente)
+================================================================================
+
+  Formato: JSON con campo "type" y opcional "body"
+
+  type              body          Descripcion
+  ----              ----          -----------
+  sessionInfo       dict          Info de sesion actual (circuito, tiempo,
+                                  fase, clima)
+  standings         array         Clasificacion actual de todos los pilotos
+  standingsHistory  object        Datos historicos de clasificacion
+
+  Ejemplo sessionInfo:
+  {
+    "type": "sessionInfo",
+    "body": {
+      "session": "RACE",
+      "currentEventTime": 3600.0,
+      "endEventTime": 7200.0,
+      "gamePhase": 5,
+      "ambientTemp": 22.5,
+      "trackTemp": 35.2,
+      "raining": 0.0,
+      "numberOfVehicles": 24,
+      ...
+    }
+  }
+
+  Ejemplo standings:
+  {
+    "type": "standings",
+    "body": [
+      {
+        "slotId": 1,
+        "driverName": "Driver Name",
+        "carClass": "Hypercar",
+        "position": 1,
+        "lapsCompleted": 12,
+        "bestLapTime": 213.456,
+        "lastLapTime": 214.789,
+        ...
+      }
+    ]
+  }
+
+
+================================================================================
+2.3 Mensajes enviados (cliente -> server)
+================================================================================
+
+  Proposito              JSON
+  --------               ----
+  Enfocar coche          {"mType": "cam",
+                           "msg": {"command": "focus", "car": <car_id>}}
+
+  Grupo camara           {"mType": "cam",
+                           "msg": {"command": "setGroup",
+                                   "group": <group>}}
+
+  Replay jump            {"mType": "replay",
+                           "msg": {"command": "jump",
+                                   "time": <time_ms>}}
+
+  Replay play            {"mType": "replay",
+                           "msg": {"command": "play"}}
+
+  Replay pause           {"mType": "replay",
+                           "msg": {"command": "pause"}}
+
+
+================================================================================
+2.4 Manejo de errores
+================================================================================
+
+  Situacion                      Accion
+  ---------                      -----
+  Fallo de conexion              Log warning, retorna False
+  Max intentos de reconexion     Log warning, detiene reintentos
+  ConnectionClosed durante listen Log warning, espera 2s, reconecta
+  Error general de listen        Log error, espera 1s
+  JSON invalido recibido         Log warning (primeros 100 chars)
+  Error manejando mensaje        Log error
+
+
+================================================================================
+2.5 Uso actual en el proyecto PYTHON-LMUBROADCASTING
+================================================================================
+
+  Archivo:          src/services/lmu_websocket_client.py
+  Clase:            LmuWebSocketClient (linea 9)
+
+  Cliente en main.py:   Lineas 165-170, inicializado en hilo background
+                        con su propio asyncio event loop.
+
+  Envia comandos via:   AutoReplayController
+                        (src/services/auto_replay_controller.py, lineas 86-137)
+
+  Indicador UI:         status_panel.py "WebSocket: activo/inactivo"
+
+  Nota: El WebSocket en puerto 6398 NO es el mismo que el Broadcasting API
+  WebSocket (puerto 9000) usado por herramientas como lmu-pitwall.
+
+
+
+================================================================================
+  3. REST API (HTTP)
+================================================================================
+
+LMU expone una API REST HTTP en el puerto 6397. Documentacion OpenAPI/
+Swagger disponible en:
+  - http://localhost:6397/swagger/index.html
+  - http://localhost:6397/swagger-schema.json
+
+La API tiene ~179 endpoints (a partir de v1.5). La actualizacion v1.3
+anadio el sistema Broadcast Overlay.
+
+Nota: Algunos clientes pueden necesitar usar IPv6 http://[::1]:6397/
+en lugar de localhost debido a preferencias IPv6 del sistema.
+
+================================================================================
+3.1 Conexion
+================================================================================
+
+  Base URL:     http://localhost:6397
+  Headers:      Accept: application/json
+  Timeout:      5s
+
+  Configuracion:
+    - Parametro base_url en LmuClient (src/services/lmu_client.py)
+    - Variable de entorno: LMU_API_URL
+    - SettingsService: lmu_api_url (default: http://localhost:6397)
+
+  Clase: LmuClient
+    - Usa requests.Session() con timeout de 5s
+    - connect(): solo log (no handshake, las peticiones son lazy)
+    - disconnect(): cierra la sesion HTTP
+
+
+================================================================================
+3.2 Endpoints de Watch/Replay
+================================================================================
+
+  GET  /rest/watch/sessioninfo
+    Descripcion: Informacion de la sesion actual
+    Respuesta: JSON con session, event times, game phase, temps, weather,
+               track, server info
+
+  GET  /rest/watch/standings
+    Descripcion: Clasificacion actual
+    Respuesta: Array JSON con ~70 campos por piloto:
+      slotId, driverName, carClass, position, lapsCompleted,
+      bestLapTime, lastLapTime, lapDistance, sector, pitting,
+      penalties, vehicleName, vehicleFilename, steamID, carNumber,
+      pitState, lapsBehindLeader, lapsBehindNext, timeBehindLeader,
+      timeBehindNext, carVelocity (x/y/z/velocity), carPosition (x/y/z),
+      attackMode (totalCount, remainingCount, timeRemaining),
+      batteryPercent, batteryValue, maxBattery,
+      electricMotorState, electricMotorTorque, electricMotorRPM,
+      tireTempFront, tireTempRear, tirePressureFront, tirePressureRear,
+      tireWearFront, tireWearRear,
+      bestSectorTime1/2, lastSectorTime1/2, currentSectorTime1/2,
+      cuts, cutsPoints, nationality, totalPitStops, lastPitStopTime,
+      pitStopTime, stintTimeRemaining, forcedPitStop,
+      driverStatus, suspended, disconnected, startPosition,
+      codePenalty, warnings, hybridSystemState, boostActive,
+      boostAmount, currentTyreSet, actualTyreCompound, veFraction,
+      finishStatus
+
+  GET  /rest/watch/focus
+    Descripcion: Obtener slot ID del coche enfocado actualmente
+    Respuesta: Texto plano (el slot ID)
+
+  PUT  /rest/watch/focus/{slot_id}
+    Descripcion: Enfocar camara en un piloto especifico
+
+  PUT  /rest/watch/focus/{camera_type}/{slot_id}/{cycle}
+    Descripcion: Control de camara con tipo y flag de ciclo
+    camera_type: 1=Cockpit, 2=Bumper, 3=Swingman, 4=Tracking,
+                 5=Free/Helicopter, 6=Nosecam, 8=Rear
+
+  PUT  /rest/watch/replaytime/{seconds}
+    Descripcion: Saltar a un momento especifico del replay
+
+
+================================================================================
+3.3 Endpoints de Broadcast Overlay
+================================================================================
+
+  GET  /rest/broadcast/getSettings
+    Descripcion: Obtener configuracion de broadcast
+
+  PUT/DELETE  /rest/broadcast/toggleOverlay/{name}
+    Descripcion: Mostrar/ocultar una overlay por nombre
+
+  PUT/DELETE  /rest/broadcast/toggleCode80
+    Descripcion: Activar/desactivar Full Course Yellow
+
+  PUT/DELETE  /rest/broadcast/toggleSafetyCar
+    Descripcion: Activar/desactivar Safety Car
+
+  PUT  /rest/broadcast/refreshOverlaysPage
+    Descripcion: Refrescar pagina web de overlays
+
+  PUT/DELETE  /rest/broadcast/hideIngamePanels
+    Descripcion: Ocultar/mostrar paneles HUD del juego
+
+  PUT  /rest/broadcast/setCarClassFilter
+    Descripcion: Filtrar que clases de coches se muestran
+    Body: JSON con filtros de clase
+
+  PUT  /rest/broadcast/setStartingOrder
+    Descripcion: Establecer posiciones actuales como parrilla de salida
+
+  URLs de overlays web:
+    overlay_control_url -> {base_url}/overlays/controlpanel.html
+    overlay_display_url  -> {base_url}/overlays/overlays.html
+
+
+================================================================================
+3.4 Endpoints de Sesion
+================================================================================
+
+  GET  /rest/sessions/GetGameState
+    Descripcion: Estado actual del juego
+    Respuesta: {"gameState": "watch"} o "replay"
+
+  GET  /rest/sessions/getAllVehicles
+    Descripcion: Todos los vehiculos en sesion
+
+
+================================================================================
+3.5 Endpoints de Replay
+================================================================================
+
+  GET  /rest/replay/isActive
+    Descripcion: Verificar si replay esta activo
+    Respuesta: Texto plano "true" o "false"
+
+  POST /rest/replay/toggleactive
+    Descripcion: Activar/desactivar modo replay
+
+  GET  /rest/watch/replays
+    Descripcion: Listar archivos de replay
+
+  GET  /rest/watch/play/{id}
+    Descripcion: Reproducir un replay
+
+
+================================================================================
+3.6 Endpoints de Garage
+================================================================================
+
+  GET /rest/garage/UIScreen/RepairAndRefuel
+    Descripcion: Datos de desgaste (aero, frenos, suspension)
+
+  GET /rest/garage/UIScreen/TireManagement
+    Descripcion: Datos de gestion de neumaticos
+
+  GET /rest/garage/UIScreen/CoopOverview
+    Descripcion: Vista general cooperativa
+
+  GET /rest/garage/getPlayerGarageData
+    Descripcion: Datos completos del garaje del jugador
+    Incluye:
+      VM_FRONT_TIRE_COMPOUND, VM_REAR_TIRE_COMPOUND
+      VM_FUEL_LEVEL, VM_FUEL_CAPACITY
+      VM_BRAKE_BALANCE, VM_BRAKE_PRESSURE
+      VM_DIFF_POWER, VM_DIFF_COAST, VM_DIFF_PRELOAD
+      VM_FRONT_ANTISWAY, VM_REAR_ANTISWAY
+      VM_GEAR_1..9, VM_GEAR_FINAL
+      VM_TRACTION_CONTROL, VM_TC_MAP, VM_ABS
+      VM_ENGINE_BOOST, VM_ENGINE_MIXTURE, VM_ENGINE_BRAKEMAP
+      VM_VIRTUAL_ENERGY, VM_REGEN_LEVEL
+      VM_STEER_LOCK, VM_REV_LIMITER
+      Por rueda: WM_PRESSURE, WM_CAMBER, WM_RIDEHEIGHT, WM_SPRING,
+                 WM_FASTBUMP, WM_SLOWBUMP, WM_FASTREBOUND,
+                 WM_SLOWREBOUND, WM_PACKERS, WM_TENDERSPRING,
+                 WM_COMPOUND, WM_BRAKEDISC, WM_BRAKEPAD, WM_SRUBBER
+    Cada setting tiene: value, minValue, maxValue, available, stringValue,
+                        lastSavedStringValue, diffComparisonValue,
+                        isFreeSetting, numChangesValue, caption, key
+
+
+================================================================================
+3.7 Endpoints de Estrategia
+================================================================================
+
+  GET /rest/strategy/usage
+    Descripcion: Historial de Virtual Energy
+
+
+================================================================================
+3.8 Otros endpoints
+================================================================================
+
+  GET /navigation/getLoadingScreen
+    Descripcion: Datos de pantalla de carga (circuito, seleccion coche)
+
+  GET /navigation/getReferrer
+    Descripcion: Referrer de navegacion
+
+  GET /navigation/state
+    Descripcion: Estado de navegacion/UI
+
+
+================================================================================
+3.9 Formato de datos
+================================================================================
+
+  - Todas las respuestas son JSON con Accept: application/json
+  - Algunos endpoints devuelven texto plano (focus, isActive)
+  - Los PUT con body usan JSON
+
+  Mapeo de camaras (espanol/ingles):
+    PILOTO / COCKPIT         -> 1
+    PARACHOQUES              -> 2
+    PERSECUCION / SWINGMAN   -> 3
+    CIRCUITO / TRACKING / SEGURIDAD -> 4
+    LIBRE / HELICOPTERO / PITSTOP / PITLANE -> 5
+    NARIZ / NOSECAM          -> 6
+    TRASERA                  -> 8
+
+
+================================================================================
+3.10 Manejo de errores
+================================================================================
+
+  Situacion                          Accion
+  ---------                          -----
+  Cualquier excepcion HTTP en GET    Log warning, retorna None o []
+  Cualquier excepcion HTTP en PUT    Log warning, retorna False
+  Status code no-200                 Retorna None/False/[] segun el caso
+
+
+================================================================================
+3.11 Uso actual en el proyecto PYTHON-LMUBROADCASTING
+================================================================================
+
+  Archivo:          src/services/lmu_client.py
+  Clase:            LmuClient (linea 12)
+
+  Consumidores de REST:
+    - services/race_data_service.py     (polling 2Hz a standings + session)
+    - services/hybrid_data_service.py   (~10Hz via RaceDataService)
+    - services/incident_replay_controller.py (control replay)
+    - services/overlay_server_service.py (dependencia opcional)
+    - services/service_initializer.py   (crea LmuClient con LMU_API_URL)
+    - main.py                           (indicador UI REST: OK/FAIL)
+    - main_autonomous.py                (modo headless)
+    - ui/widgets/status_panel.py        (indicador REST: activo/inactivo)
+
+
+
+================================================================================
+  4. OTHER COMMUNICATION PATTERNS
+================================================================================
+
+================================================================================
+4.1 Overlay HTTP Server (local)
+================================================================================
+
+  Archivo:   src/services/overlay_server_service.py
+  Clase:     OverlayServerService (linea 131)
+
+  Servidor HTTP local en 0.0.0.0:8081 usando http.server.HTTPServer
+  de Python.
+
+  Endpoints:
+    GET /api/standings   -> JSON con server.standings_data
+    GET /api/session     -> JSON con server.session_data
+    GET /api/focused     -> JSON con server.focused_car_data
+    GET /api/events      -> JSON con server.events_data (array)
+    GET /health          -> Texto plano "OK"
+
+  Rate limit:  30 req/s por IP (retorna HTTP 429 si se excede)
+  Cache:       0.5s TTL por client_ip:path
+  CORS:        Access-Control-Allow-Origin: *
+  Content-Type: application/json
+
+
+================================================================================
+4.2 UDP Telemetry Listener
+================================================================================
+
+  Archivo:   src/core/telemetry_impact_detector.py (lineas 475-514)
+  Tipo:      socket.SOCK_DGRAM (UDP)
+  Host:Port: Configurable
+
+  Lee paquetes UDP, los parsea con TelemetryParser y detecta impactos
+  con ImpactDetector. Es una via secundaria de telemetria (no la
+  principal de shared memory).
+
+
+================================================================================
+4.3 Tabla resumen
+================================================================================
+
+  Interfaz         Archivo                          Clase(s)              Direccion default
+  ---------        ------                           --------              -----------------
+  Shared Memory    sharedmemory/lmu_shared_memory_  LMUSharedMemoryReader  LMU_Data
+                   reader.py                        MockSharedMemoryReader (named mapping)
+
+  WebSocket        services/lmu_websocket_          LmuWebSocketClient    ws://localhost:6398
+                   client.py
+
+  REST API         services/lmu_client.py           LmuClient             http://localhost:6397
+
+  Overlay HTTP     services/overlay_server_         OverlayServerService   http://0.0.0.0:8081
+                   service.py                       OverlayRequestHandler
+
+  UDP Telemetry    core/telemetry_impact_           TelemetryImpactDetector Configurable
+                   detector.py
+
+
+================================================================================
+  5. NOTAS ADICIONALES
+================================================================================
+
+  - El juego debe estar ejecutandose y en una sesion activa para que
+    estos endpoints funcionen.
+
+  - La Shared Memory nativa de LMU usa estructuras ligeramente diferentes
+    a las de rFactor 2. El plugin de TheIronWolf (rFactor2SharedMemoryMapPlugin)
+    puede instalarse para obtener buffers adicionales con frecuencias mas altas.
+
+  - La REST API requiere que el modo Broadcasting este activado en el juego
+    (Broadcasting Mode ON). Sin esto, los endpoints de broadcast devolveran
+    error.
+
+  - El WebSocket en puerto 6398 es el WebSocket nativo de LMU, NO es el
+    Broadcasting API WebSocket (puerto 9000). Son independientes.
+
+  - El Overlay HTTP Server (puerto 8081) es propio del proyecto
+    PYTHON-LMUBROADCASTING, no de LMU. Sirve datos en cache a overlays
+    basados en navegador.
+
+  - La mayoria de las estructuras shared memory usan #pragma pack(4)
+    y little-endian. Los strings son ASCII/ANSI (char[]), no Unicode.
+
+  - Para evitar datos corruptos al leer shared memory, se recomienda
+    verificar que mVersionUpdateBegin == mVersionUpdateEnd (en el plugin
+    rF2SMMP) o usar el evento de sincronizacion LMU_Data_Event
+    (en shared memory nativa).
+
+================================================================================
+  FIN DEL DOCUMENTO
+================================================================================

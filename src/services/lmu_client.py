@@ -1,0 +1,530 @@
+"""LMU REST API Client - matches C# LMUBroadcasting API"""
+import requests
+from urllib.parse import quote
+from typing import Optional, List, Dict, Any
+from loguru import logger
+
+from models.race_car import CarVelocity, CarPosition, AttackMode
+from models.driver_standing import DriverStanding
+from models.session_info import SessionInfo
+
+
+class LmuClient:
+    """Client for interacting with LMU REST API"""
+    
+    def __init__(self, base_url: str = "http://localhost:6397"):
+        self.base_url = base_url.rstrip('/')
+        self._session = requests.Session()
+        self._session.headers.update({"Accept": "application/json"})
+        self._last_focused_slot_id: Optional[int] = None
+        self._timeout = 5
+        
+    def __enter__(self):
+        return self
+    
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.disconnect()
+    
+    def connect(self):
+        """Initialize the HTTP session"""
+        logger.info(f"[LMUClient] Connected to {self.base_url}")
+    
+    def disconnect(self):
+        """Close the HTTP session"""
+        if self._session:
+            self._session.close()
+            logger.info("[LMUClient] Disconnected")
+    
+    @property
+    def last_focused_slot_id(self) -> Optional[int]:
+        return self._last_focused_slot_id
+    
+    def get_session_info(self) -> Optional[SessionInfo]:
+        """Get current session information"""
+        try:
+            resp = self._session.get(f"{self.base_url}/rest/watch/sessioninfo", timeout=self._timeout)
+            if resp.status_code == 200:
+                data = resp.json()
+                return SessionInfo(
+                    session=data.get("session", ""),
+                    current_event_time=data.get("currentEventTime", 0),
+                    end_event_time=data.get("endEventTime", 0),
+                    game_phase=data.get("gamePhase", 0),
+                    ambient_temp=data.get("ambientTemp", 0),
+                    track_temp=data.get("trackTemp", 0),
+                    raining=data.get("raining", 0),
+                    number_of_vehicles=data.get("numberOfVehicles", 0),
+                    time_remaining_in_game_phase=data.get("timeRemainingInGamePhase", 0),
+                    track_name=data.get("trackName", ""),
+                    game_mode=data.get("gameMode", ""),
+                    max_time=data.get("maxTime", 0),
+                    start_event_time=data.get("startEventTime", 0),
+                    race_completion=data.get("raceCompletion", {}),
+                    yellow_flag_state=data.get("yellowFlagState", ""),
+                    number_of_players=data.get("numberOfPlayers", 0),
+                    max_players=data.get("maxPlayers", 0),
+                    lap_distance=data.get("lapDistance", 0),
+                    raining_intensity=data.get("raining", 0),
+                    average_path_wetness=data.get("averagePathWetness", 0),
+                    max_path_wetness=data.get("maxPathWetness", 0),
+                    min_path_wetness=data.get("minPathWetness", 0),
+                    wind_speed=data.get("windSpeed", {}),
+                    in_realtime=data.get("inRealtime", False),
+                    password_protected=data.get("passwordProtected", False),
+                    server_name=data.get("serverName", ""),
+                    server_port=data.get("serverPort", 0),
+                    player_name=data.get("playerName", ""),
+                    player_file_name=data.get("playerFileName", "")
+                )
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to get session info: {e}")
+        return None
+    
+    def get_standings(self) -> List[DriverStanding]:
+        """Get current race standings"""
+        try:
+            resp = self._session.get(f"{self.base_url}/rest/watch/standings", timeout=self._timeout)
+            if resp.status_code == 200:
+                data = resp.json()
+                standings = []
+                for entry in data:
+                    # Parse carVelocity if present
+                    car_velocity = None
+                    if entry.get("carVelocity"):
+                        cv = entry["carVelocity"]
+                        car_velocity = CarVelocity(
+                            x=cv.get("x", 0),
+                            y=cv.get("y", 0),
+                            z=cv.get("z", 0),
+                            velocity=cv.get("velocity", 0)
+                        )
+                    
+                    # Parse carPosition if present
+                    car_position = None
+                    if entry.get("carPosition"):
+                        cp = entry["carPosition"]
+                        car_position = CarPosition(
+                            x=cp.get("x", 0),
+                            y=cp.get("y", 0),
+                            z=cp.get("z", 0)
+                        )
+                    
+                    # Parse attackMode if present
+                    attack_mode = None
+                    if entry.get("attackMode"):
+                        am = entry["attackMode"]
+                        attack_mode = AttackMode(
+                            total_count=am.get("totalCount", 0),
+                            remaining_count=am.get("remainingCount", 0),
+                            time_remaining=am.get("timeRemaining", 0)
+                        )
+                    
+                    car_class_str = self._normalize_class(entry.get("carClass", ""))
+                    
+                    standing = DriverStanding(
+                        slot_id=entry.get("slotId", entry.get("slotID", 0)),
+                        driver_name=entry.get("driverName", ""),
+                        car_class=car_class_str,
+                        position=entry.get("position", 0),
+                        laps_completed=entry.get("lapsCompleted", 0),
+                        last_lap_time=entry.get("lastLapTime", 0),
+                        best_lap_time=entry.get("bestLapTime", 0),
+                        lap_distance=entry.get("lapDistance", 0),
+                        sector=entry.get("sector", ""),
+                        pitting=entry.get("pitting", False),
+                        penalties=entry.get("penalties", 0),
+                        vehicle_name=entry.get("vehicleName", ""),
+                        vehicle_filename=entry.get("vehicleFilename", ""),
+                        # Nuevos campos
+                        steam_id=entry.get("steamID", 0),
+                        car_number=entry.get("carNumber", ""),
+                        has_focus=entry.get("hasFocus", False),
+                        in_control=entry.get("inControl", 0),
+                        pit_status=entry.get("pitState", ""),
+                        in_garage_stall=entry.get("inGarageStall", False),
+                        laps_behind_next=entry.get("lapsBehindNext", 0),
+                        laps_behind_leader=entry.get("lapsBehindLeader", 0),
+                        time_behind_leader=entry.get("timeBehindLeader", 0.0),
+                        time_behind_next=entry.get("timeBehindNext", 0.0),
+                        speed=entry.get("carVelocity", {}).get("velocity", 0) * 3.6 if entry.get("carVelocity") else 0.0,
+                        lap_start_et=entry.get("lapStartET", 0),
+                        estimated_lap_time=entry.get("estimatedLapTime", 0),
+                        pit_group=entry.get("pitGroup", ""),
+                        flag=entry.get("flag", ""),
+                        under_yellow=entry.get("underYellow", False),
+                        count_lap_flag=entry.get("countLapFlag", ""),
+                        server_scored=entry.get("serverScored", False),
+                        game_phase=entry.get("gamePhase", ""),
+                        qualification=entry.get("qualification", 0),
+                        time_into_lap=entry.get("timeIntoLap", 0),
+                        car_id=entry.get("carId", ""),
+                        headlights=entry.get("headlights", False),
+                        drs_active=entry.get("drsActive", False),
+                        full_team_name=entry.get("fullTeamName", ""),
+                        car_velocity=car_velocity,
+                        car_position=car_position,
+                        attack_mode=attack_mode,
+                        battery_percent=entry.get("batteryPercent", 0),
+                        battery_value=entry.get("batteryValue", 0),
+                        max_battery=entry.get("maxBattery", 0),
+                        electric_motor_state=entry.get("electricMotorState", 0),
+                        electric_motor_torque=entry.get("electricMotorTorque", 0),
+                        electric_motor_rpm=entry.get("electricMotorRPM", 0),
+                        tire_temp_front=entry.get("tireTempFront", 0),
+                        tire_temp_rear=entry.get("tireTempRear", 0),
+                        tire_pressure_front=entry.get("tirePressureFront", 0),
+                        tire_pressure_rear=entry.get("tirePressureRear", 0),
+                        tire_wear_front=entry.get("tireWearFront", 0),
+                        tire_wear_rear=entry.get("tireWearRear", 0),
+                        best_sector_time_1=entry.get("bestSectorTime1", 0),
+                        best_sector_time_2=entry.get("bestSectorTime2", 0),
+                        last_sector_time_1=entry.get("lastSectorTime1", 0),
+                        last_sector_time_2=entry.get("lastSectorTime2", 0),
+                        current_sector_time_1=entry.get("currentSectorTime1", 0),
+                        current_sector_time_2=entry.get("currentSectorTime2", 0),
+                        cuts=entry.get("cuts", 0),
+                        cuts_points=entry.get("cutsPoints", 0),
+                        nationality=entry.get("nationality", ""),
+
+                        # Additional API fields - pits and stint
+                        total_pit_stops=entry.get("totalPitStops", 0),
+                        last_pit_stop_time=entry.get("lastPitStopTime", 0.0),
+                        pit_stop_time=entry.get("pitStopTime", 0.0),
+                        exit_pit_location=entry.get("exitPitLocation", ""),
+                        stint_time_remaining=entry.get("stintTimeRemaining", 0.0),
+                        forced_pit_stop=entry.get("forcedPitStop", False),
+
+                        # Driver status
+                        driver_status=entry.get("driverStatus", ""),
+                        suspended=entry.get("suspended", False),
+                        disconnected=entry.get("disconnected", False),
+
+                        # Start position
+                        start_position=entry.get("startPosition", 0),
+
+                        # Penalties and warnings
+                        code_penalty=entry.get("codePenalty", 0),
+                        warnings=entry.get("warnings", 0),
+
+                        # Hybrid/ERS system
+                        boost_active=entry.get("boostActive", False),
+                        boost_amount=entry.get("boostAmount", 0.0),
+                        hybrid_system_state=entry.get("hybridSystemState", ""),
+
+                        # Additional tyre info
+                        current_tyre_set=entry.get("currentTyreSet", 0),
+                        actual_tyre_compound=entry.get("actualTyreCompound", ""),
+
+                        # Additional API fields from real LMU API
+                        track_edge=entry.get("trackEdge", 0.0),
+                        path_lateral=entry.get("pathLateral", 0.0),
+                        car_acceleration_x=entry.get("carAcceleration", {}).get("x", 0.0) if entry.get("carAcceleration") else 0.0,
+                        car_acceleration_y=entry.get("carAcceleration", {}).get("y", 0.0) if entry.get("carAcceleration") else 0.0,
+                        car_acceleration_z=entry.get("carAcceleration", {}).get("z", 0.0) if entry.get("carAcceleration") else 0.0,
+                        car_acceleration_velocity=entry.get("carAcceleration", {}).get("velocity", 0.0) if entry.get("carAcceleration") else 0.0,
+                        pit_lap_distance=entry.get("pitLapDistance", 0.0),
+                        ve_fraction=entry.get("veFraction", 0.0),
+                        upgrade_pack=entry.get("upgradePack", ""),
+                        laps_behind_class_leader=entry.get("lapsBehindClassLeader", 0),
+                        time_behind_class_leader=entry.get("timeBehindClassLeader", 0.0),
+                        finish_status=entry.get("finishStatus", ""),
+                        is_focused=entry.get("focus", False),
+                        is_player=entry.get("player", False),
+                    )
+                    if standing.slot_id > 0 and standing.driver_name:
+                        standings.append(standing)
+                
+                # Calculate position_in_class for each standing
+                if standings:
+                    # Group by car class
+                    class_groups = {}
+                    for s in standings:
+                        if s.car_class not in class_groups:
+                            class_groups[s.car_class] = []
+                        class_groups[s.car_class].append(s)
+                    
+                    # Sort each class group by position (general) and assign position_in_class
+                    for car_class, class_standings in class_groups.items():
+                        sorted_class = sorted(class_standings, key=lambda s: s.position)
+                        for i, s in enumerate(sorted_class, 1):
+                            s.position_in_class = i
+                
+                return standings
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to get standings: {e}")
+        return []
+    
+    def focus_driver(self, slot_id: int) -> bool:
+        """Focus on a specific driver (switch camera)"""
+        try:
+            resp = self._session.put(f"{self.base_url}/rest/watch/focus/{slot_id}", timeout=self._timeout)
+            if resp.status_code in (200, 204):
+                self._last_focused_slot_id = slot_id
+                logger.info(f"[LMUClient] Focused on slot {slot_id}")
+                return True
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to focus driver: {e}")
+        return False
+    
+    CAMERA_MAPPING = {
+        "PILOTO": 1,
+        "COCKPIT": 1,
+        "PARACHOQUES": 2,
+        "PERSECUCION": 3,
+        "SWINGMAN": 3,
+        "CIRCUITO": 4,
+        "TRACKING": 4,
+        "LIBRE": 5,
+        "NARIZ": 6,
+        "NOSECAM": 6,
+        "TRASERA": 8,
+        "HELICOPTERO": 5,
+        "SEGURIDAD": 4,
+        "PITSTOP": 5,
+        "PITLANE": 5,
+    }
+    
+    def change_camera(self, camera_type, slot_id: int = 1, cycle: bool = False) -> bool:
+        """Change camera view
+        
+        Args:
+            camera_type: Camera name or ID (1-8)
+            slot_id: Slot ID for driver-focused cameras (default 1)
+            cycle: If True, camera participates in auto-cycle. If False, stays fixed.
+        """
+        try:
+            if isinstance(camera_type, str):
+                camera_type = self.CAMERA_MAPPING.get(camera_type.upper(), 1)
+            
+            cycle_str = "true" if cycle else "false"
+            url = f"{self.base_url}/rest/watch/focus/{camera_type}/{slot_id}/{cycle_str}"
+            resp = self._session.put(url, timeout=self._timeout)
+            if resp.status_code in (200, 204):
+                logger.info(f"[LMUClient] Changed camera to type {camera_type}, cycle={cycle_str}")
+                return True
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to change camera: {e}")
+        return False
+    
+    def get_current_focused(self) -> Optional[int]:
+        """Get currently focused driver slot ID"""
+        try:
+            resp = self._session.get(f"{self.base_url}/rest/watch/focus", timeout=self._timeout)
+            if resp.status_code == 200:
+                content = resp.text
+                if content.isdigit():
+                    return int(content)
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to get focused driver: {e}")
+        return None
+    
+    def is_in_watch_mode(self) -> bool:
+        """Check if game is in watch/replay mode"""
+        try:
+            resp = self._session.get(f"{self.base_url}/rest/sessions/GetGameState", timeout=self._timeout)
+            if resp.status_code == 200:
+                data = resp.json()
+                state = data.get("gameState", "")
+                return state in ("watch", "replay")
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to get game state: {e}")
+        return False
+    
+    def toggle_replay_active(self) -> bool:
+        """Toggle replay mode on/off - POST /rest/replay/toggleactive"""
+        try:
+            resp = self._session.post(f"{self.base_url}/rest/replay/toggleactive", timeout=self._timeout)
+            return resp.status_code in (200, 204)
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to toggle replay: {e}")
+            return False
+    
+    def is_replay_active(self) -> bool:
+        """Check if replay is active - GET /rest/replay/isActive"""
+        try:
+            resp = self._session.get(f"{self.base_url}/rest/replay/isActive", timeout=self._timeout)
+            if resp.status_code == 200:
+                return resp.text.lower() == "true"
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to check replay status: {e}")
+        return False
+    
+    def set_replay_time(self, seconds: float) -> bool:
+        """Set replay time position - PUT /rest/watch/replaytime/{time}"""
+        try:
+            resp = self._session.put(f"{self.base_url}/rest/watch/replaytime/{seconds}", timeout=self._timeout)
+            return resp.status_code in (200, 204)
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to set replay time: {e}")
+            return False
+    
+    def get_focused_car_id(self) -> int:
+        """Get currently focused car ID"""
+        try:
+            resp = self._session.get(f"{self.base_url}/rest/watch/focus", timeout=self._timeout)
+            if resp.status_code == 200:
+                content = resp.text
+                if content.isdigit():
+                    return int(content)
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to get focused car: {e}")
+        return 0
+    
+    @staticmethod
+    def _normalize_class(car_class: str) -> str:
+        """Normalize car class name using centralized ClassMapper."""
+        from models.class_mapper import ClassMapper
+        return ClassMapper.normalize(car_class)
+    
+    # ============================
+    # OVERLAY CONTROL
+    # ============================
+    
+    @property
+    def overlay_control_url(self) -> str:
+        """URL for LMU overlay control panel"""
+        return f"{self.base_url}/overlays/controlpanel.html"
+    
+    @property
+    def overlay_display_url(self) -> str:
+        """URL for LMU overlay display"""
+        return f"{self.base_url}/overlays/overlays.html"
+    
+    def toggle_overlay(self, overlay_name: str, visible: bool = True) -> bool:
+        """Toggle an overlay on/off"""
+        try:
+            url = f"{self.base_url}/rest/broadcast/toggleOverlay/{quote(overlay_name)}"
+            method = "PUT" if visible else "DELETE"
+            resp = self._session.request(method, url, timeout=self._timeout)
+            if resp.status_code in (200, 204):
+                logger.info(f"[LMUClient] Toggled overlay '{overlay_name}' to {visible}")
+                return True
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to toggle overlay: {e}")
+        return False
+    
+    def set_overlay_visibility(self, overlay_name: str, visible: bool) -> bool:
+        """Set overlay visibility"""
+        return self.toggle_overlay(overlay_name, visible)
+    
+    def toggle_session_overlay(self, visible: bool = True) -> bool:
+        """Toggle session info overlay"""
+        return self.toggle_overlay("sessionInfo", visible)
+    
+    def toggle_standings_tower(self, visible: bool = True) -> bool:
+        """Toggle standings tower overlay"""
+        return self.toggle_overlay("standingsTower", visible)
+    
+    def toggle_driver_info(self, visible: bool = True) -> bool:
+        """Toggle driver info overlay (Detail Panel)"""
+        return self.toggle_overlay("driverInfo", visible)
+    
+    def toggle_onboard_box(self, visible: bool = True) -> bool:
+        """Toggle onboard driver box overlay"""
+        return self.toggle_overlay("onboardDriverBox", visible)
+    
+    def toggle_onboard_hud(self, visible: bool = True) -> bool:
+        """Toggle onboard HUD overlay"""
+        return self.toggle_overlay("onboardHud", visible)
+    
+    def toggle_battle_box(self, visible: bool = True) -> bool:
+        """Toggle 1v1 battle overlay"""
+        return self.toggle_overlay("battleBox", visible)
+    
+    def toggle_starting_order(self, visible: bool = True) -> bool:
+        """Toggle starting order overlay"""
+        return self.toggle_overlay("startingOrder", visible)
+    
+    def toggle_session_results(self, visible: bool = True) -> bool:
+        """Toggle session results overlay"""
+        return self.toggle_overlay("sessionResults", visible)
+    
+    def toggle_midrace_results(self, visible: bool = True) -> bool:
+        """Toggle mid-race results overlay"""
+        return self.toggle_overlay("midraceResults", visible)
+    
+    def toggle_code_80(self, enabled: bool = True) -> bool:
+        """Toggle FCY (Code 80) flag"""
+        try:
+            url = f"{self.base_url}/rest/broadcast/toggleCode80"
+            method = "PUT" if enabled else "DELETE"
+            resp = self._session.request(method, url, timeout=self._timeout)
+            if resp.status_code in (200, 204):
+                logger.info(f"[LMUClient] Code 80 (FCY): {enabled}")
+                return True
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to toggle Code 80: {e}")
+        return False
+    
+    def toggle_safety_car(self, enabled: bool = True) -> bool:
+        """Toggle Safety Car"""
+        try:
+            url = f"{self.base_url}/rest/broadcast/toggleSafetyCar"
+            method = "PUT" if enabled else "DELETE"
+            resp = self._session.request(method, url, timeout=self._timeout)
+            if resp.status_code in (200, 204):
+                logger.info(f"[LMUClient] Safety Car: {enabled}")
+                return True
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to toggle Safety Car: {e}")
+        return False
+    
+    def refresh_overlays_page(self) -> bool:
+        """Refresh the overlays page"""
+        try:
+            url = f"{self.base_url}/rest/broadcast/refreshOverlaysPage"
+            resp = self._session.put(url, timeout=self._timeout)
+            if resp.status_code in (200, 204):
+                logger.info("[LMUClient] Overlays page refreshed")
+                return True
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to refresh overlays: {e}")
+        return False
+    
+    def hide_ingame_panels(self, hide: bool = True) -> bool:
+        """Hide/show in-game panels"""
+        try:
+            url = f"{self.base_url}/rest/broadcast/hideIngamePanels"
+            method = "PUT" if hide else "DELETE"
+            resp = self._session.request(method, url, timeout=self._timeout)
+            if resp.status_code in (200, 204):
+                logger.info(f"[LMUClient] In-game panels hidden: {hide}")
+                return True
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to hide panels: {e}")
+        return False
+    
+    def set_car_class_filter(self, car_class: str, visible: bool = True) -> bool:
+        """Set car class filter in overlays"""
+        try:
+            url = f"{self.base_url}/rest/broadcast/setCarClassFilter"
+            data = {"carClass": car_class, "visible": visible}
+            resp = self._session.put(url, json=data, timeout=self._timeout)
+            if resp.status_code in (200, 204):
+                logger.info(f"[LMUClient] Car class filter: {car_class} = {visible}")
+                return True
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to set car class filter: {e}")
+        return False
+    
+    def set_starting_order(self) -> bool:
+        """Set current positions as starting order"""
+        try:
+            url = f"{self.base_url}/rest/broadcast/setStartingOrder"
+            resp = self._session.put(url, timeout=self._timeout)
+            if resp.status_code in (200, 204):
+                logger.info("[LMUClient] Starting order set")
+                return True
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to set starting order: {e}")
+        return False
+    
+    def get_broadcast_settings(self) -> Dict[str, Any]:
+        """Get current broadcast settings"""
+        try:
+            resp = self._session.get(f"{self.base_url}/rest/broadcast/getSettings", timeout=self._timeout)
+            if resp.status_code == 200:
+                return resp.json()
+        except Exception as e:
+            logger.warning(f"[LMUClient] Failed to get broadcast settings: {e}")
+        return {}

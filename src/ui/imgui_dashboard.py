@@ -1,0 +1,1036 @@
+"""ImGui dashboard for LMU Broadcasting control.
+
+Visual-Studio-like docking layout built with HelloImGui dockable windows.
+"""
+
+import os
+import time
+import functools
+
+from loguru import logger
+from imgui_bundle import imgui, hello_imgui
+from core.camera_system import CAMERA_PRESETS
+from incidents.models import Severity, IncidentType
+from models.class_mapper import ClassMapper
+
+
+CATEGORY_TABS = ["All Classes", "Hypercar", "LMP2", "LMP3", "LMGT3", "GTE"]
+CATEGORY_CLASSES = {
+    "Hypercar": ["Hypercar"],
+    "LMP2": ["LMP2", "LMP2_ELMS"],
+    "LMP3": ["LMP3"],
+    "LMGT3": ["GT3"],
+    "GTE": ["GTE"],
+}
+
+STANDINGS_COLS = [
+    ("Pos", 38), ("Cls", 60), ("#", 32), ("T", 22), ("A", 22),
+    ("Driver", 130), ("Car", 130), ("Best", 80), ("Last", 80),
+    ("Gap", 68), ("Int", 68), ("Laps", 38), ("Pts", 34), ("Spd", 48),
+    ("Fuel", 48), ("Batt", 46), ("Tyre", 72),
+]
+
+TYPE_LABELS = {
+    IncidentType.ACCIDENT: "ACC", IncidentType.DNF: "DNF",
+    IncidentType.DSQ: "DSQ", IncidentType.PENALTY: "PEN",
+    IncidentType.PIT_STOP: "PIT", IncidentType.FLAG: "FLAG",
+    IncidentType.MECHANICAL: "MECH", IncidentType.OFF_TRACK: "OFF",
+    IncidentType.IMPACT: "IMP", IncidentType.SPIN: "SPIN",
+    IncidentType.WHEEL_LOCK: "LOCK", IncidentType.LOSS_CONTROL: "LOSS",
+    IncidentType.SLOW_CAR: "SLOW", IncidentType.YELLOW_FLAG: "FCY",
+    IncidentType.MULTI_CAR: "MULTI", IncidentType.DAMAGE: "DAMG",
+    IncidentType.STOPPED: "STOP", IncidentType.UNKNOWN: "?",
+}
+
+SEVERITY_LABELS = ["LIGHT", "MODERATE", "SEVERE", "CRITICAL"]
+SEVERITY_COLORS = [
+    (0.58, 0.62, 0.70, 1.0), (0.98, 0.72, 0.12, 1.0),
+    (0.94, 0.34, 0.22, 1.0), (0.80, 0.30, 0.90, 1.0),
+]
+
+WEIGHT_UI_LABELS = [
+    ("battle", "Battle"), ("overtake", "Overtake"), ("position", "Position"),
+    ("pace", "Pace"), ("storyline", "Storyline"), ("cluster_bonus", "Cluster"),
+    ("trending", "Trending"), ("proximity", "Proximity"),
+    ("prediction", "Prediction"), ("closing_laps", "Closing Laps"),
+    ("urgency", "Urgency"), ("fuel", "Fuel"),
+    ("consistency", "Consistency"), ("volatility", "Volatility"),
+]
+
+KNOWN_CLASSES = ["Hypercar", "LMP2", "LMP3", "GT3", "GTE"]
+
+
+class ImGuiDashboard:
+    """Dear ImGui control dashboard for the broadcasting system."""
+
+    MODES = [
+        "Balanced", "Leader Only", "Max Action", "Whole Grid", "Custom",
+    ]
+
+    def __init__(self, backend):
+        self.b = backend
+        self._last_refresh = 0.0
+        self._overlay_frames = 0
+        self._manual_seconds = 10.0
+        self._manual_driver_id = -1
+        self._rp = None
+        self._smoke_frames = 0
+        self._category = "All Classes"
+        self._tyre_slot = 0
+        self._sev_mask = [True, True, True, True]
+        self._incident_filter = 0
+        self._fav_clear_pressed = False
+
+    # ------------------------------------------------------------------ run
+    def run(self):
+        rp = hello_imgui.RunnerParams()
+        rp.app_window_params.window_title = "LMU Broadcasting"
+        rp.app_window_params.window_geometry.size = (1280, 840)
+        rp.app_window_params.restore_previous_geometry = True
+
+        rp.imgui_window_params.menu_app_title = "LMU Broadcasting"
+        rp.imgui_window_params.show_status_bar = True
+        rp.imgui_window_params.show_status_fps = True
+        rp.imgui_window_params.show_menu_bar = True
+        rp.imgui_window_params.show_menu_view = True
+        rp.imgui_window_params.default_imgui_window_type = (
+            hello_imgui.DefaultImGuiWindowType.provide_full_screen_dock_space
+        )
+        rp.imgui_window_params.enable_viewports = True
+
+        rp.callbacks.setup_imgui_style = self._setup_style
+        rp.callbacks.load_additional_fonts = self._load_fonts
+        rp.callbacks.show_menus = self._panel_menus
+        rp.callbacks.show_status = self._panel_status_bar
+        rp.callbacks.post_render_dockable_windows = self._draw_status_overlay
+
+        rp.docking_params = self._layout_params()
+        rp.ini_folder_type = hello_imgui.IniFolderType.app_user_config_folder
+        rp.ini_filename = "LMU_Broadcasting/lmu_broadcasting.ini"
+
+        self._rp = rp
+        hello_imgui.run(rp)
+        self._rp = None
+        logger.info("[ImGui] Dashboard closed")
+
+    # ------------------------------------------------------------- refresh
+    def _refresh(self):
+        now = time.time()
+        if now - self._last_refresh >= 0.5:
+            self._last_refresh = now
+            self.b.prepare_state()
+            self._overlay_frames += 1
+        if self._overlay_frames >= 2:
+            self._overlay_frames = 0
+            try:
+                self.b.push_overlay_data()
+            except Exception as e:
+                logger.warning(f"[ImGui] Overlay push error: {e}")
+
+    # --------------------------------------------------------------- layout
+    def _layout_params(self):
+        params = hello_imgui.DockingParams()
+        params.layout_name = "LMU_Broadcasting"
+
+        def split(initial, new, direction, ratio):
+            s = hello_imgui.DockingSplit()
+            s.initial_dock = initial
+            s.new_dock = new
+            s.direction = direction
+            s.ratio = ratio
+            return s
+
+        params.docking_splits = [
+            split("MainDockSpace", "BottomSpace", imgui.Dir.down, 0.34),
+            split("BottomSpace", "BottomLeftSpace", imgui.Dir.left, 0.5),
+            split("MainDockSpace", "LeftSpace", imgui.Dir.left, 0.28),
+            split("LeftSpace", "LeftBottomSpace", imgui.Dir.down, 0.55),
+            split("LeftBottomSpace", "LeftLogSpace", imgui.Dir.down, 0.42),
+            split("MainDockSpace", "RightSpace", imgui.Dir.right, 0.26),
+            split("RightSpace", "RightMidSpace", imgui.Dir.down, 0.56),
+            split("RightMidSpace", "RightOverlaySpace", imgui.Dir.down, 0.55),
+            split("RightOverlaySpace", "RightBottomSpace", imgui.Dir.down, 0.5),
+        ]
+
+        def win(label, space, fn, flags=0):
+            w = hello_imgui.DockableWindow()
+            w.label = label
+            w.dock_space_name = space
+            w.gui_function = fn
+            w.imgui_window_flags = flags
+            return w
+
+        params.dockable_windows = [
+            win("En vivo", "MainDockSpace", lambda: self._panel_live()),
+            win("Autopilotos", "RightSpace", lambda: self._panel_autopilots()),
+            win("Camaras", "RightMidSpace", lambda: self._panel_cameras()),
+            win("Overlay", "RightOverlaySpace", lambda: self._panel_overlay()),
+            win("Feedback", "RightBottomSpace", lambda: self._panel_feedback()),
+            win("Replay", "BottomLeftSpace", lambda: self._panel_replay()),
+            win("Incidentes", "BottomSpace", lambda: self._panel_incidents()),
+            win("Candidatos", "LeftSpace", lambda: self._panel_candidates()),
+            win("Clasificacion", "LeftBottomSpace", lambda: self._panel_standings()),
+            win("Registro", "LeftLogSpace", lambda: self._panel_log()),
+        ]
+        return params
+
+    def _load_fonts(self):
+        candidates = [
+            r"C:\Windows\Fonts\segoeui.ttf",
+            r"C:\Windows\Fonts\SegoeUI.ttf",
+            r"C:\Windows\Fonts\arial.ttf",
+        ]
+        for path in candidates:
+            if os.path.exists(path):
+                try:
+                    font = hello_imgui.load_font_ttf(path, 16.5)
+                    imgui.get_io().font_default = font
+                    logger.info(f"[ImGui] Font loaded: {path}")
+                    return
+                except Exception as e:
+                    logger.warning(f"[ImGui] Font load error: {e}")
+
+    def _setup_style(self):
+        style = imgui.get_style()
+
+        style.window_rounding = 0.0
+        style.child_rounding = 0.0
+        style.frame_rounding = 0.0
+        style.popup_rounding = 0.0
+        style.grab_rounding = 0.0
+        style.tab_rounding = 0.0
+        style.window_border_size = 1.0
+        style.frame_border_size = 1.0
+        style.tab_border_size = 0.0
+        style.item_spacing = (8, 6)
+        style.item_inner_spacing = (6, 4)
+        style.window_padding = (10, 8)
+        style.frame_padding = (6, 4)
+
+        def col(name, hex_rgb):
+            r = int(hex_rgb[0:2], 16) / 255.0
+            g = int(hex_rgb[2:4], 16) / 255.0
+            b = int(hex_rgb[4:6], 16) / 255.0
+            style.set_color_(name, (r, g, b, 1.0))
+
+        col(imgui.Col_.window_bg, "1E1E1E")
+        col(imgui.Col_.child_bg, "252526")
+        col(imgui.Col_.popup_bg, "252526")
+        col(imgui.Col_.border, "3F3F46")
+        col(imgui.Col_.border_shadow, "1E1E1E")
+        col(imgui.Col_.frame_bg, "333337")
+        col(imgui.Col_.frame_bg_hovered, "3A3A3E")
+        col(imgui.Col_.frame_bg_active, "3A3A3E")
+        col(imgui.Col_.button, "37373E")
+        col(imgui.Col_.button_hovered, "3E3E46")
+        col(imgui.Col_.button_active, "494950")
+        col(imgui.Col_.title_bg, "2D2D30")
+        col(imgui.Col_.title_bg_active, "2D2D30")
+        col(imgui.Col_.title_bg_collapsed, "2D2D30")
+        col(imgui.Col_.menu_bar_bg, "2D2D30")
+        col(imgui.Col_.header, "2D2D30")
+        col(imgui.Col_.header_hovered, "3E3E42")
+        col(imgui.Col_.header_active, "094771")
+        col(imgui.Col_.separator, "3F3F46")
+        col(imgui.Col_.separator_hovered, "007ACC")
+        col(imgui.Col_.separator_active, "007ACC")
+        col(imgui.Col_.tab, "2D2D30")
+        col(imgui.Col_.tab_hovered, "38383E")
+        col(imgui.Col_.tab_selected, "1E1E1E")
+        col(imgui.Col_.tab_selected_overline, "007ACC")
+        col(imgui.Col_.tab_dimmed, "2D2D30")
+        col(imgui.Col_.tab_dimmed_selected, "222222")
+        col(imgui.Col_.tab_dimmed_selected_overline, "007ACC")
+        col(imgui.Col_.docking_preview, "276A8F")
+        col(imgui.Col_.docking_empty_bg, "1E1E1E")
+        col(imgui.Col_.text, "D4D4D4")
+        col(imgui.Col_.text_disabled, "6A6A6A")
+        col(imgui.Col_.text_selected_bg, "094771")
+        col(imgui.Col_.check_mark, "007ACC")
+        col(imgui.Col_.slider_grab, "3E3E42")
+        col(imgui.Col_.slider_grab_active, "4A6E88")
+        col(imgui.Col_.scrollbar_bg, "1E1E1E")
+        col(imgui.Col_.scrollbar_grab, "424242")
+        col(imgui.Col_.scrollbar_grab_hovered, "4E4E4E")
+        col(imgui.Col_.scrollbar_grab_active, "4E4E4E")
+        col(imgui.Col_.table_header_bg, "252526")
+        col(imgui.Col_.table_border_light, "333337")
+        col(imgui.Col_.table_border_strong, "44444A")
+        col(imgui.Col_.table_row_bg, "1E1E1E")
+        col(imgui.Col_.table_row_bg_alt, "252526")
+        col(imgui.Col_.modal_window_dim_bg, "000000")
+
+    # ---------------------------------------------------------------- menus
+    def _panel_menus(self):
+        if imgui.begin_menu("Archivo"):
+            if imgui.menu_item("Abrir panel de control LMU", "", False)[0]:
+                self.b.open_control_panel()
+            if imgui.menu_item("Abrir Overlay Display", "", False)[0]:
+                self.b.open_overlay_display()
+            imgui.separator()
+            if imgui.menu_item("Salir", "", False)[0] and self._rp is not None:
+                self._rp.app_shall_exit = True
+            imgui.end_menu()
+
+        if imgui.begin_menu("Ayuda"):
+            if imgui.menu_item("Acerca de LMU Broadcasting", "", False)[0]:
+                self.b.last_status = "LMU Broadcasting - GUI ImGui"
+            imgui.end_menu()
+
+    # ----------------------------------------------------------- status bar
+    def _panel_status_bar(self):
+        self._refresh()
+        st = self.b.state
+        self._pill(st.rest_ok, "REST")
+        imgui.same_line()
+        self._pill(st.ws_ok, "WS")
+        imgui.same_line()
+        self._pill(st.sm_ok, "SHM")
+        imgui.same_line()
+        imgui.separator_text("   ")
+        if st.replay_active or st.replay_in_progress:
+            imgui.text_colored((0.98, 0.55, 0.14, 1.0), "| REPETICION")
+        else:
+            imgui.text_colored((0.30, 0.95, 0.50, 1.0), "| DIRECTO")
+        imgui.same_line()
+        imgui.text_disabled("|   ")
+        imgui.same_line()
+        imgui.text_disabled(f"Cam: {st.cam_active_name}")
+        imgui.same_line()
+        imgui.text_disabled("|   ")
+        imgui.same_line()
+        if st.focused and st.focused.driver_name:
+            imgui.text_colored((1.0, 0.85, 0.3, 1.0), st.focused.driver_name)
+            imgui.same_line()
+            imgui.text_disabled("#")
+            imgui.same_line()
+            imgui.text(str(st.focused.slot_id))
+        imgui.same_line()
+        imgui.text_disabled("|   ")
+        imgui.same_line()
+        imgui.text((st.last_status or "")[:100])
+
+    def _pill(self, ok, label):
+        color = (0.25, 0.91, 0.50, 1.0) if ok else (0.92, 0.30, 0.24, 1.0)
+        imgui.text_colored(color, f"[{label}]")
+
+    # --------------------------------------------------------------- panels
+    def _panel_live(self):
+        self._refresh()
+        st = self.b.state
+        session = st.session
+        if not session:
+            imgui.text_disabled("Sin datos de sesion - conectando a LMU REST...")
+            return
+
+        title = f"{session.track_name or session.server_name or 'LMU'}  |  {session.session or 'session'}"
+        imgui.text_colored((0.35, 0.80, 1.0, 1.0), title)
+        imgui.text_disabled(f"T+{self._fmt_time(session.current_event_time)}  |  {session.remaining_time_formatted}")
+
+        flag_color = (0.30, 0.95, 0.50, 1.0)
+        flag_text = "LIVE"
+        if session.game_phase == 11 or session.race_completion_percent >= 100:
+            flag_text = "CHECKERED"
+            flag_color = (1.0, 1.0, 1.0, 1.0)
+        elif session.yellow_flag_state:
+            flag_text = f"YELLOW: {session.yellow_flag_state}"
+            flag_color = (0.98, 0.82, 0.12, 1.0)
+        elif session.is_countdown:
+            flag_text = "COUNTDOWN"
+            flag_color = (0.6, 0.6, 0.6, 1.0)
+        imgui.text_colored(flag_color, flag_text)
+
+        imgui.separator()
+        weather = "SECO"
+        if session.raining > 0.5:
+            weather = "MOJADO"
+        elif session.raining > 0:
+            weather = "SEMI-SECO"
+        imgui.text_disabled(f"Clima: {weather}  |  Amb: {session.ambient_temp:.0f}C  |  Pista: {session.track_temp:.0f}C")
+
+        on_track = pitting = total = 0
+        for s in st.standings:
+            total += 1
+            if getattr(s, "pitting", False):
+                pitting += 1
+            elif getattr(s, "is_on_track", False):
+                on_track += 1
+        imgui.text_disabled(f"En pista: {on_track}  |  Boxes: {pitting}  |  Total: {total}")
+
+        imgui.separator()
+        focused = st.focused
+        if focused:
+            imgui.text_colored((1.0, 0.85, 0.3, 1.0), focused.driver_name)
+            imgui.same_line()
+            number = (getattr(focused, "display_car_number", None)
+                      or getattr(focused, "dorsal", None)
+                      or getattr(focused, "car_number", "") or "")
+            imgui.text_disabled(f"#{number}")
+            imgui.same_line()
+            car_class = getattr(focused, "car_class", None)
+            if car_class is not None and hasattr(car_class, "value"):
+                car_class = car_class.value
+            if not car_class:
+                car_class = getattr(focused, "car_class_raw", "") or ""
+            imgui.text_colored(self._hex_color(ClassMapper.get_color(car_class)), car_class)
+            if getattr(focused, "pitting", False):
+                imgui.same_line()
+                imgui.text_colored((0.98, 0.72, 0.12, 1.0), "[PIT]")
+            imgui.separator()
+            imgui.text_disabled(
+                f"P {focused.position}  |  Vuelta {getattr(focused, 'laps_completed', 0)}  |  "
+                f"{getattr(focused, 'battle_indicator', '')}"
+            )
+        else:
+            imgui.text_disabled("No hay coche enfocado")
+
+        imgui.separator()
+        if imgui.button("<- Prev"):
+            self.b.focus_prev_driver()
+        imgui.same_line()
+        if imgui.button("Next ->"):
+            self.b.focus_next_driver()
+
+    def _panel_candidates(self):
+        self._refresh()
+        st = self.b.state
+        if not st.candidates:
+            imgui.text_disabled("Sin candidatos aun")
+            return
+        for i, c in enumerate(st.candidates[:5]):
+            selected = c.slot_id == st.focused_slot
+            label = f"{i + 1}. {c.driver_name}  P{c.position}  [{c.car_class}]  {c.score:.1f}"
+            clicked, _ = imgui.selectable(label, selected)
+            if clicked:
+                self.b.focus_driver(c.slot_id)
+
+    def _panel_standings(self):
+        self._refresh()
+        st = self.b.state
+        preferred_set = set(st.preferred_cars or [])
+        pinned_slot = st.pinned[0] if st.pinned else 0
+
+        if imgui.begin_tab_bar("##catbar"):
+            for tab in CATEGORY_TABS:
+                if imgui.begin_tab_item(tab)[0]:
+                    self._category = tab
+                    imgui.end_tab_item()
+            imgui.end_tab_bar()
+
+        standings = list(st.standings)
+        cat_filter = CATEGORY_CLASSES.get(self._category)
+        if cat_filter:
+            standings = [s for s in standings if s.car_class in cat_filter]
+
+        col_count = len(STANDINGS_COLS)
+        flags = (
+            imgui.TableFlags_.row_bg | imgui.TableFlags_.resizable
+            | imgui.TableFlags_.sortable | imgui.TableFlags_.scroll_x
+            | imgui.TableFlags_.hideable | imgui.TableFlags_.borders_outer_v
+        )
+        if not imgui.begin_table("##standings", col_count, flags):
+            return
+        for label, w in STANDINGS_COLS:
+            imgui.table_setup_column(label, imgui.TableColumnFlags_.width_fixed, w)
+        imgui.table_setup_scroll_freeze(0, 1)
+        imgui.table_headers_row()
+
+        specs = imgui.table_get_sort_specs()
+        sorted_by = []
+        if specs is not None and getattr(specs, "specs_count", 0) > 0:
+            for i in range(specs.specs_count):
+                spec = specs.get_specs(i)
+                sorted_by.append((spec.column_index, spec.sort_direction))
+
+        if sorted_by:
+            def _cmp(a, b):
+                for col_idx, direction in sorted_by:
+                    va = self._col_sort_val(a, col_idx)
+                    vb = self._col_sort_val(b, col_idx)
+                    if va == vb:
+                        continue
+                    is_num = isinstance(va, (int, float)) and isinstance(vb, (int, float))
+                    if is_num:
+                        cmp = -1 if va < vb else 1
+                    else:
+                        cmp = -1 if str(va).lower() < str(vb).lower() else 1
+                    asc = (direction == imgui.SortDirection_.ascending)
+                    return cmp if asc else -cmp
+                return 0
+            standings = sorted(standings, key=functools.cmp_to_key(_cmp))
+
+        focused_slot = st.focused_slot
+        for s in standings:
+            imgui.table_next_row()
+            battle = s.battle_indicator == "BATTLE"
+            if s.slot_id == focused_slot:
+                imgui.table_set_bg_color(imgui.TableBgTarget_.row_bg0, imgui.get_color_u32((0.10, 0.16, 0.32, 1.0)))
+            elif battle:
+                imgui.table_set_bg_color(imgui.TableBgTarget_.row_bg0, imgui.get_color_u32((0.36, 0.20, 0.10, 1.0)))
+
+            imgui.table_set_column_index(0)
+            imgui.text(str(s.position))
+
+            imgui.table_set_column_index(1)
+            imgui.text_colored(self._hex_color(s.class_color), s.car_class)
+
+            imgui.table_set_column_index(2)
+            imgui.text(s.display_car_number)
+
+            imgui.table_set_column_index(3)
+            is_pref = s.slot_id in preferred_set
+            imgui.push_id(f"t{s.slot_id}")
+            if is_pref:
+                imgui.push_style_color(imgui.Col_.button, imgui.get_color_u32((0.95, 0.75, 0.10, 1.0)))
+                imgui.push_style_color(imgui.Col_.button_hovered, imgui.get_color_u32((1.0, 0.85, 0.20, 1.0)))
+                imgui.push_style_color(imgui.Col_.button_active, imgui.get_color_u32((1.0, 0.95, 0.30, 1.0)))
+            if imgui.small_button("*" if is_pref else "##t"):
+                self.b.toggle_preferred(s.slot_id)
+            if is_pref:
+                imgui.pop_style_color(3)
+            imgui.pop_id()
+
+            imgui.table_set_column_index(4)
+            is_anc = pinned_slot == s.slot_id
+            imgui.push_id(f"a{s.slot_id}")
+            if is_anc:
+                imgui.push_style_color(imgui.Col_.button, imgui.get_color_u32((0.18, 0.58, 0.78, 1.0)))
+                imgui.push_style_color(imgui.Col_.button_hovered, imgui.get_color_u32((0.22, 0.68, 0.88, 1.0)))
+                imgui.push_style_color(imgui.Col_.button_active, imgui.get_color_u32((0.26, 0.78, 0.98, 1.0)))
+            if imgui.small_button("A" if is_anc else "##a"):
+                self.b.toggle_anchor_slot(s.slot_id)
+            if is_anc:
+                imgui.pop_style_color(3)
+            imgui.pop_id()
+
+            imgui.table_set_column_index(5)
+            name = f"{s.driver_name}"
+            if s.pitting:
+                name = f"{name} [PIT]"
+            clicked, _ = imgui.selectable(name, s.slot_id == focused_slot, imgui.SelectableFlags_.allow_double_click)
+            if clicked or (imgui.is_item_hovered() and imgui.is_mouse_double_clicked(0)):
+                self.b.focus_driver(s.slot_id)
+
+            imgui.table_set_column_index(6)
+            imgui.text(getattr(s, "vehicle_name", "") or "")
+
+            imgui.table_set_column_index(7)
+            imgui.text(s.best_lap_time_formatted)
+
+            imgui.table_set_column_index(8)
+            imgui.text(s.last_lap_time_formatted)
+
+            imgui.table_set_column_index(9)
+            imgui.text(s.time_behind_leader_formatted)
+
+            imgui.table_set_column_index(10)
+            gap_color = (0.98, 0.40, 0.20, 1.0) if battle else (0.55, 0.60, 0.68, 1.0)
+            imgui.text_colored(gap_color, s.time_behind_next_formatted)
+
+            imgui.table_set_column_index(11)
+            imgui.text(str(s.laps_completed))
+
+            imgui.table_set_column_index(12)
+            imgui.text(str(getattr(s, "pit_stop_count", 0)))
+
+            imgui.table_set_column_index(13)
+            imgui.text(f"{s.speed:.0f}")
+
+            imgui.table_set_column_index(14)
+            fuel = s.fuel_fraction * 100.0
+            fuel_color = (0.25, 0.91, 0.50, 1.0) if fuel > 20.0 else (0.98, 0.72, 0.12, 1.0) if fuel > 5.0 else (0.92, 0.30, 0.24, 1.0)
+            imgui.text_colored(fuel_color, f"{fuel:.0f}%")
+
+            imgui.table_set_column_index(15)
+            batt_color = (0.30, 0.85, 1.0, 1.0) if battle else (0.55, 0.60, 0.68, 1.0)
+            imgui.text_colored(batt_color, s.battle_indicator or "")
+
+            imgui.table_set_column_index(16)
+            t_f = getattr(s, "tire_compound_name_front", "") or "?"
+            t_r = getattr(s, "tire_compound_name_rear", "") or "?"
+            tyre_label = f"F:{t_f} R:{t_r}"
+            imgui.push_id(f"y{s.slot_id}")
+            if imgui.small_button(tyre_label):
+                self._tyre_slot = s.slot_id if self._tyre_slot != s.slot_id else 0
+            imgui.pop_id()
+
+        imgui.end_table()
+
+        if self._tyre_slot != 0:
+            ty_s = None
+            for ss in st.standings:
+                if ss.slot_id == self._tyre_slot:
+                    ty_s = ss
+                    break
+            if ty_s:
+                if imgui.begin_child("##tyre_detail", (0, 60), True):
+                    imgui.text(f"Neumaticos: #{ty_s.display_car_number} {ty_s.driver_name}")
+                    imgui.text(f"Front: {ty_s.tire_compound_name_front or '?'}  |  Rear: {ty_s.tire_compound_name_rear or '?'}")
+                    if hasattr(ty_s, "tire_temp_front"):
+                        imgui.text(f"Temp F: {ty_s.tire_temp_front:.1f}C  |  R: {ty_s.tire_temp_rear:.1f}C")
+                    imgui.end_child()
+
+    def _panel_autopilots(self):
+        self._refresh()
+        st = self.b.state
+
+        if self._state_button("Driver Autopilot: ON" if st.dap_active else "Driver Autopilot: OFF", st.dap_active):
+            self.b.toggle_dap()
+        if self._state_button("Camera Autopilot: ON" if st.cap_active else "Camera Autopilot: OFF", st.cap_active):
+            self.b.toggle_cap()
+
+        imgui.separator()
+        imgui.text(f"Current: #{st.dap_current_slot} {st.dap_current_name}" if st.dap_current_name else "Current: -")
+
+        imgui.separator()
+        imgui.text("Mode")
+        current_mode = st.autopilot_stats.get("mode", "Balanced")
+        current_idx = 0
+        for i, m in enumerate(self.MODES):
+            if m.replace(" ", "") == current_mode.replace(" ", ""):
+                current_idx = i
+                break
+        if imgui.begin_combo("##mode", self.MODES[current_idx]):
+            for i, mode_name in enumerate(self.MODES):
+                if imgui.selectable(f"{mode_name}##mode{i}", current_idx == i)[0]:
+                    self.b.set_mode(i)
+            imgui.end_combo()
+
+        imgui.separator()
+        changed, v = imgui.slider_float("Intervalo piloto (s)", st.autopilot_interval, 2.0, 60.0, "%.1f")
+        if changed:
+            self.b.set_driver_interval(v)
+        changed, v = imgui.slider_float("Intervalo camara (s)", st.camera_interval, 2.0, 30.0, "%.1f")
+        if changed:
+            self.b.set_camera_interval(v)
+        changed, v = imgui.slider_float("Cooldown camara (s)", st.camera_min_cooldown, 5.0, 30.0, "%.1f")
+        if changed:
+            self.b.set_camera_min_cooldown(v)
+
+        if imgui.collapsing_header("Weights Custom", imgui.TreeNodeFlags_.default_open):
+            custom_w = st.custom_weights or {}
+            for key, label in WEIGHT_UI_LABELS:
+                val = custom_w.get(key, 0.0)
+                changed, v = imgui.slider_float(f"{label}##w_{key}", val, 0.0, 10.0, "%.1f")
+                if changed:
+                    self.b.set_custom_weight(key, v)
+
+        if imgui.collapsing_header("Clases habilitadas"):
+            enabled = set(st.enabled_classes or [])
+            for cls in KNOWN_CLASSES:
+                on = cls in enabled
+                changed, new_on = imgui.checkbox(cls, on)
+                if changed:
+                    self.b.set_class_filter(cls, new_on)
+
+        if imgui.collapsing_header("Favoritos", imgui.TreeNodeFlags_.default_open):
+            pref = st.preferred_cars or []
+            if not pref:
+                imgui.text_disabled("Ninguno seleccionado (doble clic en # T)")
+            else:
+                for slot in pref:
+                    label = f"Slot {slot}"
+                    for cand in st.candidates:
+                        if cand.slot_id == slot:
+                            label = f"#{cand.driver_name}"
+                            break
+                    imgui.push_id(f"fav{slot}")
+                    imgui.text(f"  {label}")
+                    imgui.same_line()
+                    if imgui.small_button("X"):
+                        self.b.toggle_preferred(slot)
+                    imgui.pop_id()
+            if imgui.small_button("Limpiar favoritos"):
+                self.b.clear_preferred()
+
+        imgui.separator()
+        stats = st.autopilot_stats or {}
+        imgui.text_disabled(f"Fase: {stats.get('phase', '?')}")
+        imgui.text_disabled(f"Batallas: {stats.get('battles', 0)}  |  Intensas: {stats.get('intense', 0)}")
+        imgui.text_disabled(f"Adelantamientos: {stats.get('overtakes', 0)}")
+
+        adj = stats.get("class_adjustments", {})
+        if adj:
+            if imgui.collapsing_header("Ajustes por clase"):
+                for cls, val in adj.items():
+                    if isinstance(val, dict):
+                        v = val.get("adjustment", val.get("score", 0))
+                    else:
+                        v = val
+                    imgui.text_disabled(f"  {cls}: {v:.2f}")
+
+        imgui.separator()
+        changed, val = imgui.checkbox("ML Learning", st.ml_enabled)
+        if changed:
+            self.b.toggle_ml()
+        changed, val = imgui.checkbox("Random focus", st.random_mode)
+        if changed:
+            self.b.toggle_random()
+        changed, val = imgui.checkbox("LSTM", st.lstm_enabled)
+        if changed:
+            self.b.toggle_lstm()
+
+    def _panel_cameras(self):
+        self._refresh()
+        st = self.b.state
+        changed, val = imgui.checkbox("Auto", st.camera_manual is None)
+        if changed and val:
+            self.b.set_camera_auto()
+        imgui.separator()
+        imgui.text("Presets")
+        for cam_id, name in CAMERA_PRESETS:
+            if imgui.button(name, (-1, 0)):
+                self.b.focus_camera(cam_id, 1)
+        imgui.separator()
+        imgui.text("Status")
+        imgui.text(f"Camera: {st.cam_active_name}")
+        imgui.separator()
+        imgui.text("Broadcast Overlay")
+        if imgui.button("Panel de Control"):
+            self.b.open_control_panel()
+        imgui.same_line()
+        if imgui.button("Vista Overlays"):
+            self.b.open_overlays()
+
+    def _panel_overlay(self):
+        self._refresh()
+        st = self.b.state
+        os_ = st.overlay_settings or {}
+        opacity = float(os_.get("opacity", 0.85))
+        pos_x = float(os_.get("pos_x", 12.0))
+        pos_y = float(os_.get("pos_y", 50.0))
+
+        imgui.text_colored((0.35, 0.80, 1.0, 1.0), "Ajustes status overlay")
+        imgui.separator()
+        changed, v = imgui.slider_float("Opacidad", opacity, 0.1, 1.0, "%.2f")
+        if changed:
+            self.b.set_overlay_opacity(v)
+        changed, v = imgui.slider_float("Pos X", pos_x, 0.0, 2000.0, "%.0f")
+        if changed:
+            self.b.set_overlay_position("pos_x", v)
+        changed, v = imgui.slider_float("Pos Y", pos_y, 0.0, 2000.0, "%.0f")
+        if changed:
+            self.b.set_overlay_position("pos_y", v)
+        imgui.separator()
+        imgui.text_disabled("Vista previa en flotante derecha arriba")
+
+    def _panel_feedback(self):
+        self._refresh()
+        st = self.b.state
+        if st.focused:
+            imgui.text(f"Focused: {st.focused.driver_name} (#{st.focused.slot_id})")
+        elif st.focused_driver:
+            imgui.text(f"Focused: {st.focused_driver}")
+        else:
+            imgui.text_disabled("No hay foco activo")
+
+        if self._state_button("GOOD", True):
+            self.b.feedback(1.0)
+        imgui.same_line()
+        if self._state_button("BAD", False):
+            self.b.feedback(-1.0)
+        imgui.same_line()
+        if imgui.button("Next best"):
+            self.b.switch_to_next_best()
+        if imgui.button("Reset ML"):
+            self.b.reset_learning()
+
+    def _panel_replay(self):
+        self._refresh()
+        st = self.b.state
+        cfg = self.b.replay_manager.get_config()
+
+        changed, val = imgui.checkbox("Auto Replay", cfg.auto_replay_enabled)
+        if changed:
+            self.b.set_auto_replay(val)
+
+        changed, val = imgui.checkbox("Autofocus accidentes", st.accidents_enabled)
+        if changed:
+            self.b.set_accident_autofocus(val)
+
+        l_ = cfg.show_accident_light
+        m_ = cfg.show_accident_medium
+        s_ = cfg.show_accident_strong
+        vs_ = cfg.show_accident_very_strong
+        imgui.text("Accidents:")
+        imgui.same_line()
+        changed1, l_ = imgui.checkbox("LEVE", l_)
+        imgui.same_line()
+        changed2, m_ = imgui.checkbox("MEDIO", m_)
+        imgui.same_line()
+        changed3, s_ = imgui.checkbox("FUERTE", s_)
+        imgui.same_line()
+        changed4, vs_ = imgui.checkbox("MUY FUERTE", vs_)
+        if changed1 or changed2 or changed3 or changed4:
+            self.b.set_replay_severity(l_, m_, s_, vs_)
+
+        imgui.separator()
+        imgui.text(f"State: {st.replay_state_name}")
+        remaining = max(st.replay_cooldown_remaining, 0.0)
+        total = max(st.replay_cooldown_seconds, 0.01)
+        frac = (remaining / total) if total > 0.0 else 0.0
+        imgui.text(f"Cooldown: {remaining:.1f} / {total:.1f}")
+        imgui.progress_bar(frac, (0, 0))
+
+        if imgui.collapsing_header("Settings", imgui.TreeNodeFlags_.default_open):
+            changed, v = imgui.slider_float("Cooldown (s)", cfg.cooldown_seconds, 2.0, 30.0, "%.1f")
+            if changed:
+                self.b.set_replay_cooldown(v)
+            changed, v = imgui.slider_float("Delay (s)", cfg.delay_seconds, 0.0, 10.0, "%.1f")
+            if changed:
+                self.b.set_replay_delay(v)
+            changed, v = imgui.slider_float("Duration (s)", cfg.duration_seconds, 3.0, 30.0, "%.1f")
+            if changed:
+                self.b.set_replay_duration(v)
+            changed, v = imgui.slider_float("Offset (s)", cfg.offset_seconds, 0.0, 60.0, "%.1f")
+            if changed:
+                self.b.set_replay_offset(v)
+            changed, v = imgui.slider_int("Max Queue", cfg.max_queue_size, 1, 20)
+            if changed:
+                self.b.set_replay_max_queue(v)
+            depth_min = cfg.max_replay_depth / 60.0
+            changed, v = imgui.slider_float("Max Replay Depth (min)", depth_min, 1.0, 180.0, "%.0f")
+            if changed:
+                self.b.set_replay_max_depth(v)
+
+        if imgui.collapsing_header("Replay Queue", imgui.TreeNodeFlags_.default_open):
+            imgui.text(f"{len(st.replay_queue)} event(s) queued")
+            for ev in st.replay_queue:
+                imgui.bullet_text(f"#{ev.driver_id} t={ev.game_time:.1f} {ev.driver_name}")
+
+        imgui.separator()
+        imgui.text("Manual Replay")
+        changed, self._manual_seconds = imgui.slider_float(
+            "Go back (s)", self._manual_seconds, 1.0, 60.0, "%.1f")
+        changed, self._manual_driver_id = imgui.input_int(
+            "Driver ID (optional)", self._manual_driver_id)
+        if imgui.button("Trigger Replay"):
+            self.b.trigger_manual_replay(self._manual_seconds, self._manual_driver_id)
+        imgui.same_line()
+        if self.b.replay_manager.has_last_manual_replay():
+            if imgui.button("Repeat"):
+                self.b.repeat_last_replay()
+            imgui.same_line()
+        if imgui.button("Abort"):
+            self.b.abort_replay()
+
+    def _panel_incidents(self):
+        self._refresh()
+        st = self.b.state
+        if imgui.button("Clear incidents"):
+            self.b.clear_incidents()
+
+        imgui.separator()
+        imgui.text("Filtro severidad")
+        for i, label in enumerate(SEVERITY_LABELS):
+            if i > 0:
+                imgui.same_line()
+            changed, new_val = imgui.checkbox(f"{label}##sev{i}", self._sev_mask[i])
+            if changed:
+                self._sev_mask[i] = new_val
+
+        imgui.same_line()
+        imgui.text("  ")
+        imgui.same_line()
+        status_labels = ["Todos", "Activos", "Recientes 30s"]
+        if imgui.begin_combo("##status_filter", status_labels[self._incident_filter]):
+            for idx, sl in enumerate(status_labels):
+                if imgui.selectable(f"{sl}##sf{idx}", self._incident_filter == idx)[0]:
+                    self._incident_filter = idx
+            imgui.end_combo()
+
+        if not st.incidents:
+            imgui.text_disabled("No hay incidentes")
+            if not st.accidents_enabled:
+                imgui.text_disabled("Autofocus accidentes OFF (autopiloto no saltara al coche)")
+            elif not st.sm_ok:
+                imgui.text_disabled("Shared memory desconectada: sin telemetria")
+            else:
+                imgui.text_disabled("Esperando fase verde (solo durante carrera)")
+            return
+
+        session_time = st.session_time
+        filtered = []
+        for inc in reversed(st.incidents):
+            sev = int(getattr(inc, "severity", 0) or 0)
+            if not (0 <= sev < 4) or not self._sev_mask[sev]:
+                continue
+            if self._incident_filter == 1 and not getattr(inc, "active", False):
+                continue
+            if self._incident_filter == 2 and (session_time - float(getattr(inc, "game_time", 0) or 0)) > 30.0:
+                continue
+            filtered.append(inc)
+
+        flags = imgui.TableFlags_.row_bg | imgui.TableFlags_.borders_outer_v | imgui.TableFlags_.resizable
+        if not imgui.begin_table("##inc_table", 7, flags):
+            return
+        imgui.table_setup_column("Time")
+        imgui.table_setup_column("Type")
+        imgui.table_setup_column("#")
+        imgui.table_setup_column("Driver")
+        imgui.table_setup_column("Description", imgui.TableColumnFlags_.width_stretch)
+        imgui.table_setup_column("Status")
+        imgui.table_setup_column("")
+        imgui.table_headers_row()
+
+        for idx, inc in enumerate(filtered):
+            imgui.table_next_row()
+            slot = int(getattr(inc, "driver_id", 0) or 0)
+            car = self.b.race_data.get_car_by_slot(slot) if slot > 0 else None
+            driver = self.b.driver_name_for(inc)
+            number = getattr(car, "display_car_number", str(slot)) if car else str(slot)
+
+            sev = int(getattr(inc, "severity", 0) or 0)
+            sev_color = SEVERITY_COLORS[sev] if 0 <= sev < 4 else (1, 1, 1, 1)
+
+            inc_type = getattr(inc, "type", None)
+            if inc_type is None:
+                inc_type = IncidentType.UNKNOWN
+            type_label = TYPE_LABELS.get(inc_type, "?")
+
+            imgui.table_set_column_index(0)
+            imgui.text(self._fmt_time(float(getattr(inc, "game_time", 0) or 0)))
+            imgui.table_set_column_index(1)
+            imgui.text_colored(sev_color, type_label)
+            imgui.table_set_column_index(2)
+            imgui.text(str(number))
+            imgui.table_set_column_index(3)
+            imgui.text(driver)
+            imgui.table_set_column_index(4)
+            desc = getattr(inc, "description", "") or ""
+            imgui.text(desc[:80])
+            imgui.table_set_column_index(5)
+            active = getattr(inc, "active", False)
+            status_color = (0.30, 0.95, 0.50, 1.0) if active else (0.55, 0.60, 0.68, 1.0)
+            imgui.text_colored(status_color, "Active" if active else "Closed")
+            imgui.table_set_column_index(6)
+            imgui.push_id(f"rep{idx}")
+            if imgui.small_button("REPLAY"):
+                self.b.replay_incident(inc)
+            imgui.pop_id()
+
+        imgui.end_table()
+
+    def _panel_log(self):
+        self._refresh()
+        st = self.b.state
+        imgui.text_colored((0.55, 0.60, 0.68, 1.0), st.last_status or "-")
+        if st.last_impact_text:
+            imgui.text_disabled(st.last_impact_text)
+        imgui.separator()
+        imgui.text_disabled(f"FPS: {imgui.get_io().framerate:.0f}")
+        imgui.text_disabled(
+            f"API REST: {'OK' if st.rest_ok else 'DOWN'}  |  WS: {'OK' if st.ws_ok else 'DOWN'}  |  "
+            f"SHM: {'OK' if st.sm_ok else 'DOWN'}"
+        )
+        imgui.separator()
+        if st.pinned:
+            pin = st.pinned
+            imgui.text_disabled(f"Pin: #{pin[0]} {pin[1]}")
+        imgui.text_disabled(
+            f"Replay: {'ON' if st.replay_active else 'OFF'}  |  "
+            f"{st.replay_state_name}  |  Cooldown: {st.replay_cooldown_remaining:.0f}s"
+        )
+
+    # -------------------------------------------------------- status overlay
+    def _draw_status_overlay(self):
+        if os.environ.get("LMU_IMGUI_SMOKE") == "1":
+            self._smoke_frames += 1
+            if self._smoke_frames >= 30 and self._rp is not None:
+                self._rp.app_shall_exit = True
+        os_ = self.b.state.overlay_settings or {}
+        x = float(os_.get("pos_x", 12.0))
+        y = float(os_.get("pos_y", 50.0))
+        alpha = float(os_.get("opacity", 0.85))
+        imgui.set_next_window_pos((x, y), imgui.Cond_.always)
+        imgui.set_next_window_bg_alpha(alpha)
+        flags = (
+            imgui.WindowFlags_.no_title_bar | imgui.WindowFlags_.no_resize
+            | imgui.WindowFlags_.no_move | imgui.WindowFlags_.no_saved_settings
+            | imgui.WindowFlags_.no_docking | imgui.WindowFlags_.always_auto_resize
+        )
+        visible, _ = imgui.begin("##status_overlay", False, flags)
+        if visible:
+            st = self.b.state
+            if st.replay_active or st.replay_in_progress:
+                imgui.text_colored((0.98, 0.55, 0.14, 1.0), "REPETICION")
+            else:
+                imgui.text_colored((0.30, 0.95, 0.50, 1.0), "DIRECTO")
+            if st.focused and st.focused.driver_name:
+                imgui.text(f"#{st.focused.slot_id} {st.focused.driver_name}")
+            imgui.end()
+
+    # ------------------------------------------------------------ helpers
+    def _col_sort_val(self, s, col):
+        if col == 0:
+            return int(getattr(s, "position", 0) or 0)
+        if col == 1:
+            return str(getattr(s, "car_class", "") or "")
+        if col == 2:
+            return str(getattr(s, "display_car_number", "") or "")
+        if col == 5:
+            return str(getattr(s, "driver_name", "") or "").lower()
+        if col == 6:
+            return str(getattr(s, "vehicle_name", "") or "").lower()
+        if col == 7:
+            return float(getattr(s, "best_lap_time", 0) or 0)
+        if col == 8:
+            return float(getattr(s, "last_lap_time", 0) or 0)
+        if col == 9:
+            return float(getattr(s, "time_behind_leader", 0) or 0)
+        if col == 10:
+            return float(getattr(s, "time_behind_next", 0) or 0)
+        if col == 11:
+            return int(getattr(s, "laps_completed", 0) or 0)
+        if col == 12:
+            return int(getattr(s, "pit_stop_count", 0) or 0)
+        if col == 13:
+            return float(getattr(s, "speed", 0) or 0)
+        if col == 14:
+            return float(getattr(s, "fuel_fraction", 0) or 0)
+        return ""
+
+    @staticmethod
+    def _fmt_time(t):
+        if not t or t <= 0:
+            return "0:00"
+        h = int(t // 3600)
+        m = int((t % 3600) // 60)
+        s = int(t % 60)
+        if h > 0:
+            return f"{h}:{m:02d}:{s:02d}"
+        return f"{m:02d}:{s:02d}"
+
+    @staticmethod
+    def _hex_color(hex_str):
+        h = (hex_str or "").lstrip("#")
+        if len(h) != 6:
+            return (0.55, 0.60, 0.68, 1.0)
+        try:
+            return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)) + (1.0,)
+        except ValueError:
+            return (0.55, 0.60, 0.68, 1.0)
+
+    @staticmethod
+    def _status_color(status):
+        s = (status or "").lower()
+        if "dnf" in s or "dq" in s or s.startswith("acc"):
+            return (0.92, 0.30, 0.24, 1.0)
+        if "pit" in s:
+            return (0.98, 0.72, 0.12, 1.0)
+        return (0.35, 0.85, 0.55, 1.0)
+
+    def _state_button(self, label, active):
+        if active:
+            imgui.push_style_color(imgui.Col_.button, imgui.get_color_u32((0.12, 0.42, 0.28, 1.0)))
+            imgui.push_style_color(imgui.Col_.button_hovered, imgui.get_color_u32((0.16, 0.54, 0.36, 1.0)))
+            imgui.push_style_color(imgui.Col_.button_active, imgui.get_color_u32((0.20, 0.66, 0.44, 1.0)))
+        else:
+            imgui.push_style_color(imgui.Col_.button, imgui.get_color_u32((0.30, 0.18, 0.18, 1.0)))
+            imgui.push_style_color(imgui.Col_.button_hovered, imgui.get_color_u32((0.42, 0.24, 0.24, 1.0)))
+            imgui.push_style_color(imgui.Col_.button_active, imgui.get_color_u32((0.54, 0.30, 0.30, 1.0)))
+        try:
+            clicked = imgui.button(label, (0, 0))
+        finally:
+            imgui.pop_style_color(3)
+        return clicked

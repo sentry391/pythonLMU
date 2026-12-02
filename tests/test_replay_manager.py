@@ -1,0 +1,274 @@
+import sys
+import os
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
+
+from incidents.models import GameState, ReplayConfig, ReplayState, Severity, accident_shown
+from incidents.replay_manager import (ReplayManager, ReplayIncidentEvent,
+                                      ReplayController, MAX_REPLAY_RETRIES)
+
+
+class FakeController(ReplayController):
+    def __init__(self):
+        self.replay_active = False
+        self.toggles = 0
+        self.focus = []
+        self.cameras = []
+        self.times = []
+
+    def toggle_replay_mode(self):
+        self.toggles += 1
+        self.replay_active = not self.replay_active
+        return True
+
+    def is_replay_active(self):
+        return self.replay_active
+
+    def set_replay_time(self, target_time):
+        self.times.append(target_time)
+        return True
+
+    def focus_driver(self, driver_id):
+        self.focus.append(driver_id)
+        return True
+
+    def apply_camera(self, camera_id, driver_id):
+        self.cameras.append((camera_id, driver_id))
+        return True
+
+
+class FakeAutopilot:
+    def __init__(self):
+        self.active = True
+        self.started = 0
+        self.stopped = 0
+
+    @property
+    def is_active(self):
+        return self.active
+
+    def start(self):
+        self.started += 1
+        self.active = True
+
+    def stop(self):
+        self.stopped += 1
+        self.active = False
+
+
+def _run(mgr, ctrl, seconds, game_time=3600.0):
+    steps = max(1, int(seconds / 0.1))
+    for _ in range(steps):
+        mgr.tick(0.1, GameState(game_time=game_time))
+
+
+def test_manual_replay_full_cycle():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.trigger_manual_replay(10.0, driver_id=3)
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+    _run(mgr, ctrl, 15.0)
+    assert (4, 3) in ctrl.cameras
+    assert 3 in ctrl.focus
+    assert ctrl.replay_active is False
+    assert mgr.get_state() == ReplayState.COOLDOWN
+    _run(mgr, ctrl, 20.0)
+    assert mgr.get_state() == ReplayState.IDLE
+
+
+def test_manual_replay_target_time():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.tick(0.1, GameState(game_time=360.0))
+    mgr.trigger_manual_replay(10.0, driver_id=1)
+    _run(mgr, ctrl, 5.0)
+    assert ctrl.times and abs(ctrl.times[0] - 350.0) < 1e-6
+
+
+def test_replay_pauses_and_restores_autopilots():
+    dap = FakeAutopilot()
+    cap = FakeAutopilot()
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.set_autopilots(dap, cap)
+    mgr.trigger_manual_replay(5.0, driver_id=2)
+    assert dap.active is False
+    assert cap.active is False
+    _run(mgr, ctrl, 60.0)
+    assert mgr.get_state() == ReplayState.IDLE
+    assert dap.stopped == 1 and dap.started == 1
+    assert cap.stopped == 1 and cap.started == 1
+    assert dap.active is True
+    assert cap.active is True
+
+
+def test_abort_pauses_then_restores_autopilots():
+    dap = FakeAutopilot()
+    cap = FakeAutopilot()
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.set_autopilots(dap, cap)
+    mgr.trigger_manual_replay(5.0, driver_id=2)
+    assert dap.active is False
+    _run(mgr, ctrl, 5.0)
+    assert mgr.get_state() == ReplayState.PLAYING
+    ctrl.replay_active = True
+    mgr.abort_replay()
+    assert mgr.get_state() == ReplayState.COOLDOWN
+    assert ctrl.replay_active is False
+    assert dap.active is True
+    assert cap.active is True
+
+
+class FlakyController(FakeController):
+    """Controller whose control calls raise like a flaky LMU REST endpoint."""
+
+    def __init__(self, failing_states=("is_replay_active", "toggle_replay_mode")):
+        super().__init__()
+        self.replay_active = True
+        self.failing_states = set(failing_states)
+
+    def toggle_replay_mode(self):
+        if "toggle_replay_mode" in self.failing_states:
+            raise RuntimeError("comms failure")
+        return super().toggle_replay_mode()
+
+    def is_replay_active(self):
+        if "is_replay_active" in self.failing_states:
+            raise RuntimeError("comms failure")
+        return super().is_replay_active()
+
+
+def test_controller_exception_still_restores_autopilots():
+    dap = FakeAutopilot()
+    cap = FakeAutopilot()
+    mgr = ReplayManager()
+    ctrl = FlakyController()
+    mgr.set_controller(ctrl)
+    mgr.set_autopilots(dap, cap)
+    mgr.get_config().duration_seconds = 0.5
+    mgr.trigger_manual_replay(5.0, driver_id=2)
+    assert dap.active is False and cap.active is False
+    # Runs through the whole cycle while the controller keeps raising.
+    _run(mgr, ctrl, 30.0)
+    assert mgr.get_state() in (ReplayState.COOLDOWN, ReplayState.IDLE)
+    assert dap.active is True and cap.active is True
+    assert dap.stopped == 1 and dap.started == 1
+    assert cap.stopped == 1 and cap.started == 1
+
+
+class FailOnceAutopilot(FakeAutopilot):
+    def __init__(self):
+        super().__init__()
+        self.fail_on_first_start = True
+
+    def start(self):
+        if self.fail_on_first_start:
+            self.fail_on_first_start = False
+            raise RuntimeError("thread start failed")
+        super().start()
+
+
+def test_restore_retries_after_failed_start():
+    dap = FailOnceAutopilot()
+    cap = FakeAutopilot()
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.set_autopilots(dap, cap)
+    mgr.trigger_manual_replay(5.0, driver_id=2)
+    _run(mgr, ctrl, 30.0)
+    # First restore raises, so the resume is retried a bounded number of times.
+    assert dap.active is True
+    assert dap.started == 1
+    assert cap.active is True
+
+
+def test_queue_dedup_and_priority_order():
+    mgr = ReplayManager()
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=1, game_time=100.0, priority=1.0))
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=2, game_time=120.0, priority=5.0))
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=1, game_time=100.4, priority=2.0))
+    assert len(mgr.get_queue()) == 2
+    assert [e.driver_id for e in mgr.get_queue()] == [2, 1]
+
+
+def test_queue_max_size_enforced():
+    mgr = ReplayManager()
+    mgr.get_config().max_queue_size = 2
+    for i in range(5):
+        mgr.queue_incident(ReplayIncidentEvent(driver_id=i, game_time=10.0 * i,
+                                               priority=float(i)))
+    assert len(mgr.get_queue()) == 2
+
+
+def test_queue_processed_from_idle():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=4, game_time=200.0, priority=1.0))
+    mgr.tick(0.1, GameState(game_time=500.0))
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+
+
+def test_cooldown_blocks_queue_processing():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.abort_replay()
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=7, game_time=50.0, priority=1.0))
+    _run(mgr, ctrl, 2.0)
+    assert mgr.get_state() == ReplayState.COOLDOWN
+    _run(mgr, ctrl, 15.0)
+    assert ctrl.replay_active is True
+    assert mgr.get_state() == ReplayState.PLAYING
+
+
+def test_accident_shown_filters():
+    cfg = ReplayConfig(show_accident_light=False)
+    assert not accident_shown(cfg, Severity.LIGHT)
+    assert accident_shown(cfg, Severity.MODERATE)
+    assert accident_shown(cfg, Severity.SEVERE)
+    assert accident_shown(cfg, Severity.CRITICAL)
+
+
+def test_repeat_last_manual_replay():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.trigger_manual_replay(8.0, driver_id=5)
+    _run(mgr, ctrl, 15.0)
+    assert mgr.get_state() == ReplayState.COOLDOWN
+    _run(mgr, ctrl, 20.0)
+    assert mgr.get_state() == ReplayState.IDLE
+    assert mgr.has_last_manual_replay() is True
+    mgr.repeat_last_manual_replay()
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+
+
+def test_seek_failure_retries_then_continues_without_abort():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+
+    def fail_seek(target_time):
+        ctrl.times.append(target_time)
+        return False
+
+    ctrl.set_replay_time = fail_seek
+    mgr.set_controller(ctrl)
+
+    mgr.tick(0.1, GameState(game_time=3600.0))
+    mgr.trigger_manual_replay(10.0, driver_id=3)
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+    _run(mgr, ctrl, 5.0)
+
+    # A persistently failing seek must retry MAX_REPLAY_RETRIES times and then
+    # keep the replay going (no return to live), so the flow still reaches
+    # PLAYING instead of aborting immediately.
+    assert mgr.get_state() == ReplayState.PLAYING
+    assert mgr.is_replay_active() is True
+    assert len(ctrl.times) == MAX_REPLAY_RETRIES

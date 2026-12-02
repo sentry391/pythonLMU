@@ -1,0 +1,512 @@
+"""ReplayManager (port of broadcast/ReplayManager.h/cpp).
+
+State machine driving automatic incident replays:
+IDLE -> ENTERING_REPLAY -> SEEKING -> FOCUSING -> FOCUSING_CAMERA -> PLAYING
+     -> RETURNING_TO_LIVE -> COOLDOWN -> IDLE.
+
+The actual game control (toggleReplayMode / setReplayTime / focusDriver /
+isReplayActive) is delegated to an injected "replay controller" so this class
+stays testable without a live game. The controller can be None in tests / UI
+modes that rely on the existing REST replay path.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import Callable, Deque, List, Optional
+
+from incidents.models import GameState, ReplayConfig, ReplayState
+
+logger = logging.getLogger(__name__)
+
+STARTUP_TIMEOUT = 12.0
+SEEK_DELAY = 0.1
+FOCUS_DELAY = 0.1
+CAMERA_SWITCH_DELAY = 0.15
+RETURN_TO_LIVE_DELAY = 0.5
+FOCUS_REFRESH_INTERVAL = 1.0
+CAMERA_REFRESH_INTERVAL = 2.0
+REPLAY_VERIFY_INTERVAL = 2.0
+MAX_REPLAY_RETRIES = 3
+MAX_RETURN_RETRIES = 3
+
+
+@dataclass
+class ReplayIncidentEvent:
+    driver_id: int = -1
+    game_time: float = 0.0
+    camera_id: int = 4
+    driver_name: str = ""
+    priority: float = 0.0
+    apply_lead_in: bool = True
+
+
+# Callbacks invoked by the state machine to control the actual game.
+class ReplayController:
+    def toggle_replay_mode(self) -> bool:
+        return False
+
+    def is_replay_active(self) -> bool:
+        return False
+
+    def set_replay_time(self, target_time: float) -> bool:
+        return False
+
+    def focus_driver(self, driver_id: int) -> bool:
+        return False
+
+    def apply_camera(self, camera_id: int, driver_id: int) -> bool:
+        return False
+
+
+class ReplayManager:
+    def __init__(self) -> None:
+        self._controller: Optional[ReplayController] = None
+        self._config = ReplayConfig()
+        self._state = ReplayState.IDLE
+        self._timer = 0.0
+        self._cooldown_timer = 0.0
+        self._startup_timer = 0.0
+        self._current_game_time = 0.0
+        self._pre_replay_game_time = 0.0
+        self._queue: Deque[ReplayIncidentEvent] = deque()
+
+        self._current_event = ReplayIncidentEvent()
+        self._last_manual_event = ReplayIncidentEvent()
+
+        self._state_callback: Optional[Callable[[ReplayState, ReplayState], None]] = None
+
+        self._driver_autopilot = None
+        self._camera_autopilot = None
+        self._driver_autopilot_was_enabled = False
+        self._camera_autopilot_was_enabled = False
+
+        self._focus_refresh_timer = 0.0
+        self._camera_refresh_timer = 0.0
+        self._replay_retry_count = 0
+        self._return_to_live_retry_count = 0
+        self._replay_verify_timer = 0.0
+
+        # Guards queue/state mutations shared with the telemetry thread.
+        self._lock = threading.Lock()
+
+    # -- Configuration / wiring -------------------------------------------------
+    def set_controller(self, controller: ReplayController) -> None:
+        self._controller = controller
+
+    def set_config(self, cfg: ReplayConfig) -> None:
+        self._config = cfg
+
+    def get_config(self) -> ReplayConfig:
+        return self._config
+
+    def set_state_callback(self, cb: Callable[[ReplayState, ReplayState], None]) -> None:
+        self._state_callback = cb
+
+    def set_autopilots(self, driver_autopilot=None, camera_autopilot=None) -> None:
+        self._driver_autopilot = driver_autopilot
+        self._camera_autopilot = camera_autopilot
+
+    # -- Queries ----------------------------------------------------------------
+    def is_replay_active(self) -> bool:
+        return self._state != ReplayState.IDLE and self._state != ReplayState.COOLDOWN
+
+    def is_playing_replay(self) -> bool:
+        return self._state == ReplayState.PLAYING
+
+    def get_state(self) -> ReplayState:
+        return self._state
+
+    def get_timer(self) -> float:
+        return self._timer
+
+    def get_cooldown_remaining(self) -> float:
+        return self._cooldown_timer
+
+    def get_cooldown_seconds(self) -> float:
+        return self._config.cooldown_seconds
+
+    def has_last_manual_replay(self) -> bool:
+        return self._last_manual_event.driver_id >= 0
+
+    def get_current_event(self) -> Optional[ReplayIncidentEvent]:
+        if self._state == ReplayState.IDLE or self._state == ReplayState.COOLDOWN:
+            return None
+        return self._current_event
+
+    def get_queue(self) -> List[ReplayIncidentEvent]:
+        with self._lock:
+            return list(self._queue)
+
+    def set_enabled(self, enabled: bool) -> None:
+        self._config.enabled = enabled
+
+    def is_enabled(self) -> bool:
+        return self._config.enabled
+
+    def get_state_name(self) -> str:
+        names = {
+            ReplayState.IDLE: "Idle",
+            ReplayState.ENTERING_REPLAY: "Entering Replay",
+            ReplayState.SEEKING: "Seeking",
+            ReplayState.FOCUSING: "Focusing",
+            ReplayState.FOCUSING_CAMERA: "Switching Camera",
+            ReplayState.PLAYING: "Playing",
+            ReplayState.RETURNING_TO_LIVE: "Returning to Live",
+            ReplayState.COOLDOWN: "Cooldown",
+        }
+        return names.get(self._state, "Unknown")
+
+    # -- Public control ---------------------------------------------------------
+    def queue_incident(self, event: ReplayIncidentEvent) -> None:
+        with self._lock:
+            for e in self._queue:
+                if e.driver_id == event.driver_id and \
+                        abs(e.game_time - event.game_time) < 0.5:
+                    return
+            if self._current_event.driver_id == event.driver_id and \
+                    abs(self._current_event.game_time - event.game_time) < 0.5:
+                return
+
+            # Insert keeping the queue sorted by priority (highest first).
+            idx = 0
+            for e in self._queue:
+                if e.priority < event.priority:
+                    break
+                idx += 1
+            self._queue.insert(idx, event)
+            while len(self._queue) > self._config.max_queue_size:
+                self._queue.pop()
+
+    def clear_queue(self) -> None:
+        with self._lock:
+            self._queue.clear()
+
+    def trigger_manual_replay(self, seconds_back: float, driver_id: int = -1,
+                              camera_id: int = 4) -> None:
+        if self._state != ReplayState.IDLE:
+            self.abort_replay()
+        event = ReplayIncidentEvent()
+        event.driver_id = driver_id
+        event.camera_id = camera_id
+        event.game_time = max(0.0, self._current_game_time - seconds_back)
+        event.driver_name = ""
+        event.apply_lead_in = False
+        self._last_manual_event = event
+        self._begin_replay(event)
+
+    def trigger_incident_replay(self, driver_id: int, game_time: float,
+                                camera_id: int = 4) -> None:
+        if self._state != ReplayState.IDLE:
+            self.abort_replay()
+        event = ReplayIncidentEvent()
+        # Sanitise the slot: an out-of-range id (negative or > real vehicles)
+        # would be handed to the controller and focus a non-existent vehicle.
+        # Degrade to a free replay instead.
+        if not 0 <= driver_id < 64:
+            driver_id = -1
+        event.driver_id = driver_id
+        event.camera_id = camera_id
+        event.game_time = game_time
+        event.driver_name = ""
+        self._last_manual_event = event
+        if self._state == ReplayState.IDLE and self._cooldown_timer > 0.0:
+            # Respect the post-replay cooldown for automatic replays: queue the
+            # incident and let tick() start it once the cooldown expires,
+            # instead of skipping the cooldown (medium fix).
+            self.queue_incident(event)
+            return
+        self._begin_replay(event)
+
+    def repeat_last_manual_replay(self) -> None:
+        if self._last_manual_event.driver_id < 0:
+            return
+        if self._state != ReplayState.IDLE:
+            self.abort_replay()
+        self._begin_replay(self._last_manual_event)
+
+    def abort_replay(self) -> None:
+        should_toggle = self._state in (ReplayState.PLAYING, ReplayState.FOCUSING,
+                                        ReplayState.FOCUSING_CAMERA, ReplayState.SEEKING)
+        if self._controller and should_toggle and self._ctrl("is_replay_active"):
+            self._ctrl("toggle_replay_mode")
+        self._restore_autopilots()
+        self._current_event = ReplayIncidentEvent()
+        self._replay_retry_count = 0
+        self._return_to_live_retry_count = 0
+        self._cooldown_timer = self._config.cooldown_seconds
+        self._set_state(ReplayState.COOLDOWN)
+
+    # -- Tick -------------------------------------------------------------------
+    def tick(self, delta_time: float, state: GameState) -> None:
+        if state.game_time > 0.0:
+            self._current_game_time = state.game_time
+
+        if not self._config.enabled:
+            if self._state != ReplayState.IDLE:
+                self.abort_replay()
+            return
+
+        if self._state == ReplayState.IDLE:
+            self._cooldown_timer = max(0.0, self._cooldown_timer - delta_time)
+            if self._cooldown_timer <= 0.0 and self._queue:
+                self._process_queue()
+
+        elif self._state == ReplayState.COOLDOWN:
+            self._cooldown_timer -= delta_time
+            if self._cooldown_timer <= 0.0:
+                self._set_state(ReplayState.IDLE)
+
+        elif self._state == ReplayState.ENTERING_REPLAY:
+            self._timer += delta_time
+            self._startup_timer += delta_time
+            if self._startup_timer > STARTUP_TIMEOUT:
+                self._abort_startup()
+                return
+            enter_delay = max(self._config.delay_seconds, 0.0)
+            if self._timer >= enter_delay:
+                self._try_toggle_replay()
+
+        elif self._state == ReplayState.SEEKING:
+            self._timer += delta_time
+            self._startup_timer += delta_time
+            if self._startup_timer > STARTUP_TIMEOUT:
+                self._abort_startup()
+                return
+            if self._timer >= SEEK_DELAY:
+                manual = not self._current_event.apply_lead_in
+                lead_in = 0.0 if manual else max(self._config.offset_seconds, 0.0)
+                target_time = max(0.0, self._current_event.game_time - lead_in)
+                latest = self._current_game_time
+                earliest = max(0.0, self._current_game_time - self._config.max_replay_depth)
+                target_time = max(earliest, min(latest, target_time))
+
+                if self._controller is None or \
+                        self._ctrl("set_replay_time", target_time):
+                    self._replay_retry_count = 0
+                    self._set_state(ReplayState.FOCUSING)
+                else:
+                    # The LMU REST replay/seek API is unreliable mid-session: a
+                    # failed seek must not abort the whole replay. Retry a few
+                    # times, then continue from the current timeline position
+                    # instead of returning to live (resilience fix).
+                    self._replay_retry_count += 1
+                    logger.warning(
+                        f"[Replay] Failed to set replay time (attempt "
+                        f"{self._replay_retry_count}/{MAX_REPLAY_RETRIES})")
+                    if self._replay_retry_count < MAX_REPLAY_RETRIES:
+                        self._timer = 0.0
+                    else:
+                        self._replay_retry_count = 0
+                        logger.warning("[Replay] Max seek retries reached, "
+                                       "continuing from current replay position")
+                        self._set_state(ReplayState.FOCUSING)
+
+        elif self._state == ReplayState.FOCUSING:
+            self._timer += delta_time
+            self._startup_timer += delta_time
+            if self._startup_timer > STARTUP_TIMEOUT:
+                self._abort_startup()
+                return
+            if self._timer >= FOCUS_DELAY:
+                if self._current_event.driver_id >= 0:
+                    self._ctrl("focus_driver", self._current_event.driver_id)
+                self._set_state(ReplayState.FOCUSING_CAMERA)
+
+        elif self._state == ReplayState.FOCUSING_CAMERA:
+            self._timer += delta_time
+            self._startup_timer += delta_time
+            if self._startup_timer > STARTUP_TIMEOUT:
+                self._abort_startup()
+                return
+            if self._timer >= CAMERA_SWITCH_DELAY:
+                if self._current_event.driver_id >= 0:
+                    self._ctrl("apply_camera", self._current_event.camera_id,
+                               self._current_event.driver_id)
+                self._focus_refresh_timer = 0.0
+                self._set_state(ReplayState.PLAYING)
+
+        elif self._state == ReplayState.PLAYING:
+            self._timer += delta_time
+
+            self._focus_refresh_timer += delta_time
+            if self._focus_refresh_timer >= FOCUS_REFRESH_INTERVAL:
+                self._focus_refresh_timer = 0.0
+                if self._current_event.driver_id >= 0:
+                    self._ctrl("focus_driver", self._current_event.driver_id)
+
+            self._camera_refresh_timer += delta_time
+            if self._camera_refresh_timer >= CAMERA_REFRESH_INTERVAL:
+                self._camera_refresh_timer = 0.0
+                if self._current_event.driver_id >= 0:
+                    self._ctrl("apply_camera", self._current_event.camera_id,
+                               self._current_event.driver_id)
+
+            self._replay_verify_timer += delta_time
+            if self._replay_verify_timer >= REPLAY_VERIFY_INTERVAL:
+                self._replay_verify_timer = 0.0
+                if self._controller is not None and not self._ctrl("is_replay_active"):
+                    logger.warning("[Replay] Game exited replay mode unexpectedly")
+                    self._return_to_live()
+                    return
+
+            if self._timer >= self._config.duration_seconds:
+                self._return_to_live()
+
+        elif self._state == ReplayState.RETURNING_TO_LIVE:
+            self._timer += delta_time
+            if self._timer >= RETURN_TO_LIVE_DELAY:
+                if self._controller is None:
+                    self._restore_autopilots()
+                    self._cooldown_timer = self._config.cooldown_seconds
+                    self._set_state(ReplayState.COOLDOWN)
+                elif not self._ctrl("is_replay_active"):
+                    self._return_to_live_retry_count = 0
+                    self._restore_autopilots()
+                    self._cooldown_timer = self._config.cooldown_seconds
+                    self._set_state(ReplayState.COOLDOWN)
+                elif self._ctrl("toggle_replay_mode"):
+                    self._return_to_live_retry_count = 0
+                    self._restore_autopilots()
+                    self._cooldown_timer = self._config.cooldown_seconds
+                    self._set_state(ReplayState.COOLDOWN)
+                else:
+                    self._return_to_live_retry_count += 1
+                    logger.warning(
+                        f"[Replay] Failed to exit replay mode (attempt "
+                        f"{self._return_to_live_retry_count}/{MAX_RETURN_RETRIES})")
+                    if self._return_to_live_retry_count < MAX_RETURN_RETRIES:
+                        self._timer = 0.0
+                    else:
+                        logger.warning("[Replay] Max return retries reached, forcing live")
+                        self._return_to_live_retry_count = 0
+                        self._restore_autopilots()
+                        self._cooldown_timer = self._config.cooldown_seconds
+                        self._set_state(ReplayState.COOLDOWN)
+
+    # -- Internals --------------------------------------------------------------
+    def _set_state(self, new_state: ReplayState) -> None:
+        if self._state == new_state:
+            return
+        old_state = self._state
+        self._state = new_state
+        self._timer = 0.0
+        if new_state in (ReplayState.PLAYING, ReplayState.RETURNING_TO_LIVE,
+                         ReplayState.COOLDOWN, ReplayState.IDLE):
+            self._startup_timer = 0.0
+        if self._state_callback:
+            self._state_callback(old_state, new_state)
+
+    def _begin_replay(self, event: ReplayIncidentEvent) -> None:
+        with self._lock:
+            self._current_event = event
+            self._pre_replay_game_time = self._current_game_time
+            self._replay_retry_count = 0
+            self._return_to_live_retry_count = 0
+            self._startup_timer = 0.0
+            self._camera_refresh_timer = 0.0
+            self._replay_verify_timer = 0.0
+        self._pause_autopilots()
+        self._set_state(ReplayState.ENTERING_REPLAY)
+
+    def _pause_autopilots(self) -> None:
+        if self._driver_autopilot is not None and hasattr(self._driver_autopilot, "is_active"):
+            self._driver_autopilot_was_enabled = bool(self._driver_autopilot.is_active)
+            if self._driver_autopilot_was_enabled:
+                self._driver_autopilot.stop()
+        if self._camera_autopilot is not None and hasattr(self._camera_autopilot, "is_active"):
+            self._camera_autopilot_was_enabled = bool(self._camera_autopilot.is_active)
+            if self._camera_autopilot_was_enabled:
+                self._camera_autopilot.stop()
+
+    def _restore_autopilots(self) -> None:
+        if self._driver_autopilot_was_enabled and self._driver_autopilot is not None:
+            if self._try_resume(self._driver_autopilot):
+                self._driver_autopilot_was_enabled = False
+        if self._camera_autopilot_was_enabled and self._camera_autopilot is not None:
+            if self._try_resume(self._camera_autopilot):
+                self._camera_autopilot_was_enabled = False
+
+    def _try_resume(self, autopilot, attempts: int = 3) -> bool:
+        """Resume an autopilot with a few bounded retries.
+
+        A failing start (thread re-spawn race after a short join) must not
+        leave the autopilot silently stopped right after a replay.
+        """
+        for i in range(max(1, attempts)):
+            try:
+                autopilot.start()
+                return True
+            except Exception:
+                logger.warning(f"[Replay] Failed to resume autopilot "
+                               f"(attempt {i + 1}/{attempts})")
+                if i < attempts - 1:
+                    time.sleep(0.2)
+        return False
+
+    def _ctrl(self, what: str, *args) -> bool:
+        """Call the replay controller, treating exceptions as failures.
+
+        The LMU REST/control API is flaky mid-session: a raised exception must
+        behave like a failed attempt (retried) rather than aborting the state
+        machine before autopilots are restored after a replay.
+        """
+        if self._controller is None:
+            return False
+        try:
+            fn = getattr(self._controller, what)
+            return bool(fn(*args))
+        except Exception as e:
+            logger.warning(f"[Replay] Controller {what} error: {e}")
+            return False
+
+    def _try_toggle_replay(self) -> None:
+        if self._controller is None:
+            logger.warning("[Replay] No controller available")
+            self._return_to_live()
+            return
+
+        if self._ctrl("is_replay_active"):
+            self._replay_retry_count = 0
+            self._set_state(ReplayState.SEEKING)
+            return
+
+        if self._ctrl("toggle_replay_mode"):
+            if self._ctrl("is_replay_active"):
+                self._replay_retry_count = 0
+                self._set_state(ReplayState.SEEKING)
+                return
+            logger.warning("[Replay] toggleReplayMode returned true but game is not in replay")
+
+        self._replay_retry_count += 1
+        logger.warning(f"[Replay] Failed to enter replay mode (attempt "
+                       f"{self._replay_retry_count}/{MAX_REPLAY_RETRIES})")
+        if self._replay_retry_count < MAX_REPLAY_RETRIES:
+            self._timer = 0.0
+        else:
+            logger.warning("[Replay] Max retries reached, aborting")
+            self._return_to_live()
+
+    def _abort_startup(self) -> None:
+        logger.warning("[Replay] Replay startup timed out, aborting to live")
+        self._startup_timer = 0.0
+        self._replay_retry_count = 0
+        self._return_to_live_retry_count = 0
+        self._current_event = ReplayIncidentEvent()
+        self._return_to_live()
+
+    def _return_to_live(self) -> None:
+        self._set_state(ReplayState.RETURNING_TO_LIVE)
+
+    def _process_queue(self) -> None:
+        with self._lock:
+            if not self._queue:
+                return
+            event = self._queue.popleft()
+        if event.driver_id < 0:
+            self._process_queue()
+            return
+        self._begin_replay(event)

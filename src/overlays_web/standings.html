@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Standings Overlay</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="tower">
+<div class="panel tower-panel">
+    <div class="tower-header">
+        <h1>TIMING TOWER</h1>
+        <span id="liveTag" class="live-tag">LIVE</span>
+    </div>
+    <div class="tower-cols">
+        <span>POS</span>
+        <span>CLS</span>
+        <span>DRIVER</span>
+        <span class="right">GAP L</span>
+        <span class="right">GAP N</span>
+        <span class="right">BEST</span>
+        <span class="right">LAPS</span>
+    </div>
+    <div class="rows" id="rows"></div>
+    <div class="tower-footer" id="footer">ESPERANDO DATOS...</div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+async function tick() {
+    const standings = await api("standings");
+    const session = await api("session");
+
+    if (standings && standings.length) {
+        let html = "";
+        standings.forEach((s, i) => {
+            const posCls = s.position === 1 ? "pos-1" : s.position === 2 ? "pos-2" : s.position === 3 ? "pos-3" : "pos-n";
+            const gapLeadCls = s.gap_leader === "Leader" || s.gap_leader === "LAP" ? "gap-lead" : "gap-lead";
+            const bestCls = s.best_lap !== "---" && s.best_lap !== "-" ? "best-good" : "best-none";
+            const gapNext = s.gap_next && s.gap_next !== "-" ? s.gap_next : "-";
+            const gapNextCls = gapNext !== "-" ? "gap-next" : "best-none";
+            const team = s.team_name ? `<span class="team">${esc(s.team_name)}</span>` : "";
+            html += `<div class="row">
+                <div><span class="pos-badge ${posCls}">${s.position}</span></div>
+                <div><span class="cls-badge" style="background:${clsColor(esc(s.car_class))}">${clsShort(esc(s.car_class))}</span></div>
+                <div class="driver">${esc(s.driver_name)}${team}</div>
+                <div class="col-gap ${gapLeadCls}">${esc(s.gap_leader)}</div>
+                <div class="col-gap ${gapNextCls}">${esc(gapNext)}</div>
+                <div class="col-best ${bestCls}">${esc(s.best_lap)}</div>
+                <div class="col-laps">${s.laps_completed || 0}</div>
+            </div>`;
+        });
+        patch("rows", html);
+    }
+
+    if (session) {
+        const parts = [];
+        if (session.session_type) parts.push(session.session_type.toUpperCase());
+        if (session.track_name) parts.push(session.track_name.toUpperCase());
+        if (session.elapsed > 0) parts.push("ELAPSED " + fmtElapsed(session.elapsed));
+        if (session.max_players > 0) parts.push(`${session.num_players}/${session.max_players}`);
+
+        const s = await api("standings");
+        if (s && s.length) {
+            const maxLap = Math.max(...s.map(x => x.laps_completed || 0));
+            parts.push(`${maxLap}L`);
+        }
+        if (session.yellow_flag && session.yellow_flag !== "NONE") {
+            parts.push(`FCY:${session.yellow_flag}`);
+        }
+        patch("footer", parts.map(esc).join("  │  "));
+    }
+
+    if (!standings) patch("footer", "SIN CONEXIÓN");
+}
+setInterval(tick, 1000);
+tick();
+</script>
+</body>
+</html>

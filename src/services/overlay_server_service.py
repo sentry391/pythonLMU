@@ -1,0 +1,324 @@
+"""Overlay Server Service - HTTP server for overlays with rate limiting"""
+import asyncio
+import os
+import posixpath
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from typing import Optional, Dict, List, Tuple
+from collections import defaultdict
+from time import time
+from loguru import logger
+import json
+from urllib.parse import unquote, urlparse
+
+from replays.replay_events_store import ReplayEventsStore
+from services.lmu_client import LmuClient
+
+
+class OverlayRequestHandler(BaseHTTPRequestHandler):
+    """HTTP request handler for overlay data with rate limiting"""
+    
+    # Rate limiting - class variables shared across instances
+    _rate_limit_store: Dict[str, List[float]] = defaultdict(list)
+    _cache: Dict[str, Tuple[Dict, float]] = {}
+    _cache_ttl: float = 0.5  # segundos
+    _rate_limit_per_second: int = 30
+    
+    @classmethod
+    def _is_rate_limited(cls, client_ip: str) -> bool:
+        """Check if client has exceeded rate limit"""
+        now = time()
+        window = 1.0  # 1 segundo
+        
+        # Limpiar entradas antiguas
+        cls._rate_limit_store[client_ip] = [
+            t for t in cls._rate_limit_store[client_ip] if now - t < window
+        ]
+        
+        if len(cls._rate_limit_store[client_ip]) >= cls._rate_limit_per_second:
+            return True
+        
+        cls._rate_limit_store[client_ip].append(now)
+
+        if len(cls._rate_limit_store) > 256:
+            for ip in list(cls._rate_limit_store):
+                cls._rate_limit_store[ip] = [
+                    t for t in cls._rate_limit_store[ip] if now - t < window
+                ]
+                if not cls._rate_limit_store[ip]:
+                    del cls._rate_limit_store[ip]
+
+        return False
+    
+    def _allowed_origin(self) -> Optional[str]:
+        """Only allow same-host origins (localhost) to read overlay data."""
+        origin = self.headers.get("Origin")
+        if not origin:
+            return None
+        try:
+            hostname = urlparse(origin).hostname or ""
+        except Exception:
+            return None
+        if hostname in ("localhost", "127.0.0.1", "::1"):
+            return origin
+        return None
+    
+    @classmethod
+    def _get_cached(cls, key: str) -> Optional[Dict]:
+        """Get cached response"""
+        if key in cls._cache:
+            data, timestamp = cls._cache[key]
+            if time() - timestamp < cls._cache_ttl:
+                return data
+            del cls._cache[key]
+        return None
+    
+    @classmethod
+    def _set_cached(cls, key: str, data: Dict):
+        """Cache response"""
+        cls._cache[key] = (data, time())
+    
+    @classmethod
+    def invalidate_cache(cls, key: str = None):
+        """Invalidate cache for specific key or all"""
+        if key:
+            cls._cache.pop(key, None)
+        else:
+            cls._cache.clear()
+    
+    def do_GET(self):
+        """Handle GET requests with rate limiting"""
+        client_ip = self.client_address[0]
+
+        # Rate limiting check
+        if self._is_rate_limited(client_ip):
+            self.send_response(429)
+            self.send_header('Content-Type', 'text/plain')
+            self.send_header('Retry-After', '1')
+            self.end_headers()
+            self.wfile.write(b"Rate limit exceeded. Max 30 requests per second.")
+            return
+
+        path = self.path.split('?')[0]
+
+        if path == '/health':
+            self._send_text("OK", 200)
+            return
+
+        if path.startswith('/api/'):
+            cache_key = f"{client_ip}:{path}"
+
+            # Check cache
+            cached = self._get_cached(cache_key)
+            if cached is not None:
+                self._send_json(cached)
+                return
+
+            # Get data from server
+            if path == '/api/standings':
+                data = self.server.standings_data
+            elif path == '/api/session':
+                data = self.server.session_data
+            elif path == '/api/focused':
+                data = self.server.focused_car_data
+            elif path == '/api/events':
+                data = self.server.events_data
+            else:
+                self._send_text("Not Found", 404)
+                return
+
+            # Cache and send response
+            if data is not None:
+                self._set_cached(cache_key, data)
+            self._send_json(data or {})
+            return
+
+        # Serve static overlay pages (HTML/CSS/JS) from the overlays_web folder
+        self._serve_static(unquote(path))
+
+    def _serve_static(self, path):
+        """Serve a static file from the web overlays directory (no path traversal)."""
+        web_dir = getattr(self.server, 'web_dir', None)
+        if not web_dir:
+            self._send_text("Not Found", 404)
+            return
+
+        if path == '/' or path == '':
+            path = '/index.html'
+
+        relative = path.lstrip('/').replace('\\', '/')
+
+        # Reject null bytes and drive-letter/absolute-style paths outright.
+        if '\x00' in relative or ':' in relative:
+            self._send_text("Forbidden", 403)
+            return
+
+        safe = posixpath.normpath(relative)
+        if safe == '.':
+            safe = 'index.html'
+        if safe.startswith('..') or safe.startswith('/') or '..' in safe.split('/'):
+            self._send_text("Forbidden", 403)
+            return
+
+        file_path = os.path.normpath(os.path.join(web_dir, safe.replace('/', os.sep)))
+
+        # Defense in depth: the resolved path must live under web_dir.
+        try:
+            if os.path.commonpath([file_path, web_dir]) != os.path.normpath(web_dir):
+                self._send_text("Forbidden", 403)
+                return
+        except ValueError:
+            self._send_text("Forbidden", 403)
+            return
+
+        if not os.path.isfile(file_path):
+            self._send_text("Not Found", 404)
+            return
+
+        ext = os.path.splitext(file_path)[1].lower()
+        mime = {
+            '.html': 'text/html; charset=utf-8',
+            '.css': 'text/css; charset=utf-8',
+            '.js': 'text/javascript; charset=utf-8',
+            '.json': 'application/json',
+            '.svg': 'image/svg+xml',
+            '.png': 'image/png',
+            '.ico': 'image/x-icon',
+        }.get(ext, 'application/octet-stream')
+
+        try:
+            with open(file_path, 'rb') as f:
+                content = f.read()
+        except OSError:
+            self._send_text("Not Found", 404)
+            return
+
+        self.send_response(200)
+        self.send_header('Content-Type', mime)
+        self.send_header('Cache-Control', 'no-cache')
+        origin = self._allowed_origin()
+        if origin:
+            self.send_header('Access-Control-Allow-Origin', origin)
+        self.end_headers()
+        self.wfile.write(content)
+    
+    def _send_json(self, data):
+        """Send JSON response"""
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        origin = self._allowed_origin()
+        if origin:
+            self.send_header('Access-Control-Allow-Origin', origin)
+        self.end_headers()
+        try:
+            self.wfile.write(json.dumps(data, default=str).encode())
+        except Exception as e:
+            logger.error(f"[OverlayServer] JSON serialization error: {e}")
+            self.wfile.write(b'{}')
+    
+    def _send_text(self, text: str, status: int):
+        """Send text response"""
+        self.send_response(status)
+        self.send_header('Content-Type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(text.encode())
+    
+    def log_message(self, format, *args):
+        """Suppress default logging"""
+        pass
+
+
+class OverlayServerService:
+    """HTTP server for providing overlay data with rate limiting"""
+    
+    def __init__(self, port: int = 8081, events_store: Optional[ReplayEventsStore] = None, client: Optional[LmuClient] = None, web_dir: Optional[str] = None, host: str = "127.0.0.1"):
+        self._port = port
+        self._host = host
+        self._events_store = events_store
+        self._client = client
+        self._server: Optional[HTTPServer] = None
+        self._thread: Optional[threading.Thread] = None
+
+        if web_dir is None:
+            web_dir = os.path.normpath(
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'overlays_web')
+            )
+        self._web_dir = web_dir
+
+        # Data cache
+        self._standings_data = {}
+        self._session_data = {}
+        self._focused_car_data = {}
+        self._events_data = []
+    
+    def start(self):
+        """Start the overlay server"""
+        if self._server:
+            return
+        
+        # Create server with custom handler
+        self._server = HTTPServer((self._host, self._port), OverlayRequestHandler)
+        self._server.standings_data = self._standings_data
+        self._server.session_data = self._session_data
+        self._server.focused_car_data = self._focused_car_data
+        self._server.events_data = self._events_data
+        self._server.web_dir = self._web_dir
+        
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+        
+        logger.info(f"[OverlayServer] Started on {self._host}:{self._port} with rate limiting")
+    
+    def stop(self):
+        """Stop the overlay server"""
+        if self._server:
+            self._server.shutdown()
+            if self._thread is not None:
+                self._thread.join(timeout=2)
+            self._thread = None
+            self._server.server_close()
+            self._server = None
+            logger.info("[OverlayServer] Stopped")
+    
+    def update_standings(self, data: dict):
+        """Update standings data and invalidate cache"""
+        self._standings_data = data
+        if self._server is not None:
+            self._server.standings_data = data
+        OverlayRequestHandler.invalidate_cache()  # Clear all cache on data update
+    
+    def update_session(self, data: dict):
+        """Update session data and invalidate cache"""
+        self._session_data = data
+        if self._server is not None:
+            self._server.session_data = data
+        OverlayRequestHandler.invalidate_cache()
+    
+    def update_focused_car(self, data: dict):
+        """Update focused car data and invalidate cache"""
+        self._focused_car_data = data
+        if self._server is not None:
+            self._server.focused_car_data = data
+        OverlayRequestHandler.invalidate_cache()
+    
+    def update_events(self, data: list):
+        """Update events data and invalidate cache"""
+        self._events_data = data
+        if self._server is not None:
+            self._server.events_data = data
+        OverlayRequestHandler.invalidate_cache()
+    
+    def get_cache_stats(self) -> dict:
+        """Get cache statistics"""
+        return {
+            'cache_size': len(OverlayRequestHandler._cache),
+            'rate_limit_store_size': len(OverlayRequestHandler._rate_limit_store)
+        }
+    
+    @property
+    def port(self) -> int:
+        return self._port
+    
+    @property
+    def is_running(self) -> bool:
+        return self._server is not None

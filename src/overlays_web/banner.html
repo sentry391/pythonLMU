@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Banner Overlay</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="banner">
+<div class="banner-panel">
+    <div class="banner-accent" id="bannerAccent"></div>
+    <div class="banner-body">
+        <div class="banner-top">
+            <span class="banner-type" id="bannerType">LMU BROADCASTING</span>
+            <span class="banner-time" id="bannerTime"></span>
+        </div>
+        <div class="banner-msg" id="bannerMsg">Sistema en espera</div>
+        <div class="banner-sub" id="bannerSub"></div>
+    </div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+let lastEvents = "";
+let lastEventShown = null;
+
+function banner(title, msg, sub, color) {
+    document.getElementById("bannerType").textContent = title;
+    document.getElementById("bannerMsg").textContent = msg;
+    document.getElementById("bannerSub").textContent = sub;
+    document.getElementById("bannerAccent").style.background = color || "#FFD700";
+}
+
+async function tick() {
+    const events = await api("events");
+    const session = await api("session");
+    const standings = await api("standings");
+
+    const key = events && events.length ? JSON.stringify(events[0]) : "";
+    if (key && key !== lastEvents) {
+        lastEvents = key;
+        const ev = events[0];
+        const type = String(ev.type || "Incident").toUpperCase();
+        const color = ev.type === "Accident" ? "#DC143C" :
+                      ev.type === "Spin" ? "#FF6B35" :
+                      ev.type === "OffTrack" ? "#FFAA00" : "#FFD700";
+        let msg = `${ev.driver_name || ""}${ev.car_class ? " (" + ev.car_class + ")" : ""}`;
+        banner(`ALERT ${type}`, msg, ev.description || "", color);
+        lastEventShown = { title: `ALERT ${type}`, color: color };
+    } else if (!key && (!lastEventShown || Date.now() - (lastEventShown.at || 0) > 8000)) {
+        lastEventShown = null;
+        lastEvents = "";
+        // Default info banner
+        const sub = [];
+        let lap = "";
+        if (session && session.session_type) sub.push(session.session_type.toUpperCase());
+        if (session && session.track_name) sub.push(`${session.track_name}`);
+        if (standings && standings.length) {
+            const maxLap = Math.max(...standings.map(x => x.laps_completed || 0));
+            lap = `${maxLap}L`;
+        }
+        if (session && session.elapsed > 0) sub.push("" + fmtElapsed(session.elapsed));
+        if (lap) sub.push(lap);
+        if (session && session.yellow_flag && session.yellow_flag !== "NONE") sub.push(`FCY:${session.yellow_flag}`);
+
+        const top = standings && standings[0];
+        if (top && top.driver_name) {
+            banner("LÍDER", `#${top.slot_id} ${top.driver_name} | ${top.car_class || ""} | P${top.position_in_class || ""}`,
+                   sub.join("  │  "), "#FFD700");
+        } else {
+            banner("LMU BROADCASTING", "Esperando datos de la carrera...", sub.join("  │  "), "#808080");
+        }
+    }
+    if (lastEventShown) lastEventShown.at = Date.now();
+
+    if (session && session.elapsed > 0) {
+        let rem = fmtRemaining(session.remaining);
+        patch("bannerTime", `ELAPSED ${fmtElapsed(session.elapsed)}  |  REMAINING ${rem}`);
+    }
+}
+setInterval(tick, 1000);
+tick();
+</script>
+</body>
+</html>

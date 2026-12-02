@@ -1,0 +1,141 @@
+"""Settings Service"""
+import copy
+import json
+import os
+from typing import List, Dict, Any
+from dataclasses import dataclass
+from loguru import logger
+
+
+@dataclass
+class ColumnConfig:
+    header: str = ""
+    width: float = 0
+    display_index: int = -1
+
+
+class SettingsService:
+    """Service for managing application settings"""
+    
+    DEFAULT_SETTINGS = {
+        "lmu_api_url": "http://localhost:6397",
+        "lmu_ws_url": "ws://localhost:6398",
+        "overlay_server_port": 8081,
+        "overlay_server_host": "127.0.0.1",
+        "autopilot_interval": 10,
+        "autopilot_random_mode_interval": (8, 15),
+        "class_filters": {
+            "hypercar": True,
+            "lmp2": True,
+            "lmp3": True,
+            "gt3": True,
+            "gte": True
+        },
+        "banner_settings": {
+            "title_size": 48,
+            "message_size": 32,
+            "duration": 10
+        },
+        "autopilot_mode": "Balanced",
+        "autopilot_driver_interval": 10,
+        "autopilot_camera_interval": 10,
+        "autopilot_camera_cooldown": 8,
+        "autopilot_enabled_classes": ["Hypercar", "LMP2", "LMP2_ELMS", "LMP3", "GTE", "GT3"],
+        "autopilot_weights": {
+            "battle": 1.0, "overtake": 1.0, "position": 1.0, "pace": 1.0,
+            "storyline": 1.0, "cluster_bonus": 1.0, "trending": 1.0,
+            "proximity": 1.0, "prediction": 1.0, "closing_laps": 1.0,
+            "urgency": 1.0, "fuel": 1.0, "consistency": 1.0, "volatility": 1.0,
+        },
+        "autopilot_preferred_cars": [],
+        # Driver autopilot cooldown / friction knobs (previously hardcoded).
+        "autopilot_driver_cooldown_seconds": 40,
+        "autopilot_driver_cooldown_intensity_threshold": 0.8,
+        "autopilot_driver_enable_cooldown": True,
+        "autopilot_driver_hard_exclude": True,
+        # Camera autopilot knobs (previously hardcoded).
+        "autopilot_camera_list": ["CIRCUITO", "Piloto", "SWINGMAN", "PITSTOP"],
+        "autopilot_camera_roles": {
+            "circuito": "CIRCUITO",
+            "piloto": "Piloto",
+            "swingman": "SWINGMAN",
+            "pitstop": "PITSTOP",
+        },
+        "autopilot_camera_probabilities": {
+            "battle_pilot_close_gap": 0.5,
+            "battle_swingman_far_gap": 1.0,
+            "battle_swingman_close": 25.0,
+            "battle_swingman_far": 15.0,
+            "incident_swingman": 70.0,
+            "default_swingman": 10.0,
+        },
+    }
+    
+    def __init__(self, config_path: str = "config/settings.json"):
+        self._config_path = config_path
+        self._settings = copy.deepcopy(self.DEFAULT_SETTINGS)
+        self._standings_columns: List[ColumnConfig] = []
+        
+    def load(self):
+        """Load settings from file"""
+        try:
+            if os.path.exists(self._config_path):
+                with open(self._config_path, 'r', encoding='utf-8') as f:
+                    loaded = json.load(f)
+                    self._settings.update(loaded)
+                logger.info(f"[Settings] Loaded from {self._config_path}")
+            else:
+                logger.info("[Settings] No config file, using defaults")
+        except Exception as e:
+            logger.warning(f"[Settings] Load error: {e}")
+    
+    def save(self):
+        """Save settings to file"""
+        try:
+            os.makedirs(os.path.dirname(self._config_path), exist_ok=True)
+            with open(self._config_path, 'w', encoding='utf-8') as f:
+                json.dump(self._settings, f, indent=2, ensure_ascii=False)
+            logger.info(f"[Settings] Saved to {self._config_path}")
+        except Exception as e:
+            logger.error(f"[Settings] Save error: {e}")
+    
+    def get(self, key: str, default: Any = None) -> Any:
+        """Get setting value"""
+        return self._settings.get(key, default)
+    
+    def set(self, key: str, value: Any):
+        """Set setting value"""
+        self._settings[key] = value
+    
+    @property
+    def lmu_api_url(self) -> str:
+        return self._settings.get("lmu_api_url", "http://localhost:6397")
+    
+    @property
+    def lmu_ws_url(self) -> str:
+        return self._settings.get("lmu_ws_url", "ws://localhost:6398")
+    
+    @property
+    def overlay_server_port(self) -> int:
+        return self._settings.get("overlay_server_port", 8081)
+    
+    def get_standings_columns(self) -> List[ColumnConfig]:
+        """Get standings column configurations"""
+        return self._standings_columns
+    
+    def save_standings_columns(self, columns: List[ColumnConfig]):
+        """Save standings column configurations"""
+        self._standings_columns = columns
+        self._settings["standings_columns"] = [
+            {"header": c.header, "width": c.width, "displayIndex": c.display_index}
+            for c in columns
+        ]
+        self.save()
+    
+    def get_class_filters(self) -> Dict[str, bool]:
+        """Get class filter settings"""
+        return self._settings.get("class_filters", {})
+    
+    def set_class_filter(self, car_class: str, enabled: bool):
+        """Set class filter"""
+        self._settings.setdefault("class_filters", {})[car_class.lower()] = enabled

@@ -21,9 +21,9 @@
     "duration": 10
   },
   "autopilot_mode": "Balanced",
-  "autopilot_driver_interval": 10,
-  "autopilot_camera_interval": 10,
-  "autopilot_camera_cooldown": 8,
+  "autopilot_driver_interval": 10.0,
+  "autopilot_camera_interval": 10.0,
+  "autopilot_camera_cooldown": 8.0,
   "autopilot_enabled_classes": [
     "GT3",
     "GTE",
@@ -33,25 +33,25 @@
     "LMP3"
   ],
   "autopilot_weights": {
-    "battle": 1,
-    "overtake": 1,
-    "position": 1,
-    "pace": 1,
-    "storyline": 1,
-    "cluster_bonus": 1,
-    "trending": 1,
-    "proximity": 1,
-    "prediction": 1,
-    "closing_laps": 1,
-    "urgency": 1,
-    "fuel": 1,
-    "consistency": 1,
-    "volatility": 1
+    "battle": 1.0,
+    "overtake": 1.0,
+    "position": 1.0,
+    "pace": 1.0,
+    "storyline": 1.0,
+    "cluster_bonus": 1.0,
+    "trending": 1.0,
+    "proximity": 1.0,
+    "prediction": 1.0,
+    "closing_laps": 1.0,
+    "urgency": 1.0,
+    "fuel": 1.0,
+    "consistency": 1.0,
+    "volatility": 1.0
   },
   "autopilot_preferred_cars": [],
   "overlay_settings": {
     "opacity": 0.85,
-    "pos_x": 361,
-    "pos_y": 107
+    "pos_x": 361.0,
+    "pos_y": 107.0
   }
 }

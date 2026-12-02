@@ -1,0 +1,225 @@
+"""Telemetry Data Service"""
+import asyncio
+import threading
+import time
+from typing import Optional, Callable, List
+from loguru import logger
+from dataclasses import dataclass
+
+from sharedmemory.lmu_shared_memory_reader import LMUSharedMemoryReader, MockSharedMemoryReader
+from incidents.incident_detector import IncidentDetector
+from incidents.models import Incident, Severity
+from autopilot.race_monitors import (
+    TrackLimitEvent, FuelEvent, TrackLimitsMonitor, FuelMonitor,
+)
+
+
+@dataclass
+class ImpactEvent:
+    magnitude: float
+    slot_id: int
+    timestamp: float
+    race_time: float = 0.0
+
+
+class TelemetryDataService:
+    """Service for reading telemetry data from LMU"""
+
+    def __init__(self, shared_memory_reader: Optional[LMUSharedMemoryReader] = None, use_mock: bool = False):
+        if use_mock:
+            self._reader = MockSharedMemoryReader()
+        else:
+            self._reader = shared_memory_reader or LMUSharedMemoryReader()
+
+        self._running = False
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._thread: Optional[threading.Thread] = None
+        self._impact_callbacks: List[Callable[[ImpactEvent], None]] = []
+        self._incident_callbacks: List[Callable[[Incident], None]] = []
+        self._track_limit_callbacks: List[Callable[[TrackLimitEvent], None]] = []
+        self._fuel_low_callbacks: List[Callable[[FuelEvent], None]] = []
+
+        # Incident engine (port of the C++ broadcast incident pipeline)
+        self._incident_detector = IncidentDetector()
+
+        # Race monitors (track limits + fuel strategy)
+        self._track_limits_monitor = TrackLimitsMonitor()
+        self._fuel_monitor = FuelMonitor()
+        self._track_limits_monitor.add_listener(self._dispatch_track_limit)
+        self._fuel_monitor.add_listener(self._dispatch_fuel_low)
+
+        # State
+        self._last_speed = {}
+        self._last_position = {}
+
+    @property
+    def is_shared_memory_connected(self) -> bool:
+        return self._reader.is_connected
+
+    @property
+    def impact_detected(self):
+        """Event: impact detected (legacy)"""
+        return self._impact_callbacks
+
+    @property
+    def incident_detected(self):
+        """Event: classified incident detected (Incident model)"""
+        return self._incident_callbacks
+
+    def add_impact_handler(self, callback: Callable[[ImpactEvent], None]):
+        """Add handler for legacy impact events"""
+        self._impact_callbacks.append(callback)
+
+    def add_incident_handler(self, callback: Callable[[Incident], None]):
+        """Add handler for classified incidents from the incident engine."""
+        self._incident_callbacks.append(callback)
+
+    def add_track_limit_handler(self, callback: Callable[[TrackLimitEvent], None]):
+        """Add handler for track-limit violation events (cuts/penalty/invalidated lap)."""
+        self._track_limit_callbacks.append(callback)
+
+    def add_fuel_low_handler(self, callback: Callable[[FuelEvent], None]):
+        """Add handler for low-fuel / pit-stop prediction events."""
+        self._fuel_low_callbacks.append(callback)
+
+    def _run_loop(self):
+        """Run the async loop in a separate thread"""
+        self._loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self._loop)
+        self._task = self._loop.create_task(self._update_loop())
+        try:
+            self._loop.run_until_complete(self._task)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            self._loop.close()
+            self._loop = None
+            self._task = None
+
+    def start(self):
+        """Start the telemetry service"""
+        if self._running:
+            return
+
+        self._reader.connect()
+        self._running = True
+        self._thread = threading.Thread(target=self._run_loop, daemon=True)
+        self._thread.start()
+        logger.info("[Telemetry] Started")
+
+    def stop(self):
+        """Stop the telemetry service"""
+        self._running = False
+        if self._loop and self._loop.is_running():
+            if self._task:
+                self._loop.call_soon_threadsafe(self._task.cancel)
+            else:
+                self._loop.call_soon_threadsafe(self._loop.stop)
+        if self._thread:
+            self._thread.join(timeout=2)
+            self._thread = None
+        self._reader.disconnect()
+        logger.info("[Telemetry] Stopped")
+
+    async def _update_loop(self):
+        """Main update loop"""
+        while self._running:
+            try:
+                rt_data = self._reader.get_realtime_data()
+                if rt_data:
+                    self._process_telemetry(rt_data)
+
+                # Run the incident engine on the full game state. It replaces
+                # the legacy raw check_impacts() heuristic.
+                game_state = self._reader.get_game_state()
+                if game_state is not None:
+                    incidents = self._incident_detector.analyze(game_state)
+                    for inc in incidents:
+                        self._dispatch_incident(inc, game_state.game_time)
+
+                    # Race monitors: track limits + fuel strategy. Each monitor
+                    # dispatches to its own registered listeners.
+                    self._track_limits_monitor.analyze(game_state)
+                    self._fuel_monitor.analyze(game_state)
+
+                await asyncio.sleep(0.1)  # 10 Hz update rate
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"[Telemetry] Update error: {e}")
+                await asyncio.sleep(1)
+
+    def _dispatch_incident(self, incident: Incident, game_time: float):
+        """Forward a classified incident to all registered handlers.
+
+        Impact handlers (e.g. driver autopilot focus, auto-replay in
+        autonomous mode) and incident handlers (UI list, manual replay)
+        are *always* called.  Policy decisions live in the consumers
+        (DriverAutopilot controls accident autofocus, ReplayManager
+        controls replay independently).
+        """
+        race_time = incident.game_time if incident.game_time > 0 else game_time
+        timestamp = time.time()
+
+        impact = ImpactEvent(
+            magnitude=self._severity_magnitude(incident),
+            slot_id=incident.driver_id,
+            timestamp=timestamp,
+            race_time=race_time,
+        )
+        for callback in self._impact_callbacks:
+            try:
+                callback(impact)
+            except Exception as e:
+                logger.error(f"[Telemetry] Impact callback error: {e}")
+
+        for callback in self._incident_callbacks:
+            try:
+                callback(incident)
+            except Exception as e:
+                logger.error(f"[Telemetry] Incident callback error: {e}")
+
+    def _dispatch_track_limit(self, event: TrackLimitEvent):
+        """Forward a track-limit violation to all registered handlers."""
+        for callback in self._track_limit_callbacks:
+            try:
+                callback(event)
+            except Exception as e:
+                logger.error(f"[Telemetry] Track-limit callback error: {e}")
+
+    def _dispatch_fuel_low(self, event: FuelEvent):
+        """Forward a low-fuel / pit-stop prediction to all registered handlers."""
+        for callback in self._fuel_low_callbacks:
+            try:
+                callback(event)
+            except Exception as e:
+                logger.error(f"[Telemetry] Fuel callback error: {e}")
+
+    @staticmethod
+    def _severity_magnitude(incident: Incident) -> float:
+        """Map incident severity to a 0..1 magnitude for legacy handlers."""
+        mapping = {
+            Severity.LIGHT: 0.3,
+            Severity.MODERATE: 0.5,
+            Severity.SEVERE: 0.7,
+            Severity.CRITICAL: 1.0,
+        }
+        return mapping.get(incident.severity, 0.5)
+
+    def _process_telemetry(self, data: dict):
+        """Process telemetry data"""
+        # Could add telemetry-based scoring here
+        pass
+
+    def _process_graphics(self, data: dict):
+        """Process graphics data"""
+        # Could detect game state changes here
+        pass
+
+    def get_current_telemetry(self) -> Optional[dict]:
+        """Get current telemetry snapshot"""
+        return self._reader.get_realtime_data()
+
+    def get_graphics(self) -> Optional[dict]:
+        """Get current graphics data"""
+        return self._reader.get_graphics_data()

@@ -1,0 +1,11 @@
+El botón Test Replay hace lo siguiente:
+
+Pide al usuario cuántos segundos quiere retroceder (por defecto 60s)
+Calcula el tiempo objetivo: current_event_time - seconds
+Pausa los autopilots (driver y camera)
+Activa el modo replay en LMU con toggle_replay_active()
+Establece el tiempo de replay con set_replay_time(target_time)
+Espera 10 segundos para ver el replay
+Desactiva el replay y vuelve a modo live
+Reinicia los autopilots
+No calcula nada - solo usa la API de LMU para retroceder la transmisión.

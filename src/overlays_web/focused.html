@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Focused Car Overlay</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="focused">
+<div class="panel focused-panel">
+    <div class="accent-bar"></div>
+    <div class="focused-body">
+        <div class="car-num" id="carNum">#</div>
+        <div class="focused-id">
+            <h2 id="driverName">Piloto</h2>
+            <div class="sub">
+                <span class="focused-pos" id="pos">P1</span>
+                <span class="cls-chip" id="cls">GT3</span>
+                <span class="live-tag" id="penalty" style="display:none;">PENALTY</span>
+            </div>
+        </div>
+        <div class="focused-data">
+            <div class="fd-col"><div class="fd-label">LAP</div><div class="fd-value" id="lap">--</div></div>
+            <div class="fd-col"><div class="fd-label">BEST</div><div class="fd-value" id="best">--:--.---</div></div>
+            <div class="fd-col"><div class="fd-label">LAST</div><div class="fd-value" id="last">--:--.---</div></div>
+            <div class="fd-col"><div class="fd-label">GAP L</div><div class="fd-value" id="gapL">---</div></div>
+            <div class="fd-col"><div class="fd-label">GAP N</div><div class="fd-value" id="gapN">---</div></div>
+            <div class="fd-col"><div class="fd-label">km/h</div><div class="fd-value" id="speed">--</div></div>
+        </div>
+    </div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+function fmtLap(t) {
+    if (!(Number(t) > 0)) return "--:--.---";
+    const m = Math.floor(t / 60);
+    const s = t % 60;
+    return `${m}:${s.toFixed(3).padStart(6, '0')}`;
+}
+function fmtGap(g) {
+    if (!(Number(g) > 0)) return "---";
+    if (g < 60) return `+${g.toFixed(1)}`;
+    const m = Math.floor(g / 60), s = g % 60;
+    return `+${m}:${s.toFixed(3).padStart(6, '0')}`;
+}
+function set(id, text, visible) {
+    const el = document.getElementById(id);
+    if (el) {
+        el.textContent = text;
+        if (visible !== undefined) el.style.display = visible ? "" : "none";
+    }
+}
+
+async function tick() {
+    const f = await api("focused");
+    if (!f || !f.driver_name) {
+        set("driverName", "Esperando foco...");
+        return;
+    }
+    document.querySelector(".accent-bar").style.background = clsColor(f.car_class);
+    set("carNum", `#${f.dorsal || f.slot_id}`);
+    set("driverName", f.driver_name);
+    set("cls", clsShort(f.car_class));
+    document.getElementById("cls").style.background = clsColor(f.car_class);
+    set("pos", f.position_in_class > 0 ? `P${f.position_in_class}  |  #${f.position}` : `P${f.position || "--"}`);
+    set("lap", f.laps_completed || 0);
+    set("best", fmtLap(f.best_lap_time));
+    set("last", fmtLap(f.last_lap_time));
+    set("gapL", fmtGap(f.gap_leader));
+    set("gapN", fmtGap(f.gap_next));
+    set("speed", f.speed ? Math.round(f.speed) : "--");
+    set("penalty", "PENALTY", false);
+}
+setInterval(tick, 500);
+tick();
+</script>
+</body>
+</html>

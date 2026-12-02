@@ -1,0 +1,257 @@
+"""IncidentClassifier (port of broadcast/IncidentClassifier.h/cpp).
+
+The incident system exposes exactly ONE public concept: ACCIDENT, with a
+severity of LIGHT/MODERATE/SEVERE/CRITICAL. Everything the detectors produce
+(impact, off-track, spin, damage, mechanical, wheel loss, stopped) is treated
+as EVIDENCE that decides whether there is an accident and how severe it is.
+No other incident type is ever emitted. The recent-impact window and episode
+cooldown keep an ongoing incident from being re-emitted every frame.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, Optional
+
+from incidents import config as C
+from incidents.models import (DriverInfo, DriverStatus, GameState, Incident,
+                              IncidentType, Severity, Vector3, length)
+from incidents.score_engine import IncidentScoreEngine
+
+
+def _has_detached_state(d: DriverInfo) -> bool:
+    if d.has_detached_parts:
+        return True
+    for w in d.wheel_detached:
+        if w:
+            return True
+    return False
+
+
+def _dent_max_of(d: DriverInfo) -> int:
+    return max(d.dent_severity) if d.dent_severity else 0
+
+
+def _modifier_name(t: IncidentType) -> str:
+    names = {
+        IncidentType.IMPACT: "Impact",
+        IncidentType.OFF_TRACK: "Off-track",
+        IncidentType.MECHANICAL: "Mechanical",
+        IncidentType.SPIN: "Spin",
+        IncidentType.DAMAGE: "Damage",
+        IncidentType.STOPPED: "Stopped",
+        IncidentType.WHEEL_LOCK: "Wheel-lock",
+    }
+    return names.get(t, "")
+
+
+def _primary_rank(t: IncidentType) -> int:
+    if t == IncidentType.ACCIDENT:
+        return C.PRIMARY_PRIORITY_ACCIDENT
+    if t == IncidentType.OFF_TRACK:
+        return C.PRIMARY_PRIORITY_OFFTRACK
+    if t == IncidentType.MECHANICAL:
+        return C.PRIMARY_PRIORITY_MECHANICAL
+    return C.PRIMARY_PRIORITY_SPIN
+
+
+@dataclass
+class EmitStamp:
+    time: float = 0.0
+    rank: int = 0
+
+
+class IncidentClassifier:
+    def __init__(self) -> None:
+        self._last_emit: Dict[int, EmitStamp] = {}
+        self._score_engine = IncidentScoreEngine()
+
+    def reset(self) -> None:
+        self._last_emit.clear()
+
+    def reset_driver(self, driver_id: int) -> None:
+        self._last_emit.pop(driver_id, None)
+
+    def process(self, raw: List[Incident], state: GameState) -> List[Incident]:
+        out: List[Incident] = []
+        if not raw:
+            return out
+
+        drivers: Dict[int, DriverInfo] = {d.id: d for d in state.drivers}
+
+        raw = sorted(raw, key=lambda e: e.driver_id)
+
+        i = 0
+        while i < len(raw):
+            id_ = raw[i].driver_id
+            j = i
+            while j < len(raw) and raw[j].driver_id == id_:
+                j += 1
+
+            has_impact = False
+            has_raw_accident = False
+            has_off_track = False
+            has_mechanical = False
+            has_spin = False
+            has_damage = False
+            has_stopped = False
+            has_wheel_lock = False
+            is_car_contact = False
+            impact_mag = 0.0
+            impact_time = 0.0
+            spin_mag = 0.0
+            impact_pos = Vector3()
+            src: Optional[Incident] = None
+            src_type = IncidentType.UNKNOWN
+
+            for k in range(i, j):
+                e = raw[k]
+                if e.type in (IncidentType.IMPACT, IncidentType.ACCIDENT):
+                    has_impact = True
+                    if e.involved_drivers:
+                        is_car_contact = True
+                    if e.type == IncidentType.ACCIDENT:
+                        has_raw_accident = True
+                    if e.magnitude > impact_mag:
+                        impact_mag = e.magnitude
+                        if length(e.world_pos) > 0.0:
+                            impact_pos = e.world_pos
+                    if e.game_time > impact_time:
+                        impact_time = e.game_time
+                    if e.type == IncidentType.ACCIDENT or \
+                            (src_type != IncidentType.ACCIDENT and src is None):
+                        src = e
+                        src_type = e.type
+                elif e.type == IncidentType.OFF_TRACK:
+                    has_off_track = True
+                    if src is None:
+                        src = e
+                        src_type = e.type
+                elif e.type == IncidentType.MECHANICAL:
+                    has_mechanical = True
+                    if src is None:
+                        src = e
+                        src_type = e.type
+                elif e.type == IncidentType.SPIN:
+                    has_spin = True
+                    spin_mag = max(spin_mag, e.magnitude)
+                    if src is None:
+                        src = e
+                        src_type = e.type
+                elif e.type == IncidentType.DAMAGE:
+                    has_damage = True
+                    if src is None:
+                        src = e
+                        src_type = e.type
+                elif e.type == IncidentType.STOPPED:
+                    has_stopped = True
+                    if src is None:
+                        src = e
+                        src_type = e.type
+                elif e.type == IncidentType.WHEEL_LOCK:
+                    has_wheel_lock = True
+                    if src is None:
+                        src = e
+                        src_type = e.type
+
+            d: Optional[DriverInfo] = drivers.get(id_)
+
+            detached_state = d is not None and _has_detached_state(d)
+            strong_damage = d is not None and (
+                d.damage_accumulated_impact >= C.ACCIDENT_CORROBORATION_DAMAGE or
+                _dent_max_of(d) >= C.DAMAGE_DENT_SEVERE)
+            real_body_damage = d is not None and (
+                _dent_max_of(d) >= C.DAMAGE_DENT_SEVERE or _has_detached_state(d))
+            stopped_state = has_stopped or (d is not None and
+                d.speed < C.STOPPED_SPEED and not d.is_pitting and
+                d.status == DriverStatus.RUNNING)
+
+            primary = IncidentType.UNKNOWN
+            mag = 0.0
+            ignore_reason = None
+
+            if has_impact:
+                eligible = (has_raw_accident or is_car_contact or
+                            impact_mag >= C.IMPACT_LIGHT_MAX or
+                            (impact_mag >= C.IMPACT_MIN_MAGNITUDE and
+                             (strong_damage or detached_state or stopped_state)))
+                if eligible:
+                    primary = IncidentType.ACCIDENT
+                    mag = impact_mag
+                else:
+                    ignore_reason = "LIGHT_IMPACT_WITHOUT_ADDITIONAL_EVIDENCE"
+            elif has_spin and spin_mag >= C.SPIN_PRIMARY_MIN_MAGNITUDE and real_body_damage:
+                primary = IncidentType.ACCIDENT
+                mag = spin_mag
+
+            if primary == IncidentType.UNKNOWN:
+                if ignore_reason is None:
+                    if has_off_track:
+                        ignore_reason = "OFFTRACK_WITHOUT_IMPACT"
+                    elif has_mechanical:
+                        ignore_reason = "MECHANICAL_WITHOUT_IMPACT"
+                    elif has_spin:
+                        ignore_reason = "SPIN_WITHOUT_IMPACT"
+                    elif has_stopped:
+                        ignore_reason = "STOPPED_WITHOUT_IMPACT"
+                    else:
+                        ignore_reason = "NO_PRIMARY_EVENT"
+                i = j
+                continue
+
+            rank = _primary_rank(primary)
+            stamp = self._last_emit.get(id_)
+            if stamp is not None and \
+                    (state.game_time - stamp.time) < C.EPISODE_MIN_INTERVAL and \
+                    rank >= stamp.rank:
+                i = j
+                continue
+
+            inc = Incident()
+            inc.type = primary
+            inc.driver_id = id_
+            inc.game_time = impact_time if impact_time > 0.0 else (src.game_time if src else state.game_time)
+            inc.magnitude = mag
+            inc.active = True
+            if length(impact_pos) > 0.0:
+                inc.world_pos = impact_pos
+            elif d is not None:
+                inc.world_pos = d.world_pos
+            elif src is not None:
+                inc.world_pos = src.world_pos
+
+            if has_impact:
+                inc.modifiers.append(IncidentType.IMPACT)
+            if has_off_track:
+                inc.modifiers.append(IncidentType.OFF_TRACK)
+            if has_mechanical:
+                inc.modifiers.append(IncidentType.MECHANICAL)
+            if has_spin:
+                inc.modifiers.append(IncidentType.SPIN)
+            if has_damage:
+                inc.modifiers.append(IncidentType.DAMAGE)
+            if detached_state and IncidentType.DAMAGE not in inc.modifiers:
+                inc.modifiers.append(IncidentType.DAMAGE)
+            if has_stopped:
+                inc.modifiers.append(IncidentType.STOPPED)
+            if has_wheel_lock:
+                inc.modifiers.append(IncidentType.WHEEL_LOCK)
+
+            desc = "Accident"
+            if src and src.description and "Accident" not in src.description:
+                desc += f" ({src.description})"
+            if inc.modifiers:
+                desc += " +"
+                for m in inc.modifiers:
+                    desc += f" {_modifier_name(m)}"
+            inc.description = desc
+
+            res = self._score_engine.evaluate(inc, d, state)
+            inc.score = res.score
+            inc.severity = res.severity
+            inc.replay_priority = res.replay_priority
+
+            self._last_emit[id_] = EmitStamp(state.game_time, rank)
+            out.append(inc)
+            i = j
+
+        return out
