@@ -59,6 +59,7 @@ class EmitStamp:
     time: float = 0.0
     rank: int = 0
     impact_et: Optional[float] = None
+    recovered: bool = False
 
 
 class IncidentClassifier:
@@ -79,7 +80,7 @@ class IncidentClassifier:
         for driver_id in list(self._last_emit):
             d = drivers.get(driver_id)
             if d is not None and d.speed >= 40.0 and d.status == DriverStatus.RUNNING:
-                self._last_emit.pop(driver_id, None)
+                self._last_emit[driver_id].recovered = True
         if not raw:
             return out
 
@@ -209,7 +210,7 @@ class IncidentClassifier:
             # A fresh physical impact is still eligible (including secondary collisions).
             impact_et = max((e.game_time for e in raw[i:j]
                              if e.type == IncidentType.IMPACT), default=None)
-            if stamp is not None and d is not None and d.speed < 40.0:
+            if stamp is not None and not stamp.recovered:
                 fresh_impact = impact_et is not None and (
                     impact_et > stamp.time + C.IMPACT_HYSTERESIS_SECONDS
                     if stamp.impact_et is None else
@@ -217,6 +218,11 @@ class IncidentClassifier:
                 if not fresh_impact:
                     i = j
                     continue
+            if (stamp is not None and impact_et is not None and
+                    stamp.impact_et is not None and
+                    impact_et <= stamp.impact_et + C.IMPACT_HYSTERESIS_SECONDS):
+                i = j
+                continue
             if stamp is not None and \
                     (state.game_time - stamp.time) < C.EPISODE_MIN_INTERVAL and \
                     rank >= stamp.rank:
