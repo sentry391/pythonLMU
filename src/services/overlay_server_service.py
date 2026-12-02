@@ -20,7 +20,7 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
     
     # Rate limiting - class variables shared across instances
     _rate_limit_store: Dict[str, List[float]] = defaultdict(list)
-    _cache: Dict[str, Tuple[Dict, float]] = {}
+    _cache: Dict[str, Tuple[bytes, float]] = {}
     _cache_lock = threading.RLock()
     _cache_ttl: float = 0.5  # segundos
     _rate_limit_per_second: int = 30
@@ -65,7 +65,7 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
         return None
     
     @classmethod
-    def _get_cached(cls, key: str) -> Optional[Dict]:
+    def _get_cached(cls, key: str) -> Optional[bytes]:
         """Get cached response."""
         with cls._cache_lock:
             entry = cls._cache.get(key)
@@ -77,7 +77,7 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
         return None
 
     @classmethod
-    def _set_cached(cls, key: str, data: Dict):
+    def _set_cached(cls, key: str, data: bytes):
         with cls._cache_lock:
             cls._cache[key] = (data, time())
 
@@ -111,29 +111,25 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
         if path.startswith('/api/'):
             cache_key = path
 
-            # Check cache
-            cached = self._get_cached(cache_key)
-            if cached is not None:
-                self._send_json(cached)
-                return
-
-            # Get data from server
-            if path == '/api/standings':
-                data = self.server.standings_data
-            elif path == '/api/session':
-                data = self.server.session_data
-            elif path == '/api/focused':
-                data = self.server.focused_car_data
-            elif path == '/api/events':
-                data = self.server.events_data
-            else:
+            # Keep snapshot selection and cache population atomic with updates.
+            with self._cache_lock:
+                cached = self._get_cached(cache_key)
+                if cached is None:
+                    endpoints = {
+                        '/api/standings': 'standings_data',
+                        '/api/session': 'session_data',
+                        '/api/focused': 'focused_car_data',
+                        '/api/events': 'events_data',
+                    }
+                    attribute = endpoints.get(path)
+                    if attribute is not None:
+                        data = getattr(self.server, attribute)
+                        cached = json.dumps(data if data is not None else {}, default=str).encode("utf-8")
+                        self._set_cached(cache_key, cached)
+            if cached is None:
                 self._send_text("Not Found", 404)
                 return
-
-            # Cache and send response
-            if data is not None:
-                self._set_cached(cache_key, data)
-            self._send_json(data or {})
+            self._send_json(cached)
             return
 
         # Serve static overlay pages (HTML/CSS/JS) from the overlays_web folder
@@ -214,7 +210,7 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', origin)
         self.end_headers()
         try:
-            self.wfile.write(json.dumps(data, default=str).encode())
+            self.wfile.write(data if isinstance(data, bytes) else json.dumps(data, default=str).encode())
         except Exception as e:
             logger.error(f"[OverlayServer] JSON serialization error: {e}")
             self.wfile.write(b'{}')
@@ -286,31 +282,43 @@ class OverlayServerService:
     
     def update_standings(self, data: dict):
         """Update standings data and invalidate cache"""
-        self._standings_data = data
-        if self._server is not None:
-            self._server.standings_data = data
-        OverlayRequestHandler.invalidate_cache("/api/standings")
+        with OverlayRequestHandler._cache_lock:
+            if self._standings_data == data:
+                return
+            self._standings_data = data
+            if self._server is not None:
+                self._server.standings_data = data
+            OverlayRequestHandler.invalidate_cache("/api/standings")
     
     def update_session(self, data: dict):
         """Update session data and invalidate cache"""
-        self._session_data = data
-        if self._server is not None:
-            self._server.session_data = data
-        OverlayRequestHandler.invalidate_cache("/api/session")
+        with OverlayRequestHandler._cache_lock:
+            if self._session_data == data:
+                return
+            self._session_data = data
+            if self._server is not None:
+                self._server.session_data = data
+            OverlayRequestHandler.invalidate_cache("/api/session")
     
     def update_focused_car(self, data: dict):
         """Update focused car data and invalidate cache"""
-        self._focused_car_data = data
-        if self._server is not None:
-            self._server.focused_car_data = data
-        OverlayRequestHandler.invalidate_cache("/api/focused")
+        with OverlayRequestHandler._cache_lock:
+            if self._focused_car_data == data:
+                return
+            self._focused_car_data = data
+            if self._server is not None:
+                self._server.focused_car_data = data
+            OverlayRequestHandler.invalidate_cache("/api/focused")
     
     def update_events(self, data: list):
         """Update events data and invalidate cache"""
-        self._events_data = data
-        if self._server is not None:
-            self._server.events_data = data
-        OverlayRequestHandler.invalidate_cache("/api/events")
+        with OverlayRequestHandler._cache_lock:
+            if self._events_data == data:
+                return
+            self._events_data = data
+            if self._server is not None:
+                self._server.events_data = data
+            OverlayRequestHandler.invalidate_cache("/api/events")
     
     def get_cache_stats(self) -> dict:
         """Get cache statistics"""
