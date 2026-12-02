@@ -313,12 +313,28 @@ class CameraAutopilot:
             self._thread = None
         logger.info("[CameraAutopilot] Stopped")
     
+    def _automatic_camera_allowed(self) -> bool:
+        """Automatic decisions require confirmed live mode when supported."""
+        if self._paused:
+            return False
+        try:
+            status = getattr(self._client, "get_replay_status", None)
+            if callable(status):
+                return status() is False
+            legacy = getattr(self._client, "is_replay_active", None)
+            return not legacy() if callable(legacy) else True
+        except Exception:
+            return False
+
     def _run_loop_sync(self):
         """Synchronous version for threading"""
         logger.info("[CameraAutopilot] _run_loop_sync started")
         
         while self._active:
             try:
+                if not self._automatic_camera_allowed():
+                    time.sleep(self._switch_interval)
+                    continue
                 logger.info("[CameraAutopilot] Loop iteration")
                 
                 situation = self._analyze_situation()
@@ -336,7 +352,8 @@ class CameraAutopilot:
                 
                 # Switch if: minimum cooldown passed AND camera is different
                 if (elapsed > self._min_switch_cooldown and camera != self._current_camera
-                        and not self._sporting_camera_hold(situation)):
+                        and not self._sporting_camera_hold(situation)
+                        and self._automatic_camera_allowed()):
                     logger.info(f"[CameraAutopilot] Switching: {self._current_camera} -> {camera}")
                     self._switch_camera(camera)
                 else:
@@ -647,28 +664,19 @@ class CameraAutopilot:
         
         while self._active:
             try:
-                # Evaluate previous decision if exists
+                if not self._automatic_camera_allowed():
+                    self._current_decision = None
+                    time.sleep(self._switch_interval)
+                    continue
+
                 if self._current_decision:
                     self._evaluate_current_decision()
-                
+
                 cars = self._race_data.get_latest_race_data()
                 if not cars:
                     time.sleep(self._switch_interval)
                     continue
-                
-                # Check if in replay mode - skip ML decisions during replay
-                is_replay = False
-                try:
-                    is_replay = self._client.is_replay_active()
-                except Exception:
-                    pass
-                
-                # Skip if paused (during replay)
-                if self._paused:
-                    logger.info("[CameraAutopilot] Skipping decision (paused for replay)")
-                    time.sleep(self._switch_interval)
-                    continue
-                
+
                 features = self._extract_features(cars)
                 
                 # Add time since last change to features
@@ -682,12 +690,13 @@ class CameraAutopilot:
                 # Check time since last change (minimum cooldown seconds)
                 time_since_change = time.time() - self._last_camera_change_time
                 if (time_since_change >= self._min_switch_cooldown and camera != self._current_camera
-                        and not self._sporting_camera_hold(self._analyze_situation())):
+                        and not self._sporting_camera_hold(self._analyze_situation())
+                        and self._automatic_camera_allowed()):
                     self._switch_camera(camera)
                     self._last_camera_change_time = time.time()
                     
                     # Don't record decisions during replay
-                    if not is_replay:
+                    if self._automatic_camera_allowed():
                         self._record_decision(
                             camera=camera,
                             features=features,
