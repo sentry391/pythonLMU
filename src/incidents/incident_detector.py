@@ -39,6 +39,7 @@ class IncidentDetector:
         self._min_interval = 5.0
         self._next_id = 1
         self._game_time = 0.0
+        self._session_key = None
 
         self._last_phase = -1
         self._first_call = True
@@ -77,7 +78,20 @@ class IncidentDetector:
         self._classifier.reset()
         self._next_id = 1
 
+    def reseed(self) -> None:
+        """Reset frame references after replay, retaining episode deduplication."""
+        self._history.clear()
+        for det in self._detectors:
+            det.reset()
+        self._grace_frame = True
+
     def analyze(self, state: GameState) -> List[Incident]:
+        session_key = (state.track_name, state.session)
+        if ((self._session_key is not None and session_key != self._session_key)
+                or state.game_time < self._game_time - 0.5):
+            self._reset_detection_state()
+            self._last_phase = -1
+        self._session_key = session_key
         self._game_time = state.game_time
         phase = state.game_phase
 
@@ -117,6 +131,12 @@ class IncidentDetector:
         raw: List[Incident] = []
 
         for d in state.drivers:
+            if (d.is_pitting or d.in_garage_stall or d.pit_state in (2, 3, 4)
+                    or d.is_pace_car):
+                self._history.pop(d.id, None)
+                for det in self._detectors:
+                    det.reset_driver(d.id)
+                continue
             hist = self._history.setdefault(d.id, CarHistory())
 
             hist.snapshots.append(Snapshot(state.game_time, d.speed, d.position, d.gap_leader))
