@@ -265,3 +265,28 @@ def test_overtake_pace_records_each_completed_lap_once():
     assert predictor.get_average_pace(1) == 110.0
     predictor.reset_gap_history()
     assert predictor.get_average_pace(1) == 0.0
+
+
+def test_pack_tracks_all_close_same_class_rivals():
+    tracker = BattleTracker()
+    cars = [car(1, 1, 0), car(2, 2, 0.2), car(3, 3, 0.4), car(4, 4, 0.7)]
+    cars[1].car_class_raw = "GT3"
+    tracker.update_battles(cars)
+    assert [tracker.get_pack_size(i) for i in (1, 3, 4)] == [3, 3, 3]
+    assert tracker.get_pack_size(2) == 1
+    cars[3].time_behind_leader = 5.0
+    tracker.update_battles(cars)
+    assert [tracker.get_pack_size(i) for i in (1, 3, 4)] == [2, 2, 1]
+    tracker.update_battles([])
+    assert tracker.get_pack_size(1) == 0
+
+
+def test_pack_protects_shot_even_without_pair():
+    from autopilot.driver_autopilot_core import DriverAutopilotCore
+    tracker = BattleTracker()
+    cars = [car(1, 1, 0), car(2, 2, 0.8), car(3, 3, 1.0)]
+    tracker.update_battles(cars)
+    assert tracker.get_battle_for_car(1) is None
+    pilot = SimpleNamespace(_use_enhanced=True, _battle_tracker=tracker,
+                            _overtake_predictor=None, get_cars_from_buffer=lambda: cars)
+    assert DriverAutopilotCore._sporting_shot_minimum(pilot, 1) == 18.0
