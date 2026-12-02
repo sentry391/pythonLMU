@@ -1,0 +1,41 @@
+name: Package Windows beta
+on:
+  workflow_run:
+    workflows: ["Windows tests"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Create source distribution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '2.1.0-beta.1'
+          $short = (git rev-parse --short HEAD).Trim()
+          $name = "pythonLMU-$version-$short"
+          $paths = @('src','config','scripts','README.md','MANUAL.md','ARCHITECTURE.md','README_AUTONOMOUS.md','PYTHON_3.12_SETUP.md','CHANGELOG.md','requirements.txt','requirements-lite.txt','install.bat','start.bat','start_mock.bat','start_autonomous.bat')
+          foreach ($path in $paths) {
+            if (!(Test-Path $path)) { throw "Missing distribution path: $path" }
+          }
+          git archive --format=zip --prefix="$name/" --output="$name.zip" HEAD -- $paths
+          if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
+          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name.zip" | Set-Content "$name.zip.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pythonLMU-windows-beta
+          path: |
+            pythonLMU-*.zip
+            pythonLMU-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
