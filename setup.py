@@ -5,11 +5,11 @@ setup(
     name="lmu-broadcasting",
     version="2.0.0",  # Updated: Professional TV Style release
     description="LMU Broadcasting System - Professional TV Style with AI Autopilots",
-    long_description=open("ARCHITECTURE.md").read(),
+    long_description=open("ARCHITECTURE.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",
     author="LMU Broadcasting Team",
     packages=find_packages(),
-    python_requires=">=3.12",
+    python_requires=">=3.12,<3.13",
     install_requires=[
         "imgui_bundle>=1.92.4",
         "PyQt6>=6.6.0",
@@ -23,7 +23,7 @@ setup(
         "seaborn>=0.12.0",
     ],
     extras_require={
-        "dev": ["pytest>=7.0.0", "pytest-asyncio>=0.21.0"],
+        "dev": ["pytest>=7.0.0", "pytest-asyncio>=0.21.0", "pytest-timeout>=2.2"],
     },
     entry_points={
         "console_scripts": [
