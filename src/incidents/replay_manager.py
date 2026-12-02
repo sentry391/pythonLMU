@@ -43,6 +43,8 @@ class ReplayIncidentEvent:
     priority: float = 0.0
     apply_lead_in: bool = True
     max_editorial_age: Optional[float] = None
+    automatic_duration: Optional[float] = None
+    automatic_lead_in: Optional[float] = None
 
     @classmethod
     def from_incident(cls, incident, driver_name=''):
@@ -50,11 +52,15 @@ class ReplayIncidentEvent:
         # Editorial freshness is independent of technical replay history.
         age = {Severity.LIGHT: 15.0, Severity.MODERATE: 30.0,
                Severity.SEVERE: 45.0, Severity.CRITICAL: 60.0}.get(incident.severity, 30.0)
+        lead, duration = {Severity.LIGHT: (3.0, 7.0), Severity.MODERATE: (4.0, 10.0),
+                          Severity.SEVERE: (5.0, 14.0), Severity.CRITICAL: (6.0, 18.0)}.get(incident.severity, (4.0, 10.0))
         if incident.involved_drivers:
             age = max(age, 60.0)
+            lead, duration = 7.0, 20.0
         return cls(driver_id=incident.driver_id, game_time=incident.game_time,
                    driver_name=driver_name, priority=incident.replay_priority,
-                   max_editorial_age=age)
+                   max_editorial_age=age, automatic_duration=duration,
+                   automatic_lead_in=lead)
 
 
 # Callbacks invoked by the state machine to control the actual game.
@@ -88,6 +94,8 @@ class ReplayManager:
         self._startup_timer = 0.0
         self._current_game_time = 0.0
         self._pre_replay_game_time = 0.0
+        self._active_duration = 10.0
+        self._active_lead_in = 5.0
         self._queue: Deque[ReplayIncidentEvent] = deque()
 
         self._current_event = ReplayIncidentEvent()
@@ -138,6 +146,9 @@ class ReplayManager:
 
     def get_timer(self) -> float:
         return self._timer
+
+    def get_active_duration(self) -> float:
+        return self._active_duration
 
     def get_cooldown_remaining(self) -> float:
         return self._cooldown_timer
@@ -339,8 +350,7 @@ class ReplayManager:
                 self._abort_startup()
                 return
             if self._timer >= SEEK_DELAY:
-                manual = not self._current_event.apply_lead_in
-                lead_in = 0.0 if manual else max(self._config.offset_seconds, 0.0)
+                lead_in = self._active_lead_in
                 target_time = max(0.0, self._current_event.game_time - lead_in)
                 latest = self._current_game_time
                 earliest = max(0.0, self._current_game_time - self._config.max_replay_depth)
@@ -412,7 +422,7 @@ class ReplayManager:
                     self._return_to_live()
                     return
 
-            if self._timer >= self._config.duration_seconds:
+            if self._timer >= self._active_duration:
                 self._return_to_live()
 
         elif self._state == ReplayState.RETURNING_TO_LIVE:
@@ -436,6 +446,7 @@ class ReplayManager:
     def _begin_replay(self, event: ReplayIncidentEvent) -> None:
         with self._lock:
             self._current_event = event
+            self._active_duration, self._active_lead_in = self._event_timing(event)
             self._pre_replay_game_time = self._current_game_time
             self._replay_retry_count = 0
             self._return_to_live_retry_count = 0
@@ -546,6 +557,15 @@ class ReplayManager:
     def _return_to_live(self) -> None:
         self._set_state(ReplayState.RETURNING_TO_LIVE)
 
+    def _event_timing(self, event: ReplayIncidentEvent):
+        """Freeze a replay plan; manual events retain operator-selected timing."""
+        duration = self._config.duration_seconds
+        lead = self._config.offset_seconds if event.apply_lead_in else 0.0
+        if self._config.adaptive_timing and event.automatic_duration is not None:
+            duration = event.automatic_duration
+            lead = event.automatic_lead_in or 0.0
+        return max(0.0, duration), max(0.0, lead)
+
     def _process_queue(self) -> None:
         with self._lock:
             while self._queue:
@@ -562,7 +582,14 @@ class ReplayManager:
                         # Keep a not-yet-reached event queued until the live clock catches up.
                         self._queue.appendleft(event)
                         return
-                target = max(0.0, event.game_time - max(0.0, self._config.offset_seconds))
+                duration, lead = self._event_timing(event)
+                target = max(0.0, event.game_time - lead)
+                if event.automatic_duration is not None and self._config.adaptive_timing:
+                    # Do not request footage newer than the confirmed live clock.
+                    # Retain this event until the desired aftermath exists.
+                    if target + duration > self._current_game_time:
+                        self._queue.appendleft(event)
+                        return
                 earliest = max(0.0, self._current_game_time - self._config.max_replay_depth)
                 if target < earliest:
                     logger.info("[Replay] Discarded incident outside replay history: slot=%s time=%s",
