@@ -6,7 +6,7 @@ import threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from typing import Optional, Dict, List, Tuple
 from collections import defaultdict
-from time import time
+from time import monotonic as time
 from loguru import logger
 import json
 from urllib.parse import unquote, urlparse
@@ -21,6 +21,7 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
     # Rate limiting - class variables shared across instances
     _rate_limit_store: Dict[str, List[float]] = defaultdict(list)
     _cache: Dict[str, Tuple[Dict, float]] = {}
+    _cache_lock = threading.RLock()
     _cache_ttl: float = 0.5  # segundos
     _rate_limit_per_second: int = 30
     
@@ -65,27 +66,29 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
     
     @classmethod
     def _get_cached(cls, key: str) -> Optional[Dict]:
-        """Get cached response"""
-        if key in cls._cache:
-            data, timestamp = cls._cache[key]
-            if time() - timestamp < cls._cache_ttl:
-                return data
-            del cls._cache[key]
+        """Get cached response."""
+        with cls._cache_lock:
+            entry = cls._cache.get(key)
+            if entry is not None:
+                data, timestamp = entry
+                if time() - timestamp < cls._cache_ttl:
+                    return data
+                cls._cache.pop(key, None)
         return None
-    
+
     @classmethod
     def _set_cached(cls, key: str, data: Dict):
-        """Cache response"""
-        cls._cache[key] = (data, time())
-    
+        with cls._cache_lock:
+            cls._cache[key] = (data, time())
+
     @classmethod
     def invalidate_cache(cls, key: str = None):
-        """Invalidate cache for specific key or all"""
-        if key:
-            cls._cache.pop(key, None)
-        else:
-            cls._cache.clear()
-    
+        with cls._cache_lock:
+            if key:
+                cls._cache.pop(key, None)
+            else:
+                cls._cache.clear()
+
     def do_GET(self):
         """Handle GET requests with rate limiting"""
         client_ip = self.client_address[0]
@@ -106,7 +109,7 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path.startswith('/api/'):
-            cache_key = f"{client_ip}:{path}"
+            cache_key = path
 
             # Check cache
             cached = self._get_cached(cache_key)
@@ -256,6 +259,7 @@ class OverlayServerService:
         if self._server:
             return
         
+        OverlayRequestHandler.invalidate_cache()
         # Create server with custom handler
         self._server = HTTPServer((self._host, self._port), OverlayRequestHandler)
         self._server.standings_data = self._standings_data
@@ -285,28 +289,28 @@ class OverlayServerService:
         self._standings_data = data
         if self._server is not None:
             self._server.standings_data = data
-        OverlayRequestHandler.invalidate_cache()  # Clear all cache on data update
+        OverlayRequestHandler.invalidate_cache("/api/standings")
     
     def update_session(self, data: dict):
         """Update session data and invalidate cache"""
         self._session_data = data
         if self._server is not None:
             self._server.session_data = data
-        OverlayRequestHandler.invalidate_cache()
+        OverlayRequestHandler.invalidate_cache("/api/session")
     
     def update_focused_car(self, data: dict):
         """Update focused car data and invalidate cache"""
         self._focused_car_data = data
         if self._server is not None:
             self._server.focused_car_data = data
-        OverlayRequestHandler.invalidate_cache()
+        OverlayRequestHandler.invalidate_cache("/api/focused")
     
     def update_events(self, data: list):
         """Update events data and invalidate cache"""
         self._events_data = data
         if self._server is not None:
             self._server.events_data = data
-        OverlayRequestHandler.invalidate_cache()
+        OverlayRequestHandler.invalidate_cache("/api/events")
     
     def get_cache_stats(self) -> dict:
         """Get cache statistics"""
