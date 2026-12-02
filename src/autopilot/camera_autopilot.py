@@ -335,7 +335,8 @@ class CameraAutopilot:
                     continue
                 
                 # Switch if: minimum cooldown passed AND camera is different
-                if elapsed > self._min_switch_cooldown and camera != self._current_camera:
+                if (elapsed > self._min_switch_cooldown and camera != self._current_camera
+                        and not self._sporting_camera_hold(situation)):
                     logger.info(f"[CameraAutopilot] Switching: {self._current_camera} -> {camera}")
                     self._switch_camera(camera)
                 else:
@@ -526,6 +527,24 @@ class CameraAutopilot:
         
         return selected
     
+    def _sporting_camera_hold(self, situation: str) -> bool:
+        """Keep the current angle during an early protected sporting shot."""
+        if situation in ("incident", "fcy", "pit_stop"):
+            return False
+        director = self._driver_autopilot
+        if director is None or not getattr(director, "is_active", False):
+            return False
+        slot_id = getattr(director, "last_focus_slot", None)
+        protection = getattr(director, "_sporting_shot_minimum", None)
+        if slot_id is None or not callable(protection):
+            return False
+        try:
+            elapsed = (datetime.now() - self._last_switch_time).total_seconds()
+            return elapsed < protection(slot_id)
+        except Exception as exc:
+            logger.debug(f"[CameraAutopilot] Sporting hold unavailable: {exc}")
+            return False
+
     def _switch_camera(self, camera: str):
         """Switch to a different camera"""
         # CIRCUITO (ID 4) should have cycle=true, others cycle=false
@@ -662,7 +681,8 @@ class CameraAutopilot:
                 
                 # Check time since last change (minimum cooldown seconds)
                 time_since_change = time.time() - self._last_camera_change_time
-                if time_since_change >= self._min_switch_cooldown and camera != self._current_camera:
+                if (time_since_change >= self._min_switch_cooldown and camera != self._current_camera
+                        and not self._sporting_camera_hold(self._analyze_situation())):
                     self._switch_camera(camera)
                     self._last_camera_change_time = time.time()
                     
