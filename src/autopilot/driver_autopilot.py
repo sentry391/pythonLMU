@@ -1056,7 +1056,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 
                 # Wait interval
                 interval = self._get_next_interval()
-                self._stop_event.wait(interval)
+                self._wait_for_next_decision(interval)
                 
             except Exception as e:
                 logger.error(f"[DriverAutopilot] Error: {e}")
@@ -1079,7 +1079,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     if elapsed < self._interval and not self._current_focus_in_pits():
                         # Still in minimum interval, just sleep and continue
                         remaining = self._interval - elapsed
-                        self._stop_event.wait(min(remaining, self._interval))
+                        self._wait_for_next_decision(min(remaining, self._interval))
                         continue
                 
                 # Check pinned car first
@@ -1185,13 +1185,13 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     current_score = 0
                     
                     # Check if current focused car is pitting - force switch if in boxes
-                    current_car_is_pitting = False
+                    current_car_is_pitting = self._current_focus_in_pits()
                     if self._last_focus_slot and self._last_focus_slot > 0:
                         # Get current car data
                         cars_all = self.get_cars_from_buffer()
                         for c in cars_all:
                             if c.slot_id == self._last_focus_slot:
-                                current_car_is_pitting = self._is_pit_or_garage(c)
+                                current_car_is_pitting = current_car_is_pitting or self._is_pit_or_garage(c)
                                 break
                         
                         for c in candidates:
@@ -1220,7 +1220,9 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                             [(c.slot_id, round(c.score, 2)) for c in candidates[:5]],
                         )
                         self._save_previous_state()
-                        self._focus_on_car(candidate.slot_id)
+                        if not self._focus_sporting_candidate(candidate.slot_id):
+                            self._stop_event.wait(0.5)
+                            continue
                         
                         # Don't record ML decisions during replay
                         try:
@@ -1235,7 +1237,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 # gaps, stopped cars) and duplicate shared-memory detection are off.
                 
                 interval = self._get_next_interval()
-                self._stop_event.wait(interval)
+                self._wait_for_next_decision(interval)
                 
             except Exception as e:
                 logger.error(f"[DriverAutopilot] Error: {e}")
@@ -1487,6 +1489,27 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 and not self._is_pit_or_garage(c)
                 and not getattr(c, 'is_out_of_race', False)
                 and not getattr(c, 'disconnected', False)]
+
+    def _wait_for_next_decision(self, interval: float):
+        """Interrupt normal shot timing for a pit entry using cached race data.
+
+        No REST requests, scoring or ML inference are performed during this wait.
+        A car already in the pits at the start of the wait does not cause a
+        busy loop when no alternative is available.
+        """
+        deadline = time.monotonic() + max(0.0, interval)
+        was_in_pits = self._current_focus_in_pits()
+        while not self._stop_event.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or self._stop_event.wait(min(0.5, remaining)):
+                return
+            in_pits = self._current_focus_in_pits()
+            if (in_pits and not was_in_pits
+                    and not self._pinned_car.is_pinned
+                    and not self._impact_detected):
+                logger.info("[DriverAutopilot] Pit entry detected during shot; reconsidering focus")
+                return
+            was_in_pits = in_pits
 
     def _current_focus_in_pits(self) -> bool:
         if self._last_focus_slot is None:
