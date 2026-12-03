@@ -1069,14 +1069,14 @@ def main():
             logger.info("[Backend] LMU no detectado - usando modo demo")
 
     backend = BroadcastBackend(mock=use_mock)
-    backend.start()
-    from ui.imgui_dashboard import ImGuiDashboard
-
-    dashboard = ImGuiDashboard(backend)
     try:
+        backend.start()
+        from ui.imgui_dashboard import ImGuiDashboard
+        dashboard = ImGuiDashboard(backend)
         dashboard.run()
     except Exception:
-        logger.exception("[ImGui] Dashboard rule")
+        logger.exception("[ImGui] Dashboard startup/runtime failed")
+        raise
     finally:
         backend.stop()
 
