@@ -1,39 +1,25 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-
-echo.
-echo ========================================
-echo LMU Broadcasting - Python Version (ImGui)
-echo ========================================
-echo.
-echo Auto-detect: if LMU is running it connects,
-echo otherwise it falls back to DEMO data automatically.
-echo (or force demo with start_mock.bat)
-echo.
-
-REM Launch standalone executable if built, otherwise fall back to Python
-if exist "dist\LMUBroadcasting.exe" (
-    echo Starting LMU Broadcasting ^(standalone^)...
-    start "" "dist\LMUBroadcasting.exe"
-    pause
-    exit /b 0
-)
-
+if not exist "logs" mkdir "logs"
+set "START_LOG=logs\startup_imgui.log"
+echo LMU Broadcasting - starting
 call "%~dp0find_python.bat"
 if errorlevel 1 goto failed
-%LMU_PY% -m pip check
+%LMU_PY% -c "import sys; print('Python:', sys.executable, sys.version)" > "%START_LOG%" 2>&1
 if errorlevel 1 goto failed
-%LMU_PY% -c "import imgui_bundle, requests, websockets, loguru, numpy, sklearn"
+%LMU_PY% -c "import src.main_imgui; import ui.imgui_dashboard; print('Application imports OK')" >> "%START_LOG%" 2>&1
 if errorlevel 1 goto failed
-echo.
-echo Starting LMU Broadcasting...
-%LMU_PY% -m src.main_imgui
-
+if /i "%~1"=="--check" goto success
+echo Startup log: %START_LOG%
+%LMU_PY% -X faulthandler -u -m src.main_imgui %* >> "%START_LOG%" 2>&1
 if errorlevel 1 goto failed
-pause
+:success
+if /i "%~1"=="--check" type "%START_LOG%"
+if not defined LMU_NO_PAUSE pause
 exit /b 0
-
 :failed
-echo Startup failed. Run install.bat if dependencies are missing.
-pause
+if exist "%START_LOG%" type "%START_LOG%"
+echo Startup failed. See %START_LOG% for details.
+if not defined LMU_NO_PAUSE pause
 exit /b 1
