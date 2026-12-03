@@ -22,6 +22,13 @@ jobs:
           python -m pip check
       - name: Check syntax
         run: python -m compileall -q src tests
+      - name: Check Windows batch launchers
+        shell: cmd
+        run: |
+          set LMU_NO_PAUSE=1
+          call start.bat --check || exit /b 1
+          call start_mock.bat --check || exit /b 1
+          call start_autonomous.bat --check || exit /b 1
       - name: Run offline tests
         run: python -m pytest -m "not network and not skip_ci" --junitxml=test-results.xml
       - name: Upload test results
