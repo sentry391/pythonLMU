@@ -4,15 +4,16 @@ Python broadcasting system for Le Mans Ultimate with ImGui, autonomous camera an
 
 ## Windows / Python 3.12
 
-Run `install.bat` once after cloning the repository, and again whenever the dependencies change. Python 3.12 must be installed with the Windows Python launcher.
+Run `install.bat` once after cloning the repository, and again whenever the dependencies change. Python 3.12 (64-bit) must be installed. The installer creates a local `.venv` and all launchers prefer it. The Windows Python launcher or a compatible `python` on PATH can bootstrap the environment.
 
-Then launch `start.bat` for the ImGui dashboard, `start_mock.bat` for DEMO, or `start_autonomous.bat` for autonomous mode. The normal launch scripts do not install or upgrade packages.
+Then launch `start.bat` for the ImGui dashboard, `start_mock.bat` for DEMO, or `start_autonomous.bat` for autonomous mode. The normal launch scripts do not install or upgrade packages. If the GUI fails, inspect `logs/startup_imgui.log`. Run `start.bat --check` to verify imports without opening the GUI.
 
 Manual equivalent:
 
 ```bat
-py -3.12 -m pip install -r requirements.txt
-py -3.12 -m src.main_imgui
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m src.main_imgui
 ```
 
 ## Lightweight installation (experimental)
@@ -26,7 +27,7 @@ py -3.12 -m venv .venv-lite
 .venv-lite\Scripts\python.exe -m src.main_imgui --mock
 ```
 
-Remove `--mock` to use automatic LMU detection. The lightweight profile retains scikit-learn and conventional sporting decisions but does not support PyTorch-based LSTM inference or training, legacy Qt hosts, or graphical learning reports. Install the full profile if those features are needed. The existing `install.bat` remains the full installation. The regular batch launchers use the Windows Python launcher, so use the explicit virtual environment executable for an isolated lightweight installation. The independent Windows CI job checks imports and selected offline tests without PyTorch, PyQt6, matplotlib and seaborn; actual GUI rendering and live LMU operation still require manual validation.
+Remove `--mock` to use automatic LMU detection. The lightweight profile retains scikit-learn and conventional sporting decisions but does not support PyTorch-based LSTM inference or training, legacy Qt hosts, or graphical learning reports. Install the full profile if those features are needed. The existing `install.bat` remains the full installation. You can also use `install.bat --lite` in a fresh project folder to create a lightweight `.venv` used by the regular launchers. Use the explicit `.venv-lite` executable if following the separate environment example above. The independent Windows CI job checks imports and selected offline tests without PyTorch, PyQt6, matplotlib and seaborn; actual GUI rendering and live LMU operation still require manual validation.
 
 ## Further documentation
 
