@@ -590,6 +590,11 @@ class CameraAutopilot:
         if director is None or not getattr(director, "is_active", False):
             return False
         slot_id = getattr(director, "last_focus_slot", None)
+        timed = getattr(director, "_timed_protection_remaining", None)
+        if callable(timed):
+            remaining = timed(slot_id)
+            if isinstance(remaining, (int, float)):
+                return remaining > 0
         protection = getattr(director, "_sporting_shot_minimum", None)
         if slot_id is None or not callable(protection):
             return False
