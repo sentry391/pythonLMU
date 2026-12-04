@@ -61,3 +61,46 @@ def test_opt_in_and_race_only(tmp_path):
     recorder.close()
     assert recorder.total_samples == 0
     assert not list(tmp_path.glob("*.json"))
+
+
+def test_retirement_does_not_create_false_position_gain(tmp_path):
+    recorder = LSTMTrainingRecorder(tmp_path)
+    recorder.set_enabled(True)
+    for t in range(1, 41):
+        cars = [RaceCar(slot_id=1, driver_name="A", position=2 if t <= 34 else 1,
+                        car_class_raw="Hypercar", speed=200, lap_distance=1000)]
+        if t <= 34:
+            cars.append(RaceCar(slot_id=2, driver_name="B", position=1,
+                                car_class_raw="Hypercar", speed=200, lap_distance=1050))
+        recorder.observe(cars, SessionInfo(session="RACE", current_event_time=t,
+                                           game_phase=5, track_name="Spa"), True)
+    assert recorder.total_samples == 0
+
+
+def test_pit_entry_detected_from_sector_even_without_pitting_flag(tmp_path):
+    recorder = LSTMTrainingRecorder(tmp_path)
+    recorder.set_enabled(True)
+    for t in range(1, 41):
+        car = RaceCar(slot_id=1, driver_name="A", position=2,
+                      car_class_raw="Hypercar", speed=200, lap_distance=1000,
+                      sector="PIT" if t == 35 else "S1")
+        recorder.observe([car], SessionInfo(session="RACE", current_event_time=t,
+                                            game_phase=5, track_name="Spa"), True)
+    recorder.close()
+    samples = json.loads(next(tmp_path.glob("*.json")).read_text(encoding="utf-8"))
+    assert samples[0]["outcome"]["pitted"] is True
+
+
+def test_yellow_and_missing_seconds_invalidate_pending(tmp_path):
+    for interruption in ("yellow", "gap"):
+        recorder = LSTMTrainingRecorder(tmp_path / interruption)
+        recorder.set_enabled(True)
+        for t in range(1, 41):
+            if interruption == "gap" and t == 34:
+                continue
+            car = RaceCar(slot_id=1, driver_name="A", position=2,
+                          car_class_raw="Hypercar", speed=200, lap_distance=1000)
+            recorder.observe([car], SessionInfo(session="RACE", current_event_time=t,
+                             game_phase=5, track_name="Spa",
+                             yellow_flag_state="Pending" if interruption == "yellow" and t == 34 else ""), True)
+        assert recorder.total_samples == 0
