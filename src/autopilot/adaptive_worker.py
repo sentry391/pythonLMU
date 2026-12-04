@@ -43,7 +43,8 @@ def _worker(commands, results, stopped):
         # Announce readiness even before the first eligible telemetry frame.
         try:
             results.put_nowait({"status": "observing", **engine.stats(),
-                                "cpu_percent_one_core": None, "events_processed": 0})
+                                "cpu_percent_one_core": None, "events_processed": 0,
+                                "published_monotonic": published})
         except Full:
             pass
         while not stopped.is_set():
@@ -86,6 +87,7 @@ def _worker(commands, results, stopped):
                     results.put_nowait({"status": "observing", **engine.stats(),
                                         "cpu_percent_one_core": cpu_percent,
                                         "events_processed": processed,
+                                        "published_monotonic": now,
                                         "report_error": report.error})
                 except Full:
                     pass

@@ -98,6 +98,24 @@ class TimedTrainingRecorder:
             if len(self._batch) >= 100:
                 self._flush()
 
+    def shadow_session_id(self, session):
+        """Read a fresh session identity without blocking the telemetry thread."""
+        if not self._lock.acquire(blocking=False):
+            return None
+        try:
+            now = getattr(session, "current_event_time", None)
+            if (not self.enabled or self._clock is None or not isinstance(now, (int, float))
+                    or not math.isfinite(now) or not 0 <= now - self._clock <= 1.5):
+                return None
+            mode = classify_session(session)
+            key = (mode.value, getattr(session, "track_name", ""), getattr(session, "session", ""),
+                   getattr(session, "start_event_time", 0))
+            if not mode.timed or key != self._key:
+                return None
+            return self._session_id
+        finally:
+            self._lock.release()
+
     def compare_candidates(self, candidates, session):
         """Nonblocking snapshot of current anonymous forecast IDs."""
         if not self._lock.acquire(blocking=False):

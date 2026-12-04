@@ -33,6 +33,8 @@
 
 - Read-only editorial diagnostics: sampled driver-focus duration, short focus changes, tracked camera-state changes, class coverage and same-class race-gap/closing trends. No camera commands; no confirmed OBS frame or actual editorial quality measurement. Session counters are saved locally in reports/editorial/ by a bounded asynchronous writer. Historical analysis reports editorial and adaptive summaries separately by mode, including changed-only paired outcomes when available; the IDs are not joined.
 
+- Fail-closed supervised-trial readiness diagnostic (opt-in per run, no actuation): same-session fresh worker state, CPU below 60% of one logical core, no queue drops, at least 200 scored primary predictions with 5% relative error reduction, at least 30 changed/resolved pairs and 80% changed-pair resolution with positive mean utility and more wins than losses. Live gate checks replay/flags, pinned cars, incident, competing ML/LSTM, sporting-shot protection and 10 seconds minimum observed focus. Thresholds are provisional, not proof of quality. The existing 20% shadow influence is unchanged; actual authority remains disabled.
+
 ### Validation limits
 
 This is a test version, not a production release. Live LMU endurance sessions, OBS rendering, trained-model behavior and resource consumption require manual validation. The lightweight profile omits LSTM inference/training, legacy Qt hosts and graphical learning reports. No trained models, logs or third-party fonts are shipped. Source ZIP requires Python 3.12 and dependency installation; it is not a standalone executable.

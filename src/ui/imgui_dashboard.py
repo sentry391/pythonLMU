@@ -768,6 +768,21 @@ class ImGuiDashboard:
             imgui.text_disabled("Comparación de ranking (sin cambios de cámara)")
             imgui.text_disabled(f"Comparadas: {ranking.get('compared', 0)} | Alternativas: {ranking.get('changed', 0)}")
             imgui.text_disabled(f"Pares resueltos: {ranking.get('paired', 0)} | Mejores: {ranking.get('better', 0)} | Peores: {ranking.get('worse', 0)} | Iguales: {ranking.get('tied', 0)}")
+        if st.adaptive_enabled:
+            changed, val = imgui.checkbox("Evaluar autorización híbrida (sin control)", st.hybrid_review_requested)
+            if changed:
+                self.b.set_hybrid_review(val)
+            review = st.hybrid_review
+            imgui.text_disabled("Híbrido: " + ("Candidato a revisión supervisada" if review.get("state") == "review_ready" else "Bloqueado"))
+            descriptions = {"session": "Sin sesión coincidente", "stale": "Estado desactualizado",
+                            "cpu": "CPU no verificada o >=60% de un núcleo", "queue": "Pérdida de eventos",
+                            "prediction": "Evidencia predictiva insuficiente", "ranking": "Alternativas resueltas insuficientes o sin ventaja",
+                            "manual_review_disabled": "Evaluación no solicitada", "not_live": "Fuera de directo elegible",
+                            "incident": "Incidente activo", "pinned": "Piloto fijado",
+                            "competing_model": "Otro modo ML/LSTM activo", "protected_shot": "Plano protegido o no verificado",
+                            "minimum_focus": "Duración de enfoque insuficiente o no verificada", "diagnostic_error": "Error de diagnóstico"}
+            for reason in review.get("reasons", ()):
+                imgui.text_disabled("  " + descriptions.get(reason, reason))
         imgui.text_disabled("Experimental: no controla las cámaras")
         imgui.separator()
         imgui.text("Diagnóstico editorial (telemetría)")

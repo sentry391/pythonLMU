@@ -128,6 +128,24 @@ class LSTMTrainingRecorder:
             if len(self._batch) >= self.MAX_BATCH:
                 self._flush()
 
+    def shadow_session_id(self, session):
+        """Read a fresh session identity without blocking the telemetry thread."""
+        if not self._lock.acquire(blocking=False):
+            return None
+        try:
+            now = getattr(session, "current_event_time", None)
+            if (not self.enabled or self._last_time is None or not isinstance(now, (int, float))
+                    or not math.isfinite(now) or not 0 <= now - self._last_time <= 1.5):
+                return None
+            from models.session_mode import classify_session, SessionMode
+            key = (getattr(session, "track_name", ""), str(getattr(session, "session", "") or "").casefold(),
+                   getattr(session, "start_event_time", 0))
+            if classify_session(session) != SessionMode.RACE or key != self._session_key:
+                return None
+            return self._session_id
+        finally:
+            self._lock.release()
+
     def compare_candidates(self, candidates, session):
         """Nonblocking snapshot of current anonymous forecast IDs."""
         if not self._lock.acquire(blocking=False):

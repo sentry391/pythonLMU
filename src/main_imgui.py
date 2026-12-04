@@ -60,6 +60,8 @@ class UiState:
         self.training_samples = 0
         self.adaptive_enabled = False
         self.adaptive_stats = {"status": "disabled"}
+        self.hybrid_review_requested = False
+        self.hybrid_review = {"state": "blocked", "reasons": ["manual_review_disabled"], "actuation_enabled": False}
         self.editorial_stats = {}
         self.timed_lap_events = ()
         self.mode = None
@@ -130,6 +132,7 @@ class BroadcastBackend:
         from autopilot.lstm_training_recorder import LSTMTrainingRecorder
         from autopilot.adaptive_worker import AdaptiveWorker
         self.adaptive_worker = AdaptiveWorker()
+        self.hybrid_review_requested = False
         from autopilot.editorial_monitor import EditorialMonitor
         from autopilot.editorial_report import EditorialReportWriter
         self.editorial_writer = EditorialReportWriter()
@@ -207,6 +210,7 @@ class BroadcastBackend:
     def set_adaptive_learning(self, enabled):
         if not enabled:
             self.adaptive_enabled = False
+            self.hybrid_review_requested = False
             self.adaptive_worker.stop()
             return
         if self._mock or not self.training_recorder.enabled:
@@ -215,6 +219,40 @@ class BroadcastBackend:
         self.adaptive_enabled = self.adaptive_worker.start()
         self.last_status = ("Aprendizaje adaptativo en observación" if self.adaptive_enabled
                             else "Aprendizaje adaptativo no disponible")
+
+    def set_hybrid_review(self, enabled):
+        # Deliberately nonpersistent, and never enables live control.
+        self.hybrid_review_requested = bool(enabled and self.adaptive_enabled and not self._mock)
+
+    def _hybrid_review_state(self, st):
+        from autopilot.hybrid_gate import assess, decision
+        from models.session_mode import classify_session
+        from datetime import datetime
+        mode = classify_session(st.session)
+        director = self.driver_autopilot
+        recorder = self.timed_training_recorder if mode.timed else self.training_recorder
+        session_id = recorder.shadow_session_id(st.session)
+        now = time.monotonic()
+        live = bool(st.adaptive_enabled and st.rest_ok and st.dap_active and not st.random_mode
+                    and self.replay_manager.live_detection_allowed()
+                    and getattr(st.session, "game_phase", None) == 5
+                    and str(getattr(st.session, "yellow_flag_state", "") or "").strip().casefold() in ("", "none", "0"))
+        incident = bool(director._impact_detected)
+        pinned = bool(self.pinned_car.is_pinned)
+        protected = focus_seconds = None
+        competing = bool(st.lstm_enabled or st.ml_enabled)
+        if (self.hybrid_review_requested and live and not incident and not pinned and not competing
+                and not assess(st.adaptive_stats, mode.value, session_id, now)):
+            try:
+                protected = director.sporting_replay_protection_remaining()
+                if director.last_focus_slot is not None and director.last_focus_slot >= 0:
+                    focus_seconds = (datetime.now() - director._last_focus_change_time).total_seconds()
+            except Exception:
+                protected = focus_seconds = None
+        return decision(st.adaptive_stats, mode.value, session_id, now,
+                        opted_in=self.hybrid_review_requested, live=live, incident=incident,
+                        pinned=pinned, protected=protected, focus_seconds=focus_seconds,
+                        competing_model=competing)
 
     def _settle_replay_config(self):
         cfg = self.replay_manager.get_config()
@@ -604,7 +642,14 @@ class BroadcastBackend:
         st.editorial_stats['report_error'] = self.editorial_writer.error
         if st.adaptive_stats.get("status") in ("unavailable", "stopped", "overloaded"):
             self.adaptive_enabled = False
+            self.hybrid_review_requested = False
         st.adaptive_enabled = self.adaptive_enabled
+        st.hybrid_review_requested = self.hybrid_review_requested
+        if st.adaptive_enabled:
+            try:
+                st.hybrid_review = self._hybrid_review_state(st)
+            except Exception:
+                st.hybrid_review = {"state": "blocked", "reasons": ["diagnostic_error"], "actuation_enabled": False}
         if (st.adaptive_enabled and st.rest_ok and st.dap_active and not st.random_mode
                 and not self.pinned_car.is_pinned and not self.driver_autopilot._impact_detected
                 and self.replay_manager.live_detection_allowed()
