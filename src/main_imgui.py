@@ -1116,8 +1116,9 @@ class BroadcastBackend:
             return
         slot = getattr(incident, "driver_id", 0) or 0
         ts = float(getattr(incident, "game_time", 0.0) or 0.0)
-        self.replay_manager.trigger_incident_replay(int(slot), ts)
-        self.last_status = "Replay del incidente iniciado"
+        accepted = self.replay_manager.trigger_incident_replay(int(slot), ts)
+        self.last_status = ("Replay solicitado: " + self.driver_name_for(incident)
+                            if accepted else "Replay no disponible; comprueba el estado")
 
     def force_replay_last(self):
         with self._incidents_lock:
