@@ -27,7 +27,7 @@ STANDINGS_COLS = [
     ("Pos", 38), ("Cls", 60), ("#", 32), ("T", 22), ("A", 22),
     ("Driver", 130), ("Car", 130), ("Best", 80), ("Last", 80),
     ("Gap", 68), ("Int", 68), ("Laps", 38), ("Pts", 34), ("Spd", 48),
-    ("Fuel", 48), ("Batt", 46), ("Tyre", 72),
+    ("Fuel", 48), ("Batt", 46), ("Tyre", 72), ("VE", 48),
 ]
 
 TYPE_LABELS = {
@@ -581,6 +581,12 @@ class ImGuiDashboard:
                 self._tyre_slot = s.slot_id if self._tyre_slot != s.slot_id else 0
             imgui.pop_id()
 
+            imgui.table_set_column_index(17)
+            if getattr(s, "ve_available", False):
+                imgui.text(f"{s.ve_fraction * 100:.0f}%")
+            else:
+                imgui.text_disabled("—")
+
         imgui.end_table()
 
         if self._tyre_slot != 0:
@@ -1002,6 +1008,8 @@ class ImGuiDashboard:
             return float(getattr(s, "fuel_fraction", 0) or 0) if getattr(s, "fuel_available", False) else -1.0
         if col == 15:
             return float(getattr(s, "battery_percent", 0) or 0) if getattr(s, "battery_available", False) else -1.0
+        if col == 17:
+            return s.ve_fraction if getattr(s, "ve_available", False) else -1.0
         return ""
 
     @staticmethod
