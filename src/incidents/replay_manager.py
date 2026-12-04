@@ -62,10 +62,9 @@ class ReplayIncidentEvent:
         if incident.involved_drivers:
             age = max(age, 60.0)
             lead, duration = 7.0, 20.0
-        # Circuit view for multi-car and severe crashes; chase for an isolated spin.
-        from incidents.models import IncidentType
-        camera = 3 if (not incident.involved_drivers and incident.severity < Severity.SEVERE
-                       and IncidentType.SPIN in incident.modifiers) else 4
+        # Automatic replays use trackside TV framing, including isolated spins.
+        # Manual replay camera selection remains independent.
+        camera = 4
         return cls(driver_id=incident.driver_id, game_time=incident.game_time, camera_id=camera,
                    driver_name=driver_name, priority=incident.replay_priority,
                    max_editorial_age=age, automatic_duration=duration,
