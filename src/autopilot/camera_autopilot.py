@@ -351,7 +351,7 @@ class CameraAutopilot:
                 logger.info("[CameraAutopilot] Loop iteration")
                 
                 situation = self._analyze_situation()
-                camera = self._select_camera(situation)
+                camera = self._broadcast_camera(self._select_camera(situation))
                 
                 elapsed = (datetime.now() - self._last_switch_time).total_seconds()
                 
@@ -480,6 +480,15 @@ class CameraAutopilot:
         valid_cars = [c for c in cars if not c.is_problematic]
         return valid_cars[0] if valid_cars else None
     
+    @staticmethod
+    def _broadcast_camera(camera: str) -> str:
+        """Keep arcade-style chase cameras out of automatic decisions."""
+        name = str(camera or "").upper()
+        if name in ("SWINGMAN", "PERSECUCION", "PERSECUCIÓN", "CHASE", "3",
+                    "PARACHOQUES", "BUMPER", "2"):
+            return "CIRCUITO"
+        return camera
+
     def _select_camera(self, situation: str) -> str:
         """Select best camera for situation."""
         if self._is_full_course_yellow:
@@ -489,21 +498,21 @@ class CameraAutopilot:
             elapsed = (datetime.now() - datetime.fromtimestamp(self._last_impact_time)).total_seconds()
             if elapsed < 10:
                 # Use SWINGMAN for incidents - better trackside view
-                return self._camera("swingman")
+                return self._broadcast_camera(self._camera("circuito"))
             self._impact_detected = False
         
         # Track-limit violation: SWINGMAN for a few seconds
         if self._track_limit_detected:
             elapsed = (datetime.now() - datetime.fromtimestamp(self._last_track_limit_time)).total_seconds()
             if elapsed < 10:
-                return self._camera("swingman")
+                return self._broadcast_camera(self._camera("circuito"))
             self._track_limit_detected = False
         
         # Low fuel: SWINGMAN while the car runs low
         if self._fuel_low_detected:
             elapsed = (datetime.now() - datetime.fromtimestamp(self._last_fuel_low_time)).total_seconds()
             if elapsed < 10:
-                return self._camera("swingman")
+                return self._broadcast_camera(self._camera("circuito"))
             self._fuel_low_detected = False
         
         cars = self._race_data.get_latest_race_data()
@@ -538,23 +547,20 @@ class CameraAutopilot:
             if 0 < gap_front < pilot_close_gap:
                 selected = self._camera("piloto")
             elif 0 < gap_front < far_gap:
-                # Higher probability for SWINGMAN in close battles
-                selected = self._camera("swingman") if self._random.randint(0, 99) < self._prob("battle_swingman_close") else self._camera("circuito")
+                selected = self._camera("piloto") if self._random.randint(0, 99) < 20 else self._camera("circuito")
             else:
-                # Lower probability for SWINGMAN when gap is larger
-                selected = self._camera("swingman") if self._random.randint(0, 99) < self._prob("battle_swingman_far") else self._camera("circuito")
+                selected = self._camera("circuito")
         elif situation == "pit_stop":
             selected = self._camera("pitstop")
         elif situation == "incident":
-            # SWINGMAN preferred for incidents - better trackside view
-            selected = self._camera("swingman") if self._random.randint(0, 99) < self._prob("incident_swingman") else self._camera("circuito")
+            selected = self._camera("circuito")
         elif situation == "fcy":
             selected = self._camera("circuito")
         else:
-            # Default: SWINGMAN with 10% probability for variety
-            selected = self._camera("swingman") if self._random.randint(0, 99) < self._prob("default_swingman") else self._camera("circuito")
+            # Occasional onboard view, with circuit cameras as the default.
+            selected = self._camera("piloto") if self._random.randint(0, 99) < 10 else self._camera("circuito")
         
-        return selected
+        return self._broadcast_camera(selected)
     
     def _camera_change_warranted(self, camera: str, situation: str) -> bool:
         """Debounce ordinary camera proposals; special situations retain priority."""
@@ -730,6 +736,7 @@ class CameraAutopilot:
                     camera, decision_source = self._select_camera(situation), 'sporting_override'
                 else:
                     camera, decision_source = self._decide_with_learning(features, cars)
+                camera = self._broadcast_camera(camera)
                 interval = self._get_ml_interval(features)
                 
                 # Check time since last change (minimum cooldown seconds)
@@ -821,8 +828,9 @@ class CameraAutopilot:
                 
                 if (predicted_camera and confidence > 0 and confidence >= self._ml_confidence_threshold
                         and predicted_camera in Cameras.get_all_names()):
-                    self._stats['ml_decisions'] += 1
-                    return predicted_camera, "ml"
+                    if self._broadcast_camera(predicted_camera) == predicted_camera:
+                        self._stats['ml_decisions'] += 1
+                        return predicted_camera, "ml"
                     
             except Exception as e:
                 logger.warning(f"[CameraAutopilot] ML prediction error: {e}")
