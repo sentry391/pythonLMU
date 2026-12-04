@@ -20,6 +20,13 @@
 - External replay status gate and stable camera policy with focus correction on reported mismatch.
 - Event-driven JSONL diagnostics in logs, with bounded rotation per process.
 
+### Experimental adaptive LSTM (shadow only)
+
+- Optional isolated CPU learner with causal per-target metrics and no camera control.
+- Local anonymous JSON reports in `reports/adaptive/`, checkpointed every 30 seconds and finalized on session change or normal stop; abrupt termination can lose the latest checkpoint.
+- Conservative CPU guard stops only the learner after five seconds of sustained usage at or above 80% of one logical core. This is not a machine-wide CPU measurement or a hard real-time limit. Manual restart is possible.
+- Reports do not contain raw telemetry or model weights and are excluded from Git. Actual load and prediction skill still require live validation.
+
 ### Validation limits
 
 This is a test version, not a production release. Live LMU endurance sessions, OBS rendering, trained-model behavior and resource consumption require manual validation. The lightweight profile omits LSTM inference/training, legacy Qt hosts and graphical learning reports. No trained models, logs or third-party fonts are shipped. Source ZIP requires Python 3.12 and dependency installation; it is not a standalone executable.

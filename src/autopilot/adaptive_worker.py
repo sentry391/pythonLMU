@@ -7,6 +7,7 @@ import multiprocessing as mp
 from queue import Empty, Full
 import time
 import threading
+from autopilot.adaptive_report import SessionReport, CpuGuard
 
 
 class CpuWindow:
@@ -35,6 +36,10 @@ def _worker(commands, results, stopped):
         cpu_window = CpuWindow(published, time.process_time())
         cpu_percent = None
         processed = 0
+        report = SessionReport()
+        guard = CpuGuard()
+        last_report = published
+        finish_reason = "stopped"
         # Announce readiness even before the first eligible telemetry frame.
         try:
             results.put_nowait({"status": "observing", **engine.stats(),
@@ -48,7 +53,11 @@ def _worker(commands, results, stopped):
             except Empty:
                 pass
             if action == "reset":
-                engine.reset(*key)
+                if engine.key != key:
+                    report.save(engine.stats(), "session_changed")
+                    engine.reset(*key)
+                    report.begin()
+                    last_report = time.monotonic()
             elif action is not None and engine.key == key:
                 if action == "predict":
                     engine.predict(*payload)
@@ -59,17 +68,39 @@ def _worker(commands, results, stopped):
             now = time.monotonic()
             periodic = now - published >= 1.0
             if periodic:
+                elapsed = now - published
                 cpu_percent = cpu_window.sample(now, time.process_time())
                 published = now
+                report.observe_cpu(cpu_percent, elapsed)
+                if guard.observe(cpu_percent, elapsed):
+                    finish_reason = "cpu_overload"
+                    break
+            if now - last_report >= 30.0:
+                report.save(engine.stats(), "checkpoint")
+                last_report = now
             # Periodic heartbeat also updates CPU usage when no data arrives.
             if periodic or action == "reset":
                 try:
                     results.put_nowait({"status": "observing", **engine.stats(),
                                         "cpu_percent_one_core": cpu_percent,
-                                        "events_processed": processed})
+                                        "events_processed": processed,
+                                        "report_error": report.error})
                 except Full:
                     pass
+        report.save(engine.stats(), finish_reason)
+        if finish_reason == "cpu_overload":
+            # A full status queue must not hide a protective stop.
+            # The parent also treats a dead worker as stopped.
+            try:
+                results.put({"status": "overloaded", **engine.stats(),
+                             "reason": "CPU adaptativa >= 80% de un núcleo durante 5 segundos",
+                             "cpu_percent_one_core": cpu_percent,
+                             "report_error": report.error}, timeout=0.25)
+            except Full:
+                pass
     except Exception as exc:
+        if "report" in locals() and "engine" in locals():
+            report.save(engine.stats(), "worker_error")
         try:
             results.put({"status": "unavailable", "reason": str(exc)}, timeout=0.2)
         except Full:
@@ -157,7 +188,7 @@ class AdaptiveWorker:
                     self._latest = self._results.get_nowait()
                 except Empty:
                     break
-        if self._process is not None and not self._process.is_alive() and self._latest.get("status") != "unavailable":
+        if self._process is not None and not self._process.is_alive() and self._latest.get("status") not in ("unavailable", "overloaded"):
             self._latest = {"status": "stopped"}
         return {**self._latest, "queue_dropped": self.dropped}
 

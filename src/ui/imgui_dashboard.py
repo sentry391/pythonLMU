@@ -728,10 +728,14 @@ class ImGuiDashboard:
         adaptive = st.adaptive_stats
         status = adaptive.get("status", "disabled")
         labels = {"disabled": "Desactivado", "starting": "Iniciando", "observing": "Observando",
-                  "unavailable": "No disponible", "stopped": "Detenido"}
+                  "unavailable": "No disponible", "stopped": "Detenido",
+                  "overloaded": "Detenido por protección de CPU"}
         imgui.text_disabled(f"Adaptativo: {labels.get(status, status)}")
         if adaptive.get("reason"):
             imgui.text_wrapped(str(adaptive["reason"]))
+        if adaptive.get("report_error"):
+            imgui.text_wrapped("Informe no guardado: " + str(adaptive["report_error"]))
+        imgui.text_disabled("Informes locales: reports/adaptive/")
         if status == "observing":
             imgui.text_disabled(f"Modo: {adaptive.get('mode') or '-'} | Etiquetas: {adaptive.get('matured', 0)} | Actualizaciones: {adaptive.get('updates', 0)}")
             imgui.text_disabled(f"Eventos perdidos en cola: {adaptive.get('queue_dropped', 0)}")

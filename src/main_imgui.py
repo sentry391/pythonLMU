@@ -581,7 +581,7 @@ class BroadcastBackend:
         st.training_recording = self.training_recorder.enabled
         st.training_samples = self.training_recorder.total_samples + self.timed_training_recorder.total_samples
         st.adaptive_stats = self.adaptive_worker.stats()
-        if st.adaptive_stats.get("status") in ("unavailable", "stopped"):
+        if st.adaptive_stats.get("status") in ("unavailable", "stopped", "overloaded"):
             self.adaptive_enabled = False
         st.adaptive_enabled = self.adaptive_enabled
         st.timed_lap_events = self.timed_lap_tracker.recent()
