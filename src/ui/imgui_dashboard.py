@@ -539,16 +539,23 @@ class ImGuiDashboard:
             imgui.table_set_column_index(14)
             fuel = s.fuel_fraction * 100.0
             fuel_color = (0.25, 0.91, 0.50, 1.0) if fuel > 20.0 else (0.98, 0.72, 0.12, 1.0) if fuel > 5.0 else (0.92, 0.30, 0.24, 1.0)
-            imgui.text_colored(fuel_color, f"{fuel:.0f}%")
+            if getattr(s, "fuel_available", False) or fuel > 0:
+                imgui.text_colored(fuel_color, f"{fuel:.0f}%")
+            else:
+                imgui.text_disabled("—")
 
             imgui.table_set_column_index(15)
-            batt_color = (0.30, 0.85, 1.0, 1.0) if battle else (0.55, 0.60, 0.68, 1.0)
-            imgui.text_colored(batt_color, s.battle_indicator or "")
+            battery = getattr(s, "battery_percent", 0.0)
+            if getattr(s, "battery_available", False) or battery > 0:
+                imgui.text(f"{battery:.0f}%")
+            else:
+                imgui.text_disabled("—")
 
             imgui.table_set_column_index(16)
-            t_f = getattr(s, "tire_compound_name_front", "") or "?"
-            t_r = getattr(s, "tire_compound_name_rear", "") or "?"
-            tyre_label = f"F:{t_f} R:{t_r}"
+            t_f = getattr(s, "tire_compound_name_front", "") or ""
+            t_r = getattr(s, "tire_compound_name_rear", "") or ""
+            tyre_label = (f"F:{t_f or '—'} R:{t_r or '—'}" if t_f or t_r
+                          else getattr(s, "actual_tyre_compound", "") or "—")
             imgui.push_id(f"y{s.slot_id}")
             if imgui.small_button(tyre_label):
                 self._tyre_slot = s.slot_id if self._tyre_slot != s.slot_id else 0
@@ -712,7 +719,7 @@ class ImGuiDashboard:
         if changed:
             self.b.set_overlay_position("pos_y", v)
         imgui.separator()
-        imgui.text_disabled("Vista previa en flotante derecha arriba")
+        imgui.text_disabled("El indicador DIRECTO/REPETICION se muestra en la cabecera.")
 
     def _panel_feedback(self):
         self._refresh()
@@ -943,27 +950,7 @@ class ImGuiDashboard:
             self._smoke_frames += 1
             if self._smoke_frames >= 30 and self._rp is not None:
                 self._rp.app_shall_exit = True
-        os_ = self.b.state.overlay_settings or {}
-        x = float(os_.get("pos_x", 12.0))
-        y = float(os_.get("pos_y", 50.0))
-        alpha = float(os_.get("opacity", 0.85))
-        imgui.set_next_window_pos((x, y), imgui.Cond_.always)
-        imgui.set_next_window_bg_alpha(alpha)
-        flags = (
-            imgui.WindowFlags_.no_title_bar | imgui.WindowFlags_.no_resize
-            | imgui.WindowFlags_.no_move | imgui.WindowFlags_.no_saved_settings
-            | imgui.WindowFlags_.no_docking | imgui.WindowFlags_.always_auto_resize
-        )
-        visible, _ = imgui.begin("##status_overlay", False, flags)
-        if visible:
-            st = self.b.state
-            if st.replay_active or st.replay_in_progress:
-                imgui.text_colored((0.98, 0.55, 0.14, 1.0), "REPETICION")
-            else:
-                imgui.text_colored((0.30, 0.95, 0.50, 1.0), "DIRECTO")
-            if st.focused and st.focused.driver_name:
-                imgui.text(f"#{st.focused.slot_id} {st.focused.driver_name}")
-            imgui.end()
+        # The docked status bar already shows live/replay and focused driver.
 
     # ------------------------------------------------------------ helpers
     def _col_sort_val(self, s, col):
@@ -992,7 +979,9 @@ class ImGuiDashboard:
         if col == 13:
             return float(getattr(s, "speed", 0) or 0)
         if col == 14:
-            return float(getattr(s, "fuel_fraction", 0) or 0)
+            return float(getattr(s, "fuel_fraction", 0) or 0) if getattr(s, "fuel_available", False) else -1.0
+        if col == 15:
+            return float(getattr(s, "battery_percent", 0) or 0) if getattr(s, "battery_available", False) else -1.0
         return ""
 
     @staticmethod
@@ -1009,6 +998,8 @@ class ImGuiDashboard:
     @staticmethod
     def _hex_color(hex_str):
         h = (hex_str or "").lstrip("#")
+        if h.lower() == "1a1a1a":
+            h = "f0a3a3"  # readable Hypercar label on dark dashboard
         if len(h) != 6:
             return (0.55, 0.60, 0.68, 1.0)
         try:
