@@ -64,7 +64,7 @@ class ImGuiDashboard:
     """Dear ImGui control dashboard for the broadcasting system."""
 
     MODES = [
-        "Balanced", "Leader Only", "Max Action", "Whole Grid", "Custom",
+        "Balanced", "Leader Only", "Max Action", "Whole Grid", "Custom", "Auto Session",
     ]
 
     def __init__(self, backend):
@@ -610,8 +610,8 @@ class ImGuiDashboard:
         imgui.text(f"Current: #{st.dap_current_slot} {st.dap_current_name}" if st.dap_current_name else "Current: -")
 
         imgui.separator()
-        imgui.text("Mode")
-        current_mode = st.autopilot_stats.get("mode", "Balanced")
+        imgui.text("Modo de realización")
+        current_mode = st.autopilot_stats.get("mode", "AutoSession")
         current_idx = 0
         for i, m in enumerate(self.MODES):
             if m.replace(" ", "") == current_mode.replace(" ", ""):
@@ -622,6 +622,9 @@ class ImGuiDashboard:
                 if imgui.selectable(f"{mode_name}##mode{i}", current_idx == i)[0]:
                     self.b.set_mode(i)
             imgui.end_combo()
+        if current_mode == "AutoSession":
+            imgui.text_wrapped("Perfil activo: " + st.autopilot_stats.get("effective_profile", "Esperando datos"))
+            imgui.text_disabled("Se adapta automáticamente a la sesión.")
 
         imgui.separator()
         changed, v = imgui.slider_float("Intervalo piloto (s)", st.autopilot_interval, 2.0, 60.0, "%.1f")
@@ -634,7 +637,7 @@ class ImGuiDashboard:
         if changed:
             self.b.set_camera_min_cooldown(v)
 
-        if imgui.collapsing_header("Weights Custom", imgui.TreeNodeFlags_.default_open):
+        if current_mode == "Custom" and imgui.collapsing_header("Pesos personalizados", imgui.TreeNodeFlags_.default_open):
             custom_w = st.custom_weights or {}
             for key, label in WEIGHT_UI_LABELS:
                 val = custom_w.get(key, 0.0)

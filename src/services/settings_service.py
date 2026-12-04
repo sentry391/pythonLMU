@@ -37,7 +37,7 @@ class SettingsService:
             "message_size": 32,
             "duration": 10
         },
-        "autopilot_mode": "Balanced",
+        "autopilot_mode": "AutoSession",
         "autopilot_driver_interval": 10,
         "autopilot_camera_interval": 10,
         "autopilot_camera_cooldown": 8,

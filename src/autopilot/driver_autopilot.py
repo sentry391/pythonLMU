@@ -89,6 +89,7 @@ except ImportError:
     extract_features = None
 
 from autopilot.autopilot_settings import AutopilotSettings, AutopilotMode
+from autopilot.session_profile import resolve_profile, profile_weights
 
 WEIGHT_FIELDS = {
     "battle": "weight_battle",
@@ -343,7 +344,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
     def set_mode(self, mode: AutopilotMode):
         """Set autopilot mode."""
         self._mode = mode
-        self._settings = AutopilotSettings(mode)
+        # Preserve custom weights, class filters and cooldown across modes.
+        self._settings.mode = mode
         # Publish mode change event
         self._event_bus.publish(
             EventType.DRIVER_AUTOPILOT_STARTED if self._active else EventType.DRIVER_AUTOPILOT_STOPPED,
@@ -363,6 +365,23 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             return "Unknown"
         return getattr(mode, "value", str(mode))
     
+    def _profile_context(self):
+        session = self.get_session_info_from_buffer()
+        calculator = getattr(self, "_phase_calculator", None)
+        phase = calculator.current_phase if calculator else None
+        tracker = getattr(self, "_battle_tracker", None)
+        intense = bool(tracker and any(getattr(b, "is_intense", False)
+                                      for b in tracker.get_all_active_battles()))
+        return session, phase, intense
+
+    def get_effective_profile(self):
+        if self._mode != AutopilotMode.AUTO_SESSION:
+            return self.get_mode_name()
+        return resolve_profile(*self._profile_context())[1]
+
+    def _effective_weights(self):
+        return profile_weights(self._mode, self._settings, *self._profile_context())
+
     # ============== PREFERRED CARS ==============
     
     def is_preferred_car(self, slot_id: int) -> bool:
@@ -529,6 +548,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         
         if self._is_timed_session():
             candidates = self._timed_session_candidates(cars, DriverAutopilot._session_mode(self), reference_cars)
+            if self._mode == AutopilotMode.AUTO_SESSION:
+                self._apply_timed_coverage(candidates, cars)
         elif self._vectorized_scorer and self._use_enhanced:
             candidates = self._get_top_candidates_vectorized(cars)
         else:
@@ -563,6 +584,32 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         candidates = self._apply_class_filter(candidates)
         return candidates
     
+    def _apply_timed_coverage(self, candidates, cars):
+        """Bounded class compensation and practice rotation; no forced cut."""
+        tracker = getattr(self, "_class_focus_tracker", None)
+        session = self.get_session_info_from_buffer()
+        now = datetime.now()
+        delta = (now - self._last_class_compensation_update).total_seconds()
+        self._last_class_compensation_update = now
+        if tracker and session and session.game_phase == 5:
+            eligible = {c.slot_id for c in candidates}
+            classes = [c.car_class_raw for c in cars if c.slot_id in eligible]
+            tracker.update_compensations(classes, max(0.0, min(delta, 2.0)))
+            for candidate in candidates:
+                candidate.score += 60.0 * tracker.get_adjustment(candidate.car_class)
+        from models.session_mode import SessionMode
+        if DriverAutopilot._session_mode(self) == SessionMode.PRACTICE:
+            for candidate in candidates:
+                last = self._last_focused_time.get(candidate.slot_id)
+                if last is None:
+                    candidate.score += 15.0
+                elif candidate.slot_id == self._last_focus_slot:
+                    elapsed = (now - self._last_focus_change_time).total_seconds()
+                    candidate.score -= min(25.0, max(0.0, elapsed - 20.0) * 0.5)
+                else:
+                    candidate.score += min(15.0, max(0.0, (now - last).total_seconds()) / 8.0)
+        candidates.sort(key=lambda c: c.score, reverse=True)
+
     def _is_fcy_active(self, session_info) -> bool:
         """Full-course yellow active (supports int from shared memory or str from REST)."""
         if session_info.game_phase != 5:
@@ -624,7 +671,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             weights = self._phase_calculator.get_phase_weights()
             phase = self._phase_calculator.current_phase
         
-        mode_weights = self._settings.get_weights() if self._settings else {}
+        mode_weights = self._effective_weights()
         if mode_weights:
             for key, value in mode_weights.items():
                 if key in weights:
@@ -817,6 +864,9 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             weights = self._phase_calculator.get_phase_weights()
             phase = self._phase_calculator.current_phase
         
+        for key, value in self._effective_weights().items():
+            weights[key] = weights.get(key, 1.0) * value
+
         # Overtake predictions for the whole board, shared by every car
         predictions = None
         if self._overtake_predictor:
@@ -882,7 +932,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
     
     def _calculate_score_basic(self, car: RaceCar) -> float:
         """Basic scoring without enhanced features."""
-        base_score = 100 - car.position * 5
+        weights = self._effective_weights()
+        base_score = (100 - car.position * 5) * weights.get("position", 1.0)
         
         # Class compensation
         car_class = car.car_class.value if car.car_class else car.car_class_raw
@@ -908,7 +959,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         if speed is not None and speed <= 0:
             base_score -= 200  # Strong penalty for stopped cars
         
-        return max(0, (base_score * comp) + battle_bonus)
+        return max(0, (base_score * comp) + battle_bonus * weights.get("battle", 1.0))
     
     # ============== CANDIDATE SELECTION ==============
     

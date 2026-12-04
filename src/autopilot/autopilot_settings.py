@@ -10,6 +10,7 @@ class AutopilotMode(Enum):
     MAX_ACTION = "MaxAction"
     WHOLE_GRID = "WholeGrid"
     CUSTOM = "Custom"
+    AUTO_SESSION = "AutoSession"
 
 
 @dataclass
@@ -133,7 +134,7 @@ class AutopilotSettings:
                 weight_volatility=0.5
             )
         else:
-            return AutopilotSettings(mode=AutopilotMode.BALANCED)
+            return AutopilotSettings(mode=mode)
 
 
 @dataclass

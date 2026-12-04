@@ -732,6 +732,7 @@ class BroadcastBackend:
         dap = self.driver_autopilot
         stats = {
             "mode": getattr(dap, "get_mode_name", lambda: "Unknown")(),
+            "effective_profile": dap.get_effective_profile(),
             "phase": "Unknown",
             "battles": 0,
             "intense": 0,
@@ -922,6 +923,7 @@ class BroadcastBackend:
             AutopilotMode.MAX_ACTION,
             AutopilotMode.WHOLE_GRID,
             AutopilotMode.CUSTOM,
+            AutopilotMode.AUTO_SESSION,
         ]
         if 0 <= idx < len(modes):
             try:

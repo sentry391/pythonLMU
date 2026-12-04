@@ -636,7 +636,7 @@ class TestAutopilotMode:
     
     def test_mode_count(self):
         """Test number of modes."""
-        assert len(AutopilotMode) == 5
+        assert len(AutopilotMode) == 6
 
 
 class TestIntegrationWithPinnedCar:

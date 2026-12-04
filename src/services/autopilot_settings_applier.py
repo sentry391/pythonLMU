@@ -86,7 +86,7 @@ def apply_autopilot_settings(
         return settings.get(key)
 
     try:
-        mode_name = val("autopilot_mode") or "Balanced"
+        mode_name = val("autopilot_mode") or "AutoSession"
         mode = {m.value: m for m in AutopilotMode}.get(mode_name)
         if mode is not None:
             driver_autopilot.set_mode(mode)
