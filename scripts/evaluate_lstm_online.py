@@ -126,12 +126,15 @@ def main():
     if args.base:
         import torch
         checkpoint = torch.load(args.base, map_location="cpu", weights_only=True)
-        base_tracks = checkpoint.get("validation", {}).get("train_tracks")
-        if not isinstance(base_tracks, list) or not base_tracks:
-            parser.error("Base training circuits must be known to avoid evaluation leakage")
-        grouped = {key: rows for key, rows in grouped.items() if key[0] not in base_tracks}
+        report = checkpoint.get("validation", {})
+        train_tracks = report.get("train_tracks")
+        validation_tracks = report.get("validation_tracks")
+        if not isinstance(train_tracks, list) or not train_tracks or not isinstance(validation_tracks, list) or not validation_tracks:
+            parser.error("Base training and model-selection circuits must be known")
+        used_tracks = {str(track).strip().casefold() for track in train_tracks + validation_tracks}
+        grouped = {key: rows for key, rows in grouped.items() if key[0] not in used_tracks}
         if not grouped:
-            parser.error("No races on circuits outside the base training set")
+            parser.error("No races on circuits outside base training and validation")
     reports = []
     for (track, session_id), rows in grouped.items():
         learner = OnlineLearner(base=args.base)
