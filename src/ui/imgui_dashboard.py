@@ -719,6 +719,24 @@ class ImGuiDashboard:
         imgui.text_disabled(f"Muestras de esta ejecución: {st.training_samples}")
         imgui.text_disabled("Solo carrera real; no DEMO ni repeticiones")
 
+        from models.session_mode import classify_session
+        if classify_session(st.session).timed:
+            imgui.separator()
+            imgui.text("Mejoras confirmadas")
+            for event in reversed(st.timed_lap_events[-5:]):
+                labels = []
+                if event.first_time:
+                    labels.append("Primer tiempo")
+                elif event.personal_best:
+                    labels.append("Mejora personal")
+                if event.class_best:
+                    labels.append("Mejor categoría")
+                if event.mode == "qualifying" and event.previous_rank is not None and event.current_rank < event.previous_rank:
+                    labels.append(f"P{event.previous_rank} -> P{event.current_rank}")
+                mins, secs = divmod(event.lap_time, 60)
+                imgui.text(f"{event.car_class} | {event.driver_name} | {int(mins)}:{secs:06.3f}")
+                imgui.text_disabled(" / ".join(labels))
+
     def _panel_cameras(self):
         self._refresh()
         st = self.b.state
