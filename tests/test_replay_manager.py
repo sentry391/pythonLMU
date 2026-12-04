@@ -505,3 +505,33 @@ def test_controller_uses_actual_slot_including_zero():
     client.focus_driver.assert_called_once_with(0)
     assert ctrl.apply_camera(4, 17)
     client.change_camera.assert_called_once_with(4, slot_id=17, cycle=False)
+
+
+def test_manual_incident_preserves_large_lmu_slot_even_when_auto_disabled():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.tick(0.1, GameState(game_time=120))
+    mgr.get_config().auto_replay_enabled = False
+    mgr._state = ReplayState.COOLDOWN
+    mgr._cooldown_timer = 12.0
+    assert mgr.trigger_incident_replay(74, 100)
+    _run(mgr, ctrl, 5, game_time=120)
+    assert ctrl.focus == [74]
+    assert ctrl.cameras == [(4, 74)]
+    assert mgr.is_playing_replay()
+
+
+def test_deferred_high_priority_event_does_not_block_ready_replay():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.tick(0.1, GameState(game_time=120))
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=74, game_time=119,
+        priority=100, max_editorial_age=60, automatic_duration=18, automatic_lead_in=6, urgent=True))
+    mgr.queue_incident(ReplayIncidentEvent(driver_id=76, game_time=100,
+        priority=50, max_editorial_age=60, automatic_duration=10, automatic_lead_in=4, urgent=True))
+    mgr.tick(0.1, GameState(game_time=120))
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+    assert mgr._current_event.driver_id == 76
+    assert [event.driver_id for event in mgr._queue] == [74]
