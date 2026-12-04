@@ -391,6 +391,42 @@ class BroadcastBackend:
             incident, self.driver_name_for(incident)))
 
     # --------------------------------------------------------------- state
+    @staticmethod
+    def _merge_scoring_fallback(standings, snapshot, session_time):
+        """Fill missing display values only; never mutate the REST cache."""
+        import copy
+        import math
+
+        if snapshot is None or session_time <= 0:
+            return standings
+        game_time, drivers = snapshot
+        if not math.isfinite(game_time) or abs(game_time - session_time) > 3.0:
+            return standings
+        result = []
+        for standing in standings:
+            sample = drivers.get(standing.slot_id)
+            if sample is None:
+                result.append(standing)
+                continue
+            name, laps, gap_leader, gap_next, last_lap, best_lap = sample
+            if (not name or name.strip().casefold() != standing.driver_name.strip().casefold()
+                    or laps != standing.laps_completed):
+                result.append(standing)
+                continue
+            row = copy.copy(standing)
+            for attr, value in (("time_behind_leader", gap_leader),
+                                ("time_behind_next", gap_next),
+                                ("last_lap_time", last_lap),
+                                ("best_lap_time", best_lap)):
+                if getattr(row, attr) <= 0 and math.isfinite(value) and value > 0:
+                    if attr == "time_behind_leader" and (row.position == 1 or row.laps_behind_leader > 0):
+                        continue
+                    if attr == "time_behind_next" and (row.position == 1 or row.laps_behind_next > 0):
+                        continue
+                    setattr(row, attr, value)
+            result.append(row)
+        return result
+
     def prepare_state(self):
         self._flush_settings()
         st = UiState()
@@ -416,6 +452,9 @@ class BroadcastBackend:
 
         try:
             st.standings = list(self.race_data.get_latest_standings())
+            if st.rest_ok:
+                st.standings = self._merge_scoring_fallback(
+                    st.standings, self.telemetry.get_standings_snapshot(), session_time)
         except Exception:
             st.standings = []
         try:
