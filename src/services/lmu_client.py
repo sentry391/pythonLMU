@@ -121,6 +121,13 @@ class LmuClient:
                     
                     car_class_str = self._normalize_class(entry.get("carClass", ""))
                     
+                    def valid_numeric(key, maximum):
+                        value = entry.get(key)
+                        return (isinstance(value, (int, float)) and not isinstance(value, bool)
+                                and 0 <= value <= maximum)
+
+                    fuel_ok = valid_numeric("fuelFraction", 1.0)
+                    battery_ok = valid_numeric("batteryPercent", 100.0)
                     standing = DriverStanding(
                         slot_id=entry.get("slotId", entry.get("slotID", 0)),
                         driver_name=entry.get("driverName", ""),
@@ -135,6 +142,11 @@ class LmuClient:
                         penalties=entry.get("penalties", 0),
                         vehicle_name=entry.get("vehicleName", ""),
                         vehicle_filename=entry.get("vehicleFilename", ""),
+                        fuel_fraction=entry["fuelFraction"] if fuel_ok else 0.0,
+                        fuel_available=fuel_ok,
+                        battery_available=battery_ok,
+                        tire_compound_name_front=entry.get("tireCompoundNameFront") or "",
+                        tire_compound_name_rear=entry.get("tireCompoundNameRear") or "",
                         # Nuevos campos
                         steam_id=entry.get("steamID", 0),
                         car_number=entry.get("carNumber", ""),
@@ -164,7 +176,7 @@ class LmuClient:
                         car_velocity=car_velocity,
                         car_position=car_position,
                         attack_mode=attack_mode,
-                        battery_percent=entry.get("batteryPercent", 0),
+                        battery_percent=entry["batteryPercent"] if battery_ok else 0.0,
                         battery_value=entry.get("batteryValue", 0),
                         max_battery=entry.get("maxBattery", 0),
                         electric_motor_state=entry.get("electricMotorState", 0),
