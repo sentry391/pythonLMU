@@ -423,7 +423,8 @@ class ImGuiDashboard:
             standings = [s for s in standings if s.car_class in cat_filter]
 
         session_name = str(getattr(st.session, "session", "") or "").lower()
-        timed_session = any(token in session_name for token in ("practice", "qualif", "warmup", "warm up"))
+        from models.session_mode import classify_session
+        timed_session = classify_session(session_name).timed
         timed_gaps = {}
         if timed_session:
             groups = {}
