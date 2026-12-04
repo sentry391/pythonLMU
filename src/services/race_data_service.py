@@ -34,6 +34,7 @@ class RaceDataService:
         
         # Callbacks
         self._on_update_callbacks: List[Callable[[], None]] = []
+        self._training_observer = None
         
         # Update thread
         self._running = False
@@ -45,6 +46,10 @@ class RaceDataService:
         """Add handler for data updates"""
         self._on_update_callbacks.append(callback)
     
+    def set_training_observer(self, observer):
+        """Optional observer of fresh, paired REST frames on the existing worker."""
+        self._training_observer = observer
+
     def start(self):
         """Start the race data service."""
         with self._lifecycle_lock:
@@ -99,6 +104,13 @@ class RaceDataService:
                         self._session_info = session
                         self._last_rest_session_update = time.monotonic()
                 
+                observer = self._training_observer
+                if observer is not None:
+                    try:
+                        observer(cars if standings and session is not None else [], session)
+                    except Exception as e:
+                        logger.warning(f"[RaceData] Training observer error: {e}")
+
                 # Notify callbacks (outside lock)
                 for callback in self._on_update_callbacks:
                     try:
@@ -110,6 +122,11 @@ class RaceDataService:
                 
             except Exception as e:
                 logger.error(f"[RaceData] Update error: {e}")
+                if self._training_observer is not None:
+                    try:
+                        self._training_observer([], None)
+                    except Exception:
+                        pass
                 self._stop_event.wait(1)
     
     def _update_cars_inplace(self, new_cars: List[RaceCar]):
