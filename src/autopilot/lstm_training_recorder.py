@@ -1,0 +1,156 @@
+"""Opt-in, model-independent recording of live race sequences.
+
+Schema v2 deliberately separates future observations from model inputs.
+No camera commands, model inference, or extra REST requests are made.
+"""
+import json
+import math
+import os
+import tempfile
+import threading
+import uuid
+from collections import deque
+from pathlib import Path
+
+from loguru import logger
+
+from autopilot.lstm_predictor import extract_features
+
+
+class LSTMTrainingRecorder:
+    SEQUENCE_LENGTH = 30
+    HORIZON = 10.0
+    MAX_BATCH = 100
+
+    def __init__(self, directory="data/lstm_training/v2"):
+        self.directory = Path(directory)
+        self._lock = threading.Lock()
+        self.enabled = False
+        self.total_samples = 0
+        self._batch = []
+        self._tracks = {}
+        self._last_time = None
+        self._session_key = None
+        self._session_id = None
+
+    def _reset_sequence(self):
+        self._tracks.clear()
+        self._last_time = None
+        self._session_key = None
+        self._session_id = None
+
+    def set_enabled(self, enabled):
+        with self._lock:
+            self.enabled = bool(enabled)
+            self._reset_sequence()
+            if not self.enabled:
+                self._flush()
+
+    def close(self):
+        self.set_enabled(False)
+
+    def observe(self, cars, session, live):
+        with self._lock:
+            if not self.enabled:
+                return
+            name = str(getattr(session, "session", "") or "").casefold()
+            now = getattr(session, "current_event_time", 0)
+            if (not live or not cars or "race" not in name
+                    or getattr(session, "game_phase", None) != 5
+                    or not isinstance(now, (float, int))
+                    or not math.isfinite(now) or now <= 0):
+                self._reset_sequence()
+                return
+            key = (getattr(session, "track_name", ""), name,
+                   getattr(session, "start_event_time", 0))
+            if (key != self._session_key or self._last_time is None
+                    or now < self._last_time or now - self._last_time > 2.0):
+                self._reset_sequence()
+                self._session_key = key
+                self._session_id = uuid.uuid4().hex
+            if self._last_time is not None and now - self._last_time < 0.95:
+                return
+            self._last_time = now
+            present = {car.slot_id for car in cars}
+            for slot in list(self._tracks):
+                if slot not in present:
+                    self._tracks.pop(slot)
+            for car in cars:
+                try:
+                    self._observe_car(car, cars, session, now)
+                except (TypeError, ValueError, AttributeError, OverflowError):
+                    self._tracks.pop(car.slot_id, None)
+            if len(self._batch) >= self.MAX_BATCH:
+                self._flush()
+
+    def _observe_car(self, car, cars, session, now):
+        slot = car.slot_id
+        if not car.driver_name or car.position <= 0 or getattr(car, "disconnected", False) or getattr(car, "is_out_of_race", False):
+            self._tracks.pop(slot, None)
+            return
+        identity = (car.driver_name, car.car_class_raw, getattr(car, "car_number", ""))
+        track = self._tracks.get(slot)
+        if track is None or track["identity"] != identity:
+            track = {"identity": identity, "id": uuid.uuid4().hex,
+                     "frames": deque(maxlen=self.SEQUENCE_LENGTH), "pending": None}
+            self._tracks[slot] = track
+        # The existing 32-feature extractor is shared with inference. Battle
+        # tracker intensity is intentionally not fabricated in the recorder.
+        vector = extract_features(car, cars, session, 0.0).tolist()
+        if len(vector) != 32 or not all(math.isfinite(x) for x in vector):
+            self._tracks.pop(slot, None)
+            return
+        pitting = bool(getattr(car, "pitting", False))
+        pending = track["pending"]
+        if pending is not None:
+            pending["pitted"] |= pitting
+            if now - pending["time"] >= self.HORIZON:
+                if now - pending["time"] <= self.HORIZON + 2.0:
+                    outcome = {
+                        "position_change": pending["position"] - car.position,
+                        "pitted": pending["pitted"],
+                        "horizon_seconds": now - pending["time"],
+                    }
+                    # A gain in position is observable; it is not proof of an
+                    # on-track overtake. Other heads require reliable labels.
+                    if car.laps_completed > pending["laps"] and car.last_lap_time > 0 and pending["last_lap"] > 0:
+                        outcome["lap_time_change"] = (car.last_lap_time - pending["last_lap"]) / pending["last_lap"]
+                    if len(self._batch) < self.MAX_BATCH * 2:
+                        self._batch.append({
+                            "schema_version": 2, "session_id": self._session_id,
+                            "track": self._session_key[0], "car_id": track["id"],
+                            "car_class": car.car_class_raw, "sequence": pending["sequence"],
+                            "outcome": outcome,
+                        })
+                        self.total_samples += 1
+                track["pending"] = None
+        track["frames"].append({"game_time": now, "feature_vector": vector})
+        if track["pending"] is None and not pitting and len(track["frames"]) == self.SEQUENCE_LENGTH:
+            track["pending"] = {"time": now, "position": car.position,
+                                "laps": car.laps_completed, "last_lap": car.last_lap_time,
+                                "pitted": False, "sequence": list(track["frames"])}
+
+    def _flush(self):
+        if not self._batch:
+            return
+        temp = None
+        try:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            target = self.directory / ("training_batch_" + uuid.uuid4().hex + ".json")
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.directory,
+                                             suffix=".tmp", delete=False) as handle:
+                temp = handle.name
+                json.dump(self._batch, handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, target)
+            temp = None
+            self._batch.clear()
+        except (OSError, ValueError, TypeError) as exc:
+            logger.warning(f"[LSTMTraining] Batch not saved: {exc}")
+        finally:
+            if temp is not None:
+                try:
+                    os.unlink(temp)
+                except OSError:
+                    pass
