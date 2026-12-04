@@ -41,3 +41,12 @@ def test_missing_outcome_expires_without_inventing_negative():
     ranking.resolve("other", 0, 43)
     assert ranking.stats()["expired"] == 1
     assert ranking.stats()["paired"] == 0
+
+
+def test_clock_advance_expires_unresolved_comparison():
+    ranking = ShadowRanking()
+    candidates = [("a", 10), ("b", 9)]
+    assert ranking.compare("practice", candidates, 30, {"a":forecast(30, .1), "b":forecast(30, .9)}, 100)
+    ranking.advance(43)
+    assert ranking.stats()["expired"] == 1
+    assert ranking.stats()["pending"] == 0

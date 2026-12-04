@@ -64,10 +64,20 @@ class LSTMTrainingRecorder:
         self._last_time = None
         self._roster = None
 
+    def _new_segment(self):
+        self._reset_sequence()
+        self._session_key = self._session_id = self._last_live_clock = None
+
+    def new_segment(self):
+        """Start a new recording/learning segment without losing saved samples."""
+        with self._lock:
+            self._new_segment()
+
     def set_enabled(self, enabled):
         with self._lock:
+            if self.enabled != bool(enabled):
+                self._new_segment()
             self.enabled = bool(enabled)
-            self._reset_sequence()
             if not self.enabled:
                 self._flush()
 
@@ -91,7 +101,10 @@ class LSTMTrainingRecorder:
             now = getattr(session, "current_event_time", 0)
             yellow = str(getattr(session, "yellow_flag_state", "") or "").strip().casefold()
             from models.session_mode import classify_session, SessionMode
-            if (not live or not cars or classify_session(session) != SessionMode.RACE
+            mode = classify_session(session)
+            if live and mode.timed:
+                self._new_segment()
+            if (not live or not cars or mode != SessionMode.RACE
                     or getattr(session, "game_phase", None) != 5
                     or yellow not in ("", "none", "0")
                     or not isinstance(now, (float, int))

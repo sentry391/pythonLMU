@@ -54,3 +54,20 @@ def test_unconfirmed_crossing_and_race_do_not_produce_timed_labels(tmp_path):
     recorder.close()
     assert recorder.total_samples == 0
     assert not list(tmp_path.rglob("*.json"))
+
+
+def test_timed_clock_reset_after_invalid_frame_gets_new_id(tmp_path):
+    recorder = TimedTrainingRecorder(tmp_path)
+    recorder.set_enabled(True)
+    cars = [RaceCar(slot_id=0, driver_name="A", car_class_raw="GT3", position=1, speed=160)]
+    def observe(t, live=True, name="PRACTICE"):
+        recorder.observe(cars, SessionInfo(session=name, track_name="Spa", current_event_time=t, game_phase=5), live)
+    observe(100)
+    first = recorder._session_id
+    observe(101, False)
+    observe(1)
+    second = recorder._session_id
+    assert first != second
+    observe(2, name="RACE1")
+    observe(3)
+    assert second != recorder._session_id

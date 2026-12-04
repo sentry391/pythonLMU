@@ -2,6 +2,10 @@
 
 Python broadcasting system for Le Mans Ultimate with ImGui, autonomous camera and driver selection, incident detection, replays and web overlays.
 
+## 2.1.0-beta.2 (experimental)
+
+See [BETA_TEST.md](BETA_TEST.md) for the live validation checklist, diagnostics and the new shadow-only adaptive options. No automatic hybrid camera control is enabled. Keep the previous working installation intact.
+
 ## Windows / Python 3.12
 
 Run `install.bat` once after cloning the repository, and again whenever the dependencies change. Python 3.12 (64-bit) must be installed. The installer creates a local `.venv` and all launchers prefer it. The Windows Python launcher or a compatible `python` on PATH can bootstrap the environment.

@@ -30,13 +30,22 @@ class TimedTrainingRecorder:
         self._key = None
         self._session_id = None
         self._clock = None
+        self._last_live_clock = None
         self._tracks = {}
+
+    def _new_segment(self):
+        self._tracks.clear()
+        self._clock = self._last_live_clock = self._key = self._session_id = None
+
+    def new_segment(self):
+        with self._lock:
+            self._new_segment()
 
     def set_enabled(self, enabled):
         with self._lock:
+            if self.enabled != bool(enabled):
+                self._new_segment()
             self.enabled = bool(enabled)
-            self._tracks.clear()
-            self._clock = None
             if not self.enabled:
                 self._flush()
 
@@ -63,16 +72,19 @@ class TimedTrainingRecorder:
             mode = classify_session(session)
             now = self._time(getattr(session, "current_event_time", 0))
             yellow = str(getattr(session, "yellow_flag_state", "") or "").strip().casefold()
+            if live and not mode.timed and mode.value != "unknown":
+                self._new_segment()
             if not live or not mode.timed or not now or not cars or getattr(session, "game_phase", 0) != 5 or yellow not in ("", "none", "0"):
                 self._tracks.clear()
                 self._clock = None
                 return
             key = (mode.value, getattr(session, "track_name", ""), getattr(session, "session", ""), getattr(session, "start_event_time", 0))
-            if key != self._key or (self._clock is not None and now < self._clock):
+            if key != self._key or (self._last_live_clock is not None and now < self._last_live_clock - 0.5):
                 self._tracks.clear()
                 self._key = key
                 self._session_id = uuid.uuid4().hex
                 self._clock = None
+            self._last_live_clock = now
             if self._clock is not None and now - self._clock > 1.5:
                 self._tracks.clear()
             active = {c.slot_id: c for c in cars if LSTMTrainingRecorder._eligible(c)

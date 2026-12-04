@@ -12,6 +12,10 @@ class ShadowRanking:
         self.changed_paired = self.changed_better = self.changed_worse = self.changed_tied = 0
         self.changed_delta = 0.0
 
+    def advance(self, clock):
+        if math.isfinite(clock):
+            self._expire(clock)
+
     def _expire(self, clock):
         for when in list(self.pending):
             if clock - when > 12:

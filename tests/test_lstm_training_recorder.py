@@ -104,3 +104,17 @@ def test_yellow_and_missing_seconds_invalidate_pending(tmp_path):
                              game_phase=5, track_name="Spa",
                              yellow_flag_state="Pending" if interruption == "yellow" and t == 34 else ""), True)
         assert recorder.total_samples == 0
+
+
+def test_new_segment_and_return_from_other_mode_get_fresh_ids(tmp_path):
+    recorder = LSTMTrainingRecorder(tmp_path)
+    recorder.set_enabled(True)
+    frame(recorder, 20)
+    first = recorder._session_id
+    frame(recorder, 21, session="PRACTICE")
+    frame(recorder, 22)
+    second = recorder._session_id
+    assert first != second
+    recorder.new_segment()
+    frame(recorder, 23)
+    assert recorder._session_id != second

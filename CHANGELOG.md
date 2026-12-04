@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0-beta.2 — candidate for live Windows testing
+
+- Includes the adaptive, editorial and hybrid shadow diagnostics described below.
+- New learning runs get fresh recording segment IDs; known session-mode transitions and backwards live game clocks cannot reuse old sequences.
+- Shadow comparisons expire as the game clock advances, including when outcomes are missing.
+- Expanded lightweight regression tests, scripts syntax checks and Spanish live-test guide (BETA_TEST.md).
+- No new third-party dependencies, no hybrid camera actuation. Windows source distribution, not an EXE. Live LMU/OBS and resource usage are not yet validated.
+
 ## 2.1.0-beta.1 — experimental
 
 - Windows Python 3.12 automated tests, lightweight environment and web overlay syntax checks.

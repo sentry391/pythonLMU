@@ -216,6 +216,11 @@ class BroadcastBackend:
         if self._mock or not self.training_recorder.enabled:
             self.last_status = "Activa primero la recopilación de datos en directo"
             return
+        if self.adaptive_enabled:
+            return
+        # A fresh learner must not reuse a previous run's report identity.
+        self.training_recorder.new_segment()
+        self.timed_training_recorder.new_segment()
         self.adaptive_enabled = self.adaptive_worker.start()
         self.last_status = ("Aprendizaje adaptativo en observación" if self.adaptive_enabled
                             else "Aprendizaje adaptativo no disponible")

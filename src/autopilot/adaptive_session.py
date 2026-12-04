@@ -77,6 +77,7 @@ class AdaptiveSession:
         x = np.asarray(sequence, dtype=np.float32)
         if x.shape != (30, FEATURES[self.mode]) or not np.isfinite(x).all():
             return False
+        self.shadow.advance(clock)
         # A stale forecast must never survive a missing result indefinitely.
         for key in list(self.pending):
             if clock - self.pending[key][0] > 15:
