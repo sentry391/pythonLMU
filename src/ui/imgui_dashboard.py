@@ -699,9 +699,16 @@ class ImGuiDashboard:
         changed, val = imgui.checkbox("Random focus", st.random_mode)
         if changed:
             self.b.toggle_random()
-        changed, val = imgui.checkbox("LSTM", st.lstm_enabled)
-        if changed:
-            self.b.toggle_lstm()
+        reason = getattr(st, "lstm_unavailable_reason", "")
+        if reason and not st.lstm_enabled:
+            imgui.begin_disabled()
+            imgui.checkbox("LSTM", False)
+            imgui.end_disabled()
+            imgui.text_disabled(reason)
+        else:
+            changed, val = imgui.checkbox("LSTM", st.lstm_enabled)
+            if changed:
+                self.b.toggle_lstm()
 
     def _panel_cameras(self):
         self._refresh()
