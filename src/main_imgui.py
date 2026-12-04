@@ -147,7 +147,31 @@ class BroadcastBackend:
     def _settle_replay_config(self):
         cfg = self.replay_manager.get_config()
         cfg.enabled = True
-        cfg.auto_replay_enabled = True
+        saved = self.settings.get("replay_settings", {})
+        if not isinstance(saved, dict):
+            return
+        for key in ("auto_replay_enabled", "show_accident_light", "show_accident_medium",
+                    "show_accident_strong", "show_accident_very_strong", "adaptive_timing"):
+            if isinstance(saved.get(key), bool):
+                setattr(cfg, key, saved[key])
+        for key, lo, hi in (("cooldown_seconds", 2, 30), ("delay_seconds", 0, 10),
+                            ("duration_seconds", 3, 30), ("offset_seconds", 0, 60),
+                            ("max_queue_size", 1, 20), ("max_replay_depth", 60, 10800)):
+            value = saved.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                import math
+                if math.isfinite(value):
+                    value = max(lo, min(hi, value))
+                    setattr(cfg, key, int(value) if key == "max_queue_size" else float(value))
+
+    def _save_replay_settings(self):
+        from dataclasses import asdict
+        self.settings.set("replay_settings", asdict(self.replay_manager.get_config()))
+        self._schedule_settings_save()
+
+    def set_replay_adaptive_timing(self, enabled):
+        self.replay_manager.get_config().adaptive_timing = bool(enabled)
+        self._save_replay_settings()
 
     # ------------------------------------------------- autopilot persistence
     def _load_autopilot_settings(self):
@@ -766,12 +790,16 @@ class BroadcastBackend:
                 self.driver_autopilot.enable_learning()
                 self.camera_autopilot.enable_learning()
                 self.last_status = "ML Learning: ON"
+            self.settings.set("autopilot_learning", self.driver_autopilot.is_learning_enabled())
+            self._schedule_settings_save()
         except Exception as e:
             logger.error(f"[Backend] ML toggle error: {e}")
 
     def toggle_random(self):
         try:
             enabled = self.driver_autopilot.toggle_random_mode()
+            self.settings.set("autopilot_random_focus", bool(enabled))
+            self._schedule_settings_save()
             self.last_status = f"Random focus: {'ON' if enabled else 'OFF'}"
         except Exception as e:
             logger.error(f"[Backend] Random toggle error: {e}")
@@ -796,6 +824,8 @@ class BroadcastBackend:
             else:
                 self.driver_autopilot.disable_lstm()
                 enabled = False
+            self.settings.set("autopilot_lstm", bool(enabled))
+            self._schedule_settings_save()
             self.last_status = f"LSTM: {'ON' if enabled else 'OFF'}"
         except Exception as e:
             logger.error(f"[Backend] LSTM toggle error: {e}")
@@ -993,6 +1023,7 @@ class BroadcastBackend:
         if not enabled:
             self.replay_manager.clear_queue()
         self.last_status = f"Auto replay: {'ON' if enabled else 'OFF'}"
+        self._save_replay_settings()
 
     def set_accident_autofocus(self, enabled):
         try:
@@ -1000,6 +1031,8 @@ class BroadcastBackend:
                 self.driver_autopilot.set_accident_autofocus(bool(enabled))
             else:
                 self.driver_autopilot._accident_autofocus_enabled = bool(enabled)
+            self.settings.set("autopilot_accident_autofocus", bool(enabled))
+            self._schedule_settings_save()
             self.last_status = f"Accident autofocus: {'ON' if enabled else 'OFF'}"
         except Exception as e:
             logger.error(f"[Backend] Set accident autofocus error: {e}")
@@ -1011,32 +1044,39 @@ class BroadcastBackend:
         cfg.show_accident_medium = bool(medium)
         cfg.show_accident_strong = bool(strong)
         cfg.show_accident_very_strong = bool(very_strong)
+        self._save_replay_settings()
 
     def set_replay_delay(self, delay):
         cfg = self.replay_manager.get_config()
         cfg.delay_seconds = max(0.0, min(10.0, float(delay)))
+        self._save_replay_settings()
         self.last_status = f"Replay delay: {delay:.0f}s"
 
     def set_replay_duration(self, duration):
         cfg = self.replay_manager.get_config()
         cfg.duration_seconds = max(3.0, min(30.0, float(duration)))
+        self._save_replay_settings()
         self.last_status = f"Replay duration: {duration:.0f}s"
 
     def set_replay_cooldown(self, cooldown):
         cfg = self.replay_manager.get_config()
         cfg.cooldown_seconds = max(2.0, min(30.0, float(cooldown)))
+        self._save_replay_settings()
 
     def set_replay_offset(self, offset):
         cfg = self.replay_manager.get_config()
         cfg.offset_seconds = max(0.0, min(60.0, float(offset)))
+        self._save_replay_settings()
 
     def set_replay_max_queue(self, size):
         cfg = self.replay_manager.get_config()
         cfg.max_queue_size = max(1, min(20, int(size)))
+        self._save_replay_settings()
 
     def set_replay_max_depth(self, minutes):
         cfg = self.replay_manager.get_config()
         cfg.max_replay_depth = max(1.0, min(180.0, float(minutes))) * 60.0
+        self._save_replay_settings()
 
     def trigger_manual_replay(self, seconds_back, driver_id=-1):
         self.replay_manager.trigger_manual_replay(float(seconds_back), driver_id=int(driver_id))
