@@ -123,6 +123,7 @@ class BroadcastBackend:
         self.replay_manager.set_state_callback(self._on_replay_state)
         self._settle_replay_config()
         self._last_tick = 0.0
+        self._settings_save_due = None
 
         try:
             self.cameras = list(CameraAutopilot.get_available_cameras())
@@ -163,6 +164,16 @@ class BroadcastBackend:
         else:
             logger.error("[Backend] Load autopilot settings error")
 
+    def _schedule_settings_save(self):
+        # Apply settings in memory immediately; persist after the slider settles.
+        self._settings_save_due = time.monotonic() + 0.5
+
+    def _flush_settings(self, force=False):
+        due = getattr(self, "_settings_save_due", None)
+        if due is not None and (force or time.monotonic() >= due):
+            self._settings_save_due = None
+            self.settings.save()
+
     def _save_autopilot_settings(self):
         try:
             self.settings.set("autopilot_mode", self.driver_autopilot.get_mode_name())
@@ -187,7 +198,7 @@ class BroadcastBackend:
             self.settings.set("autopilot_camera_roles", self.camera_autopilot.get_camera_roles())
             self.settings.set("autopilot_camera_probabilities",
                               self.camera_autopilot.get_probabilities())
-            self.settings.save()
+            self._schedule_settings_save()
         except Exception as e:
             logger.error(f"[Backend] Save autopilot settings error: {e}")
 
@@ -245,6 +256,7 @@ class BroadcastBackend:
         logger.info("[Backend] Started")
 
     def stop(self):
+        self._flush_settings(force=True)
         try:
             self.replay_manager.abort_replay()
         except Exception:
@@ -380,6 +392,7 @@ class BroadcastBackend:
 
     # --------------------------------------------------------------- state
     def prepare_state(self):
+        self._flush_settings()
         st = UiState()
         # Reuse the background REST session poll instead of blocking the UI.
         self._session_cache = self.race_data.get_latest_session_info()
@@ -1016,9 +1029,11 @@ class BroadcastBackend:
     def _update_overlay_setting(self, key, value):
         try:
             cur = self._get_overlay_settings()
+            if cur.get(key) == value:
+                return
             cur[key] = value
             self.settings.set("overlay_settings", cur)
-            self.settings.save()
+            self._schedule_settings_save()
         except Exception as e:
             logger.error(f"[Backend] Overlay setting error: {e}")
 
