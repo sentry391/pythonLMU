@@ -1600,6 +1600,11 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
 
     def _focus_sporting_candidate(self, slot_id: int) -> bool:
         """Recheck the newest available data before issuing an automatic focus."""
+        protection = getattr(self, "_timed_protection_remaining", None)
+        if callable(protection) and slot_id != self._last_focus_slot:
+            remaining = protection(self._last_focus_slot)
+            if remaining is not None and remaining > 0 and not self._current_focus_in_pits():
+                return False
         car = self._race_data.get_car_by_slot(slot_id)
         if car is None or not self._filter_problematic_cars([car]):
             logger.info(f"[DriverAutopilot] Rejected automatic focus slot={slot_id}: unavailable or pit/garage")
