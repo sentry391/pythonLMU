@@ -641,6 +641,8 @@ class ReplayManager:
         # Read the director outside the queue lock, without issuing game commands.
         protection = self._sporting_protection()
         with self._lock:
+            deferred = []
+            selected = None
             while self._queue:
                 event = self._queue.popleft()
                 if event.driver_id < 0:
@@ -656,13 +658,13 @@ class ReplayManager:
                     if age < -0.5 or self._current_game_time <= 0.0:
                         # Keep a not-yet-reached event queued until the live clock catches up.
                         self._defer(event, 'live_clock')
-                        self._queue.appendleft(event)
-                        return
+                        deferred.append(event)
+                        continue
                 if event.max_editorial_age is not None and not event.urgent and protection > 0.0:
                     # No cut during a protected live shot. Expiry still applies.
                     self._defer(event, 'sporting_protection')
-                    self._queue.appendleft(event)
-                    return
+                    deferred.append(event)
+                    continue
                 duration, lead = self._event_timing(event)
                 target = max(0.0, event.game_time - lead)
                 if event.automatic_duration is not None and self._config.adaptive_timing:
@@ -670,15 +672,16 @@ class ReplayManager:
                     # Retain this event until the desired aftermath exists.
                     if target + duration > self._current_game_time:
                         self._defer(event, 'aftermath_not_available')
-                        self._queue.appendleft(event)
-                        return
+                        deferred.append(event)
+                        continue
                 earliest = max(0.0, self._current_game_time - self._config.max_replay_depth)
                 if target < earliest:
                     self._diag('discarded', event, reason='outside_history')
                     logger.info("[Replay] Discarded incident outside replay history: slot=%s time=%s",
                                 event.driver_id, event.game_time)
                     continue
+                selected = event
                 break
-            else:
-                return
-        self._begin_replay(event)
+            self._queue.extendleft(reversed(deferred))
+        if selected is not None:
+            self._begin_replay(selected)
