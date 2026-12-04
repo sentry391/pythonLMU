@@ -16,6 +16,7 @@ state is dropped when the occupant of a slot changes.
 from __future__ import annotations
 
 import time
+import math
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
@@ -196,9 +197,8 @@ DEFAULT_FUEL_COOLDOWN = 30.0            # seconds between FUEL_LOW per driver
 class FuelMonitor:
     """Estimates fuel consumption and pit-stop laps per driver.
 
-    Consumption is derived from the fuel drop across a completed lap
-    (laps_completed edge). When unknown, laps_left falls back to the
-    fuel fraction relative to capacity. Low-fuel events are emitted with
+    Consumption is derived from consecutive lap-boundary samples.
+    Unknown consumption never triggers a low-autonomy warning. Low-fuel events are emitted with
     a per-driver cooldown to avoid spamming the pipeline.
     """
 
@@ -239,20 +239,25 @@ class FuelMonitor:
         self._last_event_time.pop(slot_id, None)
         self._last_critical.pop(slot_id, None)
 
+    @staticmethod
+    def _valid_fuel(driver):
+        fuel, capacity = driver.fuel_liters, driver.fuel_capacity
+        return (math.isfinite(fuel) and math.isfinite(capacity)
+                and capacity > 0 and 0 < fuel <= capacity * 1.02)
+
     def get_snapshot(self, driver: DriverInfo, game_state: GameState) -> Optional[FuelEvent]:
         """Return the current fuel snapshot for a driver (no event emitted)."""
-        if driver is None or driver.id <= 0:
+        if driver is None or driver.id < 0:
             return None
-        if driver.fuel_liters <= 0:
+        if not self._valid_fuel(driver):
             return None
 
         slot = driver.id
         fuel = driver.fuel_liters
-        capacity = driver.fuel_capacity if driver.fuel_capacity > 0 else 100.0
+        capacity = driver.fuel_capacity
         percent = (fuel / capacity) * 100.0
         consumption = self._consumption.get(slot, 0.0)
-        laps_left = fuel / consumption if consumption > 0.0 else \
-            (driver.fuel_percent * capacity) / max(self._low_fuel_laps * 2.0, 0.1)
+        laps_left = fuel / consumption if consumption > 0.0 else 0.0
         seconds_left = laps_left * driver.estimated_lap_time if driver.estimated_lap_time > 0 else 0.0
 
         return FuelEvent(
@@ -264,9 +269,9 @@ class FuelMonitor:
             consumption_per_lap=round(consumption, 1),
             laps_left=round(laps_left, 1),
             seconds_left=seconds_left,
-            predicted_stop_lap=int(driver.laps_completed + laps_left),
+            predicted_stop_lap=int(driver.laps_completed + laps_left) if consumption > 0 else 0,
             scheduled_stops=driver.scheduled_stops,
-            is_critical=percent < self._low_fuel_percent or laps_left < self._low_fuel_laps,
+            is_critical=percent < self._low_fuel_percent or (consumption > 0 and laps_left < self._low_fuel_laps),
             race_time=game_state.game_time,
         )
 
@@ -282,22 +287,36 @@ class FuelMonitor:
         now = time.time()
 
         for driver in game_state.drivers:
-            if driver is None or driver.id <= 0 or driver.fuel_liters <= 0:
+            if driver is None or driver.id < 0:
+                continue
+            slot = driver.id
+            if (not self._valid_fuel(driver) or driver.is_pitting
+                    or driver.in_garage_stall or driver.is_pace_car
+                    or driver.pit_state in (2, 3, 4) or driver.status in (2, 3)):
+                self.reset_driver(slot)
                 continue
 
-            slot = driver.id
             laps = driver.laps_completed
-
-            # Consumption edge: fuel drop across a full lap.
-            prev_laps = self._last_laps.get(slot, laps)
-            prev_fuel = self._last_fuel.get(slot, driver.fuel_liters)
-            if laps > prev_laps and prev_fuel > 0:
-                consumed = prev_fuel - driver.fuel_liters
-                if consumed > 0.05:
-                    prev_avg = self._consumption.get(slot, 0.0)
-                    self._consumption[slot] = (prev_avg + consumed) / 2.0 if prev_avg > 0 else consumed
-            self._last_laps[slot] = laps
-            self._last_fuel[slot] = driver.fuel_liters
+            fuel = driver.fuel_liters
+            prev_laps = self._last_laps.get(slot)
+            prev_fuel = self._last_fuel.get(slot, fuel)
+            if prev_laps is not None and (laps < prev_laps or fuel > prev_fuel + 1.0):
+                self.reset_driver(slot)
+                prev_laps = None
+            if prev_laps is None:
+                self._last_laps[slot] = laps
+            elif laps != prev_laps:
+                # The first crossing seeds the boundary; only subsequent full
+                # laps may produce a consumption estimate.
+                if laps == prev_laps + 1 and slot in self._last_fuel:
+                    consumed = prev_fuel - fuel
+                    if consumed > 0.05:
+                        avg = self._consumption.get(slot, 0.0)
+                        self._consumption[slot] = (avg + consumed) / 2 if avg > 0 else consumed
+                else:
+                    self._consumption.pop(slot, None)
+                self._last_laps[slot] = laps
+                self._last_fuel[slot] = fuel
 
             snapshot = self.get_snapshot(driver, game_state)
             if snapshot is None or not snapshot.is_critical:
