@@ -447,6 +447,21 @@ class ReplayManager:
                                       self._current_event.driver_id):
                         self._abort_startup()
                         return
+                # HTTP acceptance does not prove that the simulator selected
+                # the requested driver. Verify after applying the camera.
+                focused = self._read_replay_focus()
+                requested = self._current_event.driver_id
+                if requested >= 0:
+                    self._diag("focus_verification", requested_slot=requested,
+                               observed_slot=focused, stage="startup")
+                    if focused is not None and focused != requested:
+                        self._replay_retry_count += 1
+                        if self._replay_retry_count >= MAX_REPLAY_RETRIES:
+                            self._abort_startup()
+                        else:
+                            self._set_state(ReplayState.FOCUSING)
+                        return
+                self._replay_retry_count = 0
                 self._focus_refresh_timer = 0.0
                 self._set_state(ReplayState.PLAYING)
 
@@ -463,11 +478,16 @@ class ReplayManager:
                     self._return_to_live()
                     return
                 if self._current_event.driver_id >= 0 and self._controller is not None:
-                    try:
-                        focused = self._controller.get_focused_driver()
-                    except Exception:
-                        focused = None
+                    focused = self._read_replay_focus()
+                    if focused == self._current_event.driver_id:
+                        self._replay_retry_count = 0
                     if focused is not None and focused != self._current_event.driver_id:
+                        self._diag("focus_verification", requested_slot=self._current_event.driver_id,
+                                   observed_slot=focused, stage="playing")
+                        self._replay_retry_count += 1
+                        if self._replay_retry_count >= MAX_REPLAY_RETRIES:
+                            self._return_to_live()
+                            return
                         if not self._ctrl("focus_driver", self._current_event.driver_id):
                             self._return_to_live()
                             return
@@ -558,6 +578,15 @@ class ReplayManager:
                 # Retry on the next state-machine tick rather than sleeping here.
                 break
         return False
+
+    def _read_replay_focus(self) -> Optional[int]:
+        if self._controller is None:
+            return None
+        try:
+            value = self._controller.get_focused_driver()
+            return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+        except Exception:
+            return None
 
     def _ctrl(self, what: str, *args) -> bool:
         """Call the replay controller, treating exceptions as failures.
