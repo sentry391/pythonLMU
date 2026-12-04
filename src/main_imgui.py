@@ -128,6 +128,8 @@ class BroadcastBackend:
         self.training_recorder = LSTMTrainingRecorder()
         from autopilot.timed_lap_tracker import TimedLapTracker
         self.timed_lap_tracker = TimedLapTracker()
+        from autopilot.timed_shot_tracker import TimedShotTracker
+        self.driver_autopilot._timed_shot_tracker = TimedShotTracker()
         self.race_data.set_training_observer(self._record_training_frame)
         self.replay_manager.set_state_callback(self._on_replay_state)
         self._settle_replay_config()
@@ -154,7 +156,15 @@ class BroadcastBackend:
 
     def _record_training_frame(self, cars, session):
         live = not self._mock and self.replay_manager.live_detection_allowed()
-        for event in self.timed_lap_tracker.observe(cars, session, live):
+        achievements = self.timed_lap_tracker.observe(cars, session, live)
+        director = self.driver_autopilot
+        director._timed_shot_tracker.observe(
+            cars, session, director.last_focus_slot,
+            live and director.is_active and not director._impact_detected
+            and not self.pinned_car.is_pinned,
+            lambda car: bool(director._filter_problematic_cars([car])),
+            achievements)
+        for event in achievements:
             logger.info(f"[TimedLap] {event.mode} slot={event.slot_id} class={event.car_class} "
                         f"lap={event.lap} time={event.lap_time:.3f} "
                         f"PB={event.personal_best} first={event.first_time} class_best={event.class_best} "
