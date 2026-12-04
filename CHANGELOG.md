@@ -27,6 +27,8 @@
 - Conservative CPU guard stops only the learner after five seconds of sustained usage at or above 80% of one logical core. This is not a machine-wide CPU measurement or a hard real-time limit. Manual restart is possible.
 - Reports do not contain raw telemetry or model weights and are excluded from Git. Actual load and prediction skill still require live validation.
 
+- Offline historical analyzer: `python scripts/analyze_adaptive_reports.py` (standard library only). Weighted per-target error, duplicate session snapshot handling, CPU summaries and explicit partial-report counts. Use `--include-partial` for diagnostic sensitivity analysis. No automatic model deployment or causal claim about learning improvement across sessions.
+
 ### Validation limits
 
 This is a test version, not a production release. Live LMU endurance sessions, OBS rendering, trained-model behavior and resource consumption require manual validation. The lightweight profile omits LSTM inference/training, legacy Qt hosts and graphical learning reports. No trained models, logs or third-party fonts are shipped. Source ZIP requires Python 3.12 and dependency installation; it is not a standalone executable.
