@@ -55,6 +55,7 @@ class UiState:
         self.ml_enabled = False
         self.random_mode = False
         self.lstm_enabled = False
+        self.lstm_unavailable_reason = ""
         self.mode = None
         self.replay_active = False
         self.replay_in_progress = False
@@ -471,6 +472,7 @@ class BroadcastBackend:
         st.ml_enabled = bool(self.driver_autopilot.is_learning_enabled())
         st.random_mode = bool(getattr(self.driver_autopilot, "_random_mode", False))
         st.lstm_enabled = bool(getattr(self.driver_autopilot, "_lstm_enabled", False))
+        st.lstm_unavailable_reason = self.driver_autopilot.lstm_unavailable_reason()
         try:
             st.mode = self.driver_autopilot.get_mode()
         except Exception:
@@ -763,10 +765,17 @@ class BroadcastBackend:
                 self.last_status = "LSTM no disponible"
                 return
             if not self.driver_autopilot._lstm_enabled:
+                reason = self.driver_autopilot.lstm_unavailable_reason()
+                if reason:
+                    self.last_status = reason
+                    return
                 # Runtime activation: builds predictor/integrator/collector and
                 # loads the checkpoint if present (previously only ''_lstm_enabled''
                 # was flipped while components stayed None => dead toggle).
                 enabled = self.driver_autopilot.enable_lstm()
+                if not enabled:
+                    self.last_status = "LSTM: no se pudo cargar el modelo"
+                    return
             else:
                 self.driver_autopilot.disable_lstm()
                 enabled = False
