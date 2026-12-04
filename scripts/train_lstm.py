@@ -1,240 +1,186 @@
-"""Offline LSTM trainer for the LMU broadcast autopilot.
+"""Train an experimental v2 LSTM candidate offline, never activate it live.
 
-Consumes the training batches written by autopilot.lstm_data_collector
-(``data/lstm_training/training_batch_*.json``), each sample holding a 30-step
-sequence of the same 32-dim normalized feature vectors that live inference
-uses (autopilot.lstm_predictor.extract_features) plus an outcome dict, and
-produces ``models/lstm/lstm_model.pt`` in the exact schema that
-LSTMPredictor.load_model() reads.
-
-Usage:
-    py -3.12 scripts/train_lstm.py [--epochs 10] [--lr 0.001] [--out models/lstm/lstm_model.pt]
+Only measurable future position change and pit entry are supervised.
+Hold out entire circuits to keep overlapping windows and restarted sessions
+from leaking into validation. Other network heads are not trained.
 """
 import argparse
-import glob
+import copy
 import json
+import math
 import os
+from pathlib import Path
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
 import numpy as np
 from loguru import logger
 
-from autopilot.lstm_predictor import LSTMModel, LSTMPredictor
-
-try:
-    import torch
-    import torch.nn.functional as F
-    TORCH_OK = True
-except Exception as exc:  # pragma: no cover
-    TORCH_OK = False
-    torch = None
-    F = None
-    logger.error(f"PyTorch not available: {exc}")
-
-
 SEQ_LEN = 30
 FEATURE_DIM = 32
-INCIDENT_CLASSES = ["accident", "spin", "off_track", "contact", "penalty"]
+MIN_SAMPLES = 100
 
 
-def _targets_from_outcome(outcome: dict):
-    """Map an outcome dict to the six supervised heads."""
-    position_change = float(outcome.get("position_change", 0) or 0)
-    y_pos = np.clip(position_change, -6.0, 6.0) / 6.0
-
-    y_overtake = 1.0 if bool(outcome.get("overtake_occurred", False)) else 0.0
-
-    incident_type = outcome.get("incident_type", "") or ""
-    if incident_type and incident_type in INCIDENT_CLASSES:
-        y_incident = [0.2] * 5
-        y_incident[INCIDENT_CLASSES.index(incident_type)] = 1.0
-    else:
-        # Unknown/no incident: uniform distribution maximises entropy of the
-        # softmax head, i.e. "never be confident about an incident".
-        y_incident = [0.2] * 5
-
-    lap_time_change = float(outcome.get("lap_time_change", 0) or 0)
-    y_pace = np.clip(lap_time_change, -0.5, 0.5)
-
-    y_battle = np.clip(float(outcome.get("battle_trend", 0) or 0), -1.0, 1.0)
-
-    y_pit = 1.0 if bool(outcome.get("pitted", False) or outcome.get("pit_occurred", False)) else 0.0
-
-    return (
-        np.float32(y_pos),
-        np.float32(y_overtake),
-        np.array(y_incident, dtype=np.float32),
-        np.float32(y_pace),
-        np.float32(y_battle),
-        np.float32(y_pit),
-    )
-
-
-def load_dataset(data_dir: str, seq_len: int):
-    """Load all batch files into (X, targets)."""
-    paths = sorted(glob.glob(os.path.join(data_dir, "*.json")))
-    if not paths:
-        return None, None
-
-    X_list = []
-    y_pos, y_overtake, y_inc, y_pace, y_battle, y_pit = [], [], [], [], [], []
-
-    skipped = 0
-    for path in paths:
+def load_dataset(data_dir):
+    """Read only finite, temporally valid v2 records with known outcomes."""
+    X, y, groups = [], [], []
+    seen = set()
+    for path in sorted(Path(data_dir).glob("training_batch_*.json")):
         try:
-            with open(path, "r", encoding="utf-8") as fh:
-                samples = json.load(fh)
-        except Exception as exc:
-            logger.warning(f"Skipping unreadable batch {path}: {exc}")
+            samples = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(samples, list):
+                continue
+        except (OSError, ValueError):
+            logger.warning(f"Skipping invalid batch: {path}")
             continue
-
         for sample in samples:
-            sequence = sample.get("sequence") or []
-            if len(sequence) < seq_len:
-                skipped += 1
+            try:
+                if sample["schema_version"] != 2:
+                    continue
+                track = sample["track"].strip().casefold()
+                session_id = sample["session_id"]
+                car_id = sample["car_id"]
+                if not track or not session_id or not car_id:
+                    continue
+                seq = sample["sequence"]
+                if len(seq) != SEQ_LEN:
+                    continue
+                times = np.asarray([f["game_time"] for f in seq], dtype=np.float64)
+                values = np.asarray([f["feature_vector"] for f in seq], dtype=np.float32)
+                if values.shape != (SEQ_LEN, FEATURE_DIM) or not np.isfinite(values).all():
+                    continue
+                if not np.isfinite(times).all() or not np.all((np.diff(times) >= 0.8) & (np.diff(times) <= 1.5)):
+                    continue
+                if not 27.0 <= times[-1] - times[0] <= 35.0:
+                    continue
+                outcome = sample["outcome"]
+                horizon = float(outcome["horizon_seconds"])
+                gain = float(outcome["position_change"])
+                pit = outcome["pitted"]
+                if not math.isfinite(gain) or not 10 <= horizon <= 12 or type(pit) is not bool:
+                    continue
+                identity = (session_id, car_id, float(times[-1]))
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                X.append(values)
+                y.append([np.clip(gain, -6.0, 6.0) / 6.0, float(pit)])
+                groups.append(track)
+            except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
                 continue
-            seq = sequence[-seq_len:]
-            vectors = []
-            valid = True
-            for frame in seq:
-                vec = frame.get("feature_vector")
-                if vec is None:
-                    # Older batches without the normalized vector cannot be
-                    # rebuilt faithfully (car_class positions need all_cars).
-                    valid = False
-                    break
-                arr = np.asarray(vec, dtype=np.float32)
-                if arr.size != FEATURE_DIM:
-                    valid = False
-                    break
-                vectors.append(arr)
-            if not valid:
-                skipped += 1
-                continue
+    return (np.asarray(X, dtype=np.float32).reshape(-1, SEQ_LEN, FEATURE_DIM),
+            np.asarray(y, dtype=np.float32).reshape(-1, 2), np.asarray(groups))
 
-            targets = _targets_from_outcome(sample.get("outcome") or {})
-            X_list.append(np.stack(vectors, axis=0))
-            y_pos.append(targets[0]); y_overtake.append(targets[1])
-            y_inc.append(targets[2]); y_pace.append(targets[3])
-            y_battle.append(targets[4]); y_pit.append(targets[5])
 
-    if skipped:
-        logger.warning(f"Skipped {skipped} samples (short sequence or no feature_vector)")
-
-    if not X_list:
-        return None, None
-
-    X = np.stack(X_list, axis=0)
-    targets = (
-        np.asarray(y_pos, dtype=np.float32),
-        np.asarray(y_overtake, dtype=np.float32),
-        np.asarray(y_inc, dtype=np.float32),
-        np.asarray(y_pace, dtype=np.float32),
-        np.asarray(y_battle, dtype=np.float32),
-        np.asarray(y_pit, dtype=np.float32),
-    )
-    return X, targets
+def split_by_track(groups):
+    unique = np.unique(groups)
+    if len(unique) < 2:
+        raise ValueError("At least two distinct circuits are needed for independent validation")
+    rng = np.random.default_rng(42)
+    held_out = rng.permutation(unique)[:max(1, round(len(unique) * 0.2))]
+    mask = np.isin(groups, held_out)
+    return np.flatnonzero(~mask), np.flatnonzero(mask)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Train the LSTM autopilot predictor")
-    parser.add_argument("--data-dir", default="data/lstm_training")
-    parser.add_argument("--out", default="models/lstm/lstm_model.pt")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", default="data/lstm_training/v2")
+    parser.add_argument("--out", default="models/lstm/lstm_candidate_v2.pt")
     parser.add_argument("--epochs", type=int, default=10)
-    parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--seq-len", type=int, default=SEQ_LEN)
+    parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--inspect", action="store_true", help="Inspect usable data without training or PyTorch")
     args = parser.parse_args()
-
-    if not TORCH_OK:
-        sys.exit(1)
-
-    device = args.device
-    if device == "auto":
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-
-    X, targets = load_dataset(args.data_dir, args.seq_len)
-    if X is None:
-        logger.error(
-            f"No usable training samples found in {args.data_dir}. "
-            "Run the autopilot with LSTM enabled so the data collector "
-            "writes feature vectors first."
-        )
-        sys.exit(1)
-
-    n = len(X)
-    logger.info(f"Loaded {n} samples, X={X.shape}, device={device}")
-
-    # Deterministic 85/15 train/val split
-    rng = np.random.RandomState(0)
-    idx = rng.permutation(n)
-    n_val = max(1, int(n * 0.15))
-    val_idx, train_idx = idx[:n_val], idx[n_val:]
-
-    def make_target(rows, k):
-        vals = [targets[k][r] for r in rows]
-        arr = np.stack(vals, axis=0).astype(np.float32)
-        return torch.FloatTensor(arr).to(device)
-
-    Xv = torch.stack([torch.FloatTensor(X[r]) for r in val_idx]).to(device)
-    val_t = [make_target(val_idx, k) for k in range(6)]
-
+    X, y, groups = load_dataset(args.data_dir)
+    print(f"Usable samples: {len(X)}; circuits: {len(np.unique(groups))}; pit positives: {int(y[:,1].sum())}")
+    if args.inspect:
+        return
+    if len(X) < MIN_SAMPLES:
+        parser.error(f"Need at least {MIN_SAMPLES} usable samples for an experimental run")
+    try:
+        train, val = split_by_track(groups)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if len(train) < 50 or len(val) < 20:
+        parser.error("Need at least 50 training and 20 independent validation samples")
+    if len(np.unique(y[train, 1])) < 2 or len(np.unique(y[val, 1])) < 2:
+        parser.error("Both splits need pit-entry and no-entry examples")
+    if args.epochs < 1 or args.batch_size < 1 or not math.isfinite(args.lr) or args.lr <= 0:
+        parser.error("Invalid training parameters")
+    out = Path(args.out)
+    if out.name.casefold() == "lstm_model.pt":
+        parser.error("Experimental candidates must not overwrite the live model")
+    import torch
+    import torch.nn.functional as F
+    from autopilot.lstm_predictor import LSTMModel, LSTMPredictor
+    torch.manual_seed(42)
+    device = ("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device
     model = LSTMModel().to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+    rng = np.random.default_rng(42)
 
-    def loss_batch(xb, tb):
-        pos, overtake, incident, pace, battle, pit, _hidden = model(xb)
-        l_pos = F.mse_loss(pos.squeeze(-1), tb[0])
-        l_overtake = F.mse_loss(overtake.squeeze(-1), tb[1])
-        l_incident = -torch.mean(torch.sum(tb[2] * torch.log(incident + 1e-7), dim=1))
-        l_pace = F.mse_loss(pace.squeeze(-1), tb[3])
-        l_battle = F.mse_loss(battle.squeeze(-1), tb[4])
-        l_pit = F.mse_loss(pit.squeeze(-1), tb[5])
-        return l_pos + l_overtake + l_incident + l_pace + l_battle + l_pit
+    def evaluate(indices, training=False):
+        model.train(training)
+        sums = np.zeros(2)
+        for start in range(0, len(indices), args.batch_size):
+            rows = indices[start:start + args.batch_size]
+            xb = torch.as_tensor(X[rows], device=device)
+            target = torch.as_tensor(y[rows], device=device)
+            with torch.set_grad_enabled(training):
+                pos, _, _, _, _, pit, _ = model(xb)
+                lp = F.mse_loss(pos.squeeze(-1), target[:, 0])
+                # Brier loss gives a direct comparison to a prevalence baseline.
+                lb = F.mse_loss(pit.squeeze(-1), target[:, 1])
+                loss = lp + lb
+                if training:
+                    optimizer.zero_grad()
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    optimizer.step()
+            sums += np.array([lp.item(), lb.item()]) * len(rows)
+        return sums / len(indices)
 
-    batch_size = args.batch_size
-    n_train = len(train_idx)
-    for epoch in range(1, args.epochs + 1):
-        model.train()
-        order = rng.permutation(n_train)
-        total = 0.0
-        for start in range(0, n_train, batch_size):
-            rows = [train_idx[i] for i in order[start:start + batch_size]]
-            xb = torch.stack([torch.FloatTensor(X[r]) for r in rows]).to(device)
-            tb = [make_target(rows, k) for k in range(6)]
-            optimizer.zero_grad()
-            loss = loss_batch(xb, tb)
-            loss.backward()
-            optimizer.step()
-            total += loss.item() * len(rows)
-
-        model.eval()
-        with torch.no_grad():
-            pos, overtake, incident, pace, battle, pit, _hidden = model(Xv)
-            v_pos = F.mse_loss(pos.squeeze(-1), val_t[0]).item()
-            v_overtake = F.mse_loss(overtake.squeeze(-1), val_t[1]).item()
-            v_pace = F.mse_loss(pace.squeeze(-1), val_t[3]).item()
-            v_battle = F.mse_loss(battle.squeeze(-1), val_t[4]).item()
-            v_pit = F.mse_loss(pit.squeeze(-1), val_t[5]).item()
-            v_loss = v_pos + v_overtake + v_pace + v_battle + v_pit
-
-        logger.info(
-            f"epoch {epoch}/{args.epochs} train_loss={total / max(n_train, 1):.4f} "
-            f"val_aux={v_loss:.4f} (overtake={v_overtake:.4f}, pit={v_pit:.4f})"
-        )
-
-    out = args.out
-    os.makedirs(os.path.dirname(out) if os.path.dirname(out) else ".", exist_ok=True)
-    torch.save({
-        "model_state_dict": model.state_dict(),
-        "sequence_length": args.seq_len,
-        "feature_names": LSTMPredictor.FEATURE_NAMES,
-    }, out)
-    logger.info(f"Model saved to {out}")
-    print("TRAIN_OK")
+    baseline = np.array([np.mean(y[val, 0] ** 2),
+                         np.mean((y[val, 1] - y[train, 1].mean()) ** 2)])
+    best_loss = float("inf")
+    best_state = None
+    best_metrics = None
+    for epoch in range(args.epochs):
+        tr = evaluate(rng.permutation(train), True)
+        va = evaluate(val)
+        logger.info(f"Epoch {epoch+1}/{args.epochs}: train={tr.tolist()} validation={va.tolist()}")
+        if np.isfinite(va).all() and va.sum() < best_loss:
+            best_loss = float(va.sum())
+            best_metrics = va.tolist()
+            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+    if best_state is None:
+        raise RuntimeError("Training did not produce finite validation metrics")
+    report = {
+        "train_samples": len(train), "validation_samples": len(val),
+        "train_tracks": np.unique(groups[train]).tolist(),
+        "validation_tracks": np.unique(groups[val]).tolist(),
+        "validation_position_mse": best_metrics[0], "validation_pit_brier": best_metrics[1],
+        "baseline_position_mse": float(baseline[0]), "baseline_pit_brier": float(baseline[1]),
+        "beats_both_baselines": bool(np.all(np.asarray(best_metrics) < baseline)),
+    }
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(suffix=".pt", dir=out.parent)
+    os.close(fd)
+    try:
+        torch.save({"model_state_dict": best_state, "sequence_length": SEQ_LEN,
+                    "feature_names": LSTMPredictor.FEATURE_NAMES, "schema_version": 2,
+                    "experimental": True, "trained_heads": ["position_change", "pit_entry"],
+                    "sample_interval_seconds": 1.0, "prediction_horizon_seconds": 10.0,
+                    "validation": report}, temp)
+        os.replace(temp, out)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+    print(json.dumps(report, indent=2))
+    print(f"Experimental candidate: {out} (not approved for live use)")
 
 
 if __name__ == "__main__":
