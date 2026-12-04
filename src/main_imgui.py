@@ -1118,9 +1118,11 @@ def main():
 
     use_mock = args.mock
     if not use_mock:
-        use_mock = not lmu_reachable()
-        if use_mock:
-            logger.info("[Backend] LMU no detectado - usando modo demo")
+        # Never substitute fictitious standings for a real broadcast.
+        if not lmu_reachable():
+            logger.warning("[Backend] LMU not yet reachable; starting in live mode, waiting for data")
+    else:
+        logger.info("[Backend] Explicit DEMO mode (--mock)")
 
     backend = BroadcastBackend(mock=use_mock)
     try:
