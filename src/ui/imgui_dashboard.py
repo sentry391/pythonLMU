@@ -821,7 +821,7 @@ class ImGuiDashboard:
                 self.b.set_replay_delay(v)
             changed, v = imgui.checkbox("Adaptive automatic replay timing", cfg.adaptive_timing)
             if changed:
-                cfg.adaptive_timing = v
+                self.b.set_replay_adaptive_timing(v)
             if cfg.adaptive_timing:
                 imgui.text("Fixed duration/offset below apply to manual replays")
             changed, v = imgui.slider_float("Duration (s)", cfg.duration_seconds, 3.0, 30.0, "%.1f")
