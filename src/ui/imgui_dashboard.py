@@ -713,11 +713,11 @@ class ImGuiDashboard:
 
         imgui.separator()
         imgui.text("LSTM Training (experimental)")
-        changed, val = imgui.checkbox("Recopilar datos de carrera", st.training_recording)
+        changed, val = imgui.checkbox("Recopilar datos de sesión", st.training_recording)
         if changed:
             self.b.set_training_recording(val)
         imgui.text_disabled(f"Muestras de esta ejecución: {st.training_samples}")
-        imgui.text_disabled("Solo carrera real; no DEMO ni repeticiones")
+        imgui.text_disabled("Practice / Qualifying / Race; no DEMO ni repeticiones")
 
         from models.session_mode import classify_session
         if classify_session(st.session).timed:
