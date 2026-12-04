@@ -128,6 +128,41 @@ class LSTMTrainingRecorder:
             if len(self._batch) >= self.MAX_BATCH:
                 self._flush()
 
+    def compare_candidates(self, candidates, session):
+        """Nonblocking snapshot of current anonymous forecast IDs."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            if not self.enabled or self._event_sink is None or self._last_time is None:
+                return False
+            now = getattr(session, "current_event_time", None)
+            if not isinstance(now, (int, float)) or not math.isfinite(now) or not 0 <= now - self._last_time <= 1.5:
+                return False
+            from models.session_mode import classify_session, SessionMode
+            key = (getattr(session, "track_name", ""), str(getattr(session, "session", "") or "").casefold(),
+                   getattr(session, "start_event_time", 0))
+            if classify_session(session) != SessionMode.RACE or key != self._session_key:
+                return False
+            pairs = []
+            for candidate in candidates[:5]:
+                track = self._tracks.get(candidate.slot_id)
+                if (not track or not track["pending"]
+                        or track["identity"][0] != candidate.driver_name):
+                    return False
+                pairs.append(((track["id"], track["pending"]["time"]), float(candidate.score)))
+            if len(pairs) < 2:
+                return False
+            stamp = pairs[0][0][1]
+            if any(sample[1] != stamp for sample, score in pairs) or not 0 <= now - stamp <= 1.5:
+                return False
+            if getattr(self, "_last_comparison", None) == (self._session_id, stamp):
+                return False
+            self._last_comparison = (self._session_id, stamp)
+            self._emit_learning("compare", "race", pairs, now)
+            return True
+        finally:
+            self._lock.release()
+
     def _observe_car(self, car, cars, session, now):
         slot = car.slot_id
         if not car.driver_name or car.position <= 0 or getattr(car, "disconnected", False) or getattr(car, "is_out_of_race", False):

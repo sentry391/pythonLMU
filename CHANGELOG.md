@@ -29,6 +29,8 @@
 
 - Offline historical analyzer: `python scripts/analyze_adaptive_reports.py` (standard library only). Weighted per-target error, duplicate session snapshot handling, CPU summaries and explicit partial-report counts. Use `--include-partial` for diagnostic sensitivity analysis. No automatic model deployment or causal claim about learning improvement across sessions.
 
+- Shadow comparison of the conventional top-five score ranking and a bounded 20% adaptive blend, using only synchronized post-warmup forecasts. Paired outcomes measure position gain or personal-best events, not actual director decisions or broadcast quality. No focus or camera commands are issued.
+
 ### Validation limits
 
 This is a test version, not a production release. Live LMU endurance sessions, OBS rendering, trained-model behavior and resource consumption require manual validation. The lightweight profile omits LSTM inference/training, legacy Qt hosts and graphical learning reports. No trained models, logs or third-party fonts are shipped. Source ZIP requires Python 3.12 and dependency installation; it is not a standalone executable.

@@ -7,6 +7,7 @@ when the label is available. Model updates only follow resolved forecasts.
 from collections import OrderedDict, deque
 import math
 import numpy as np
+from autopilot.shadow_ranking import ShadowRanking
 
 
 HEADS = {
@@ -49,6 +50,7 @@ class AdaptiveSession:
         self.matured = 0
         self.updates = 0
         self.dropped = 0
+        self.shadow = ShadowRanking()
 
     def reset(self, mode, session_id):
         if mode not in HEADS or not isinstance(session_id, str) or not session_id:
@@ -60,6 +62,7 @@ class AdaptiveSession:
         self.learner = self.factory(mode)
         self.pending.clear()
         self.batch.clear()
+        self.shadow = ShadowRanking()
         self.matured = self.updates = self.dropped = 0
         self.counts = np.zeros(len(HEADS[mode]))
         self.positives = np.zeros(len(HEADS[mode]))
@@ -106,6 +109,9 @@ class AdaptiveSession:
             self.scored_positive += known & (y > 0)
             self.errors += np.where(known, (pred-y)**2, 0)
             self.baseline_errors += np.where(known, (baseline-y)**2, 0)
+        if known[0]:
+            value = float(y[0])
+            self.shadow.resolve(sample_id, (value + 1) / 2 if self.mode == "race" else value, clock)
         self.counts += known
         self.positives += np.where(known, y, 0)
         self.matured += 1
@@ -118,6 +124,11 @@ class AdaptiveSession:
                                np.stack([v[2] for v in batch]))
             self.updates += 1
         return True
+
+    def compare(self, candidates, clock):
+        if self.key is not None:
+            return self.shadow.compare(self.mode, candidates, clock, self.pending, self.warmup)
+        return False
 
     def _head_stats(self, i, head):
         n = int(self.scored[i])
@@ -140,6 +151,7 @@ class AdaptiveSession:
         return {"mode": self.mode, "session_id": self.key[1],
                 "matured": self.matured, "updates": self.updates,
                 "warmup": self.warmup,
+                "shadow_ranking": self.shadow.stats(),
                 "pending": len(self.pending), "discarded": self.dropped,
                 "heads": {h: self._head_stats(i, h)
                           for i, h in enumerate(HEADS[self.mode])}}

@@ -584,6 +584,18 @@ class BroadcastBackend:
         if st.adaptive_stats.get("status") in ("unavailable", "stopped", "overloaded"):
             self.adaptive_enabled = False
         st.adaptive_enabled = self.adaptive_enabled
+        if (st.adaptive_enabled and st.rest_ok and st.dap_active and not st.random_mode
+                and not self.pinned_car.is_pinned and not self.driver_autopilot._impact_detected
+                and self.replay_manager.live_detection_allowed()
+                and getattr(st.session, "game_phase", None) == 5
+                and str(getattr(st.session, "yellow_flag_state", "") or "").strip().casefold() in ("", "none", "0")):
+            try:
+                from models.session_mode import classify_session
+                recorder = self.timed_training_recorder if classify_session(st.session).timed else self.training_recorder
+                recorder.compare_candidates(st.candidates, st.session)
+            except Exception:
+                # The shadow observer must never interfere with a broadcast.
+                pass
         st.timed_lap_events = self.timed_lap_tracker.recent()
         try:
             st.mode = self.driver_autopilot.get_mode()

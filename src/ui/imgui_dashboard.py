@@ -764,6 +764,10 @@ class ImGuiDashboard:
                     imgui.text_disabled("  Referencia sin error apreciable; comparación relativa no disponible")
                 else:
                     imgui.text_disabled("  Muestras insuficientes para comparar")
+            ranking = adaptive.get("shadow_ranking", {})
+            imgui.text_disabled("Comparación de ranking (sin cambios de cámara)")
+            imgui.text_disabled(f"Comparadas: {ranking.get('compared', 0)} | Alternativas: {ranking.get('changed', 0)}")
+            imgui.text_disabled(f"Pares resueltos: {ranking.get('paired', 0)} | Mejores: {ranking.get('better', 0)} | Peores: {ranking.get('worse', 0)} | Iguales: {ranking.get('tied', 0)}")
         imgui.text_disabled("Experimental: no controla las cámaras")
 
         from models.session_mode import classify_session

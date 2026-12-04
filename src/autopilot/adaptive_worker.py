@@ -63,6 +63,8 @@ def _worker(commands, results, stopped):
                     engine.predict(*payload)
                 elif action == "resolve":
                     engine.resolve(*payload)
+                elif action == "compare":
+                    engine.compare(*payload)
             if action is not None:
                 processed += 1
             now = time.monotonic()
@@ -171,6 +173,9 @@ class AdaptiveWorker:
 
     def _submit_locked(self, action, mode, session_id, *payload):
         key = (mode, session_id)
+        # A UI snapshot may lag a session transition; never reset from it.
+        if action == "compare" and key != self._key:
+            return False
         if key != self._key:
             if not self._submit("reset", key, ()):
                 return False

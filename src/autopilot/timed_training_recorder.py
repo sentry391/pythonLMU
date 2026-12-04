@@ -98,6 +98,41 @@ class TimedTrainingRecorder:
             if len(self._batch) >= 100:
                 self._flush()
 
+    def compare_candidates(self, candidates, session):
+        """Nonblocking snapshot of current anonymous forecast IDs."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            if not self.enabled or self._event_sink is None or self._clock is None:
+                return False
+            now = getattr(session, "current_event_time", None)
+            if not isinstance(now, (int, float)) or not math.isfinite(now) or not 0 <= now - self._clock <= 1.5:
+                return False
+            mode = classify_session(session)
+            key = (mode.value, getattr(session, "track_name", ""), getattr(session, "session", ""),
+                   getattr(session, "start_event_time", 0))
+            if not mode.timed or key != self._key:
+                return False
+            pairs = []
+            for candidate in candidates[:5]:
+                track = self._tracks.get(candidate.slot_id)
+                if (not track or not track["pending"]
+                        or track["identity"][1] != candidate.driver_name):
+                    return False
+                pairs.append(((track["id"], track["pending"]["time"]), float(candidate.score)))
+            if len(pairs) < 2:
+                return False
+            stamp = pairs[0][0][1]
+            if any(sample[1] != stamp for sample, score in pairs) or not 0 <= now - stamp <= 1.5:
+                return False
+            if getattr(self, "_last_comparison", None) == (self._session_id, stamp):
+                return False
+            self._last_comparison = (self._session_id, stamp)
+            self._emit_learning("compare", mode.value, pairs, now)
+            return True
+        finally:
+            self._lock.release()
+
     def _record(self, car, cars, session, now, mode):
         slot = car.slot_id
         track = self._tracks.setdefault(slot, {"identity": LSTMTrainingRecorder._identity(car),
