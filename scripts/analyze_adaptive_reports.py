@@ -95,6 +95,33 @@ def load_reports(directory):
     return [v[1] for v in selected.values()], rejected, duplicates
 
 
+def summarize_shadow(rows):
+    keys = ("compared", "changed", "paired", "better", "worse", "tied", "pending", "expired")
+    changed_keys = ("changed_paired", "changed_better", "changed_worse", "changed_tied")
+    valid, changed = [], []
+    for row in rows:
+        v = row["metrics"].get("shadow_ranking")
+        if not isinstance(v, dict) or not all(integer(v.get(k)) for k in keys):
+            continue
+        if not (v["better"] + v["worse"] + v["tied"] == v["paired"]
+                and v["paired"] + v["pending"] + v["expired"] == v["compared"]
+                and v["changed"] <= v["compared"]):
+            continue
+        valid.append(v)
+        delta = v.get("changed_mean_delta")
+        if (all(integer(v.get(k)) for k in changed_keys)
+                and v["changed_better"] + v["changed_worse"] + v["changed_tied"] == v["changed_paired"]
+                and v["changed_paired"] <= min(v["changed"], v["paired"])
+                and ((v["changed_paired"] == 0 and delta is None)
+                     or (v["changed_paired"] > 0 and type(delta) in (float, int) and -1 <= delta <= 1))):
+            changed.append(v)
+    sums = {k: sum(v[k] for v in valid) for k in keys}
+    more = {k: sum(v[k] for v in changed) for k in changed_keys}
+    n = more["changed_paired"]
+    return {"reports_with_ranking": len(valid), "reports_with_changed_pairs": len(changed), **sums, **more,
+            "changed_mean_delta": sum((v["changed_mean_delta"] or 0)*v["changed_paired"] for v in changed)/n if n else None}
+
+
 def summarize(reports, include_partial=False):
     groups = {}
     for mode, heads in HEADS.items():
@@ -122,6 +149,7 @@ def summarize(reports, include_partial=False):
                                      "sessions_better": sum(v["mse"] < v["baseline_mse"] for v in scored),
                                      "mse": mse, "baseline_mse": baseline, "skill": skill,
                                      "sufficient_examples": sufficient}
+        result["shadow_ranking"] = summarize_shadow(rows)
         groups[mode] = result
     return groups
 
@@ -129,13 +157,19 @@ def summarize(reports, include_partial=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reports-dir", type=Path, default=Path("reports/adaptive"))
+    parser.add_argument("--editorial-dir", type=Path, default=Path("reports/editorial"))
     parser.add_argument("--include-partial", action="store_true", help="Include checkpoints, overload and worker errors")
     args = parser.parse_args()
     reports, rejected, duplicates = load_reports(args.reports_dir)
+    from analyze_editorial_reports import load_editorial, summarize_editorial
+    editorial, editorial_rejected, editorial_duplicates = load_editorial(args.editorial_dir)
     print(json.dumps({"schema_version": 1, "research_only": True, "include_partial": args.include_partial,
                       "valid_reported_sessions": len(reports), "duplicate_snapshots": duplicates,
                       "rejected": rejected, "modes": summarize(reports, args.include_partial),
-                      "note": "Descriptive metrics only; session IDs do not establish independent races or director quality."},
+                      "editorial": {"valid_reports": len(editorial), "rejected": editorial_rejected,
+                                    "duplicate_snapshots": editorial_duplicates,
+                                    "modes": summarize_editorial(editorial, args.include_partial)},
+                      "note": "Separate mode-level summaries, not matched sessions or evidence of improved broadcast quality."},
                      ensure_ascii=True, indent=2, allow_nan=False))
 
 

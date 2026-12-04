@@ -131,7 +131,9 @@ class BroadcastBackend:
         from autopilot.adaptive_worker import AdaptiveWorker
         self.adaptive_worker = AdaptiveWorker()
         from autopilot.editorial_monitor import EditorialMonitor
-        self.editorial_monitor = EditorialMonitor()
+        from autopilot.editorial_report import EditorialReportWriter
+        self.editorial_writer = EditorialReportWriter()
+        self.editorial_monitor = EditorialMonitor(report_sink=self.editorial_writer.submit)
         self.adaptive_enabled = False
         self.training_recorder = LSTMTrainingRecorder(event_sink=self.adaptive_worker.submit)
         from autopilot.timed_training_recorder import TimedTrainingRecorder
@@ -331,6 +333,8 @@ class BroadcastBackend:
             return False
 
     def start(self):
+        if not self._mock:
+            self.editorial_writer.start()
         self._safe(self.client.connect, "Client")
         self._safe(self.race_data.start, "RaceData")
         self._safe(self.telemetry.start, "Telemetry")
@@ -371,6 +375,9 @@ class BroadcastBackend:
             self.race_data.stop()
         except Exception:
             pass
+        self.editorial_monitor.close()
+        if not self.editorial_writer.close():
+            logger.warning("[Editorial] Report writer did not finish before shutdown")
         try:
             self.telemetry.stop()
         except Exception:
@@ -593,6 +600,8 @@ class BroadcastBackend:
         st.training_samples = self.training_recorder.total_samples + self.timed_training_recorder.total_samples
         st.adaptive_stats = self.adaptive_worker.stats()
         st.editorial_stats = self.editorial_monitor.stats()
+        st.editorial_stats['report_dropped'] = self.editorial_writer.dropped
+        st.editorial_stats['report_error'] = self.editorial_writer.error
         if st.adaptive_stats.get("status") in ("unavailable", "stopped", "overloaded"):
             self.adaptive_enabled = False
         st.adaptive_enabled = self.adaptive_enabled

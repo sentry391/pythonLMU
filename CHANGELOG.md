@@ -31,7 +31,7 @@
 
 - Shadow comparison of the conventional top-five score ranking and a bounded 20% adaptive blend, using only synchronized post-warmup forecasts. Paired outcomes measure position gain or personal-best events, not actual director decisions or broadcast quality. No focus or camera commands are issued.
 
-- Read-only editorial diagnostics: sampled driver-focus duration, short focus changes, tracked camera-state changes, class coverage and same-class race-gap/closing trends. No camera commands; no confirmed OBS frame or actual editorial quality measurement. Session counters are currently in memory.
+- Read-only editorial diagnostics: sampled driver-focus duration, short focus changes, tracked camera-state changes, class coverage and same-class race-gap/closing trends. No camera commands; no confirmed OBS frame or actual editorial quality measurement. Session counters are saved locally in reports/editorial/ by a bounded asynchronous writer. Historical analysis reports editorial and adaptive summaries separately by mode, including changed-only paired outcomes when available; the IDs are not joined.
 
 ### Validation limits
 

@@ -9,6 +9,8 @@ class ShadowRanking:
         self.compared = self.changed = self.paired = 0
         self.better = self.worse = self.tied = self.expired = 0
         self.utility_delta = 0.0
+        self.changed_paired = self.changed_better = self.changed_worse = self.changed_tied = 0
+        self.changed_delta = 0.0
 
     def _expire(self, clock):
         for when in list(self.pending):
@@ -65,6 +67,12 @@ class ShadowRanking:
             delta = values[chosen] - values[reference]
             self.paired += 1
             self.utility_delta += delta
+            if reference != chosen:
+                self.changed_paired += 1
+                self.changed_delta += delta
+                self.changed_better += int(delta > 1e-8)
+                self.changed_worse += int(delta < -1e-8)
+                self.changed_tied += int(abs(delta) <= 1e-8)
             if delta > 1e-8:
                 self.better += 1
             elif delta < -1e-8:
@@ -78,4 +86,7 @@ class ShadowRanking:
                 "paired": self.paired, "better": self.better,
                 "worse": self.worse, "tied": self.tied,
                 "pending": len(self.pending), "expired": self.expired,
+                "changed_paired": self.changed_paired, "changed_better": self.changed_better,
+                "changed_worse": self.changed_worse, "changed_tied": self.changed_tied,
+                "changed_mean_delta": self.changed_delta / self.changed_paired if self.changed_paired else None,
                 "mean_utility_delta": self.utility_delta / self.paired if self.paired else None}

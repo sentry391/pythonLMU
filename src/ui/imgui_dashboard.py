@@ -785,6 +785,10 @@ class ImGuiDashboard:
             total = editorial.get(key + "_seconds", 0)
             covered = editorial.get(key + "_focused_seconds", 0)
             imgui.text_disabled(f"{title}: {covered:.0f}/{total:.0f} s en foco" if total else f"{title}: sin muestras")
+        imgui.text_disabled("Informes locales: reports/editorial/")
+        imgui.text_disabled(f"Informes descartados en cola: {editorial.get('report_dropped', 0)}")
+        if editorial.get("report_error"):
+            imgui.text_wrapped("Informe editorial no guardado: " + editorial["report_error"])
         imgui.text_disabled("Estimación por telemetría; no confirma la imagen de OBS.")
 
         from models.session_mode import classify_session

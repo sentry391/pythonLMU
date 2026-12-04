@@ -6,6 +6,8 @@ output confirmation. No commands, network calls, or adaptive model changes.
 from collections import defaultdict
 import math
 import threading
+import uuid
+from autopilot.editorial_report import utc_now
 
 from models.class_mapper import ClassMapper
 from models.session_mode import classify_session, SessionMode
@@ -34,13 +36,19 @@ class EditorialMonitor:
     APPROACH_GAP = 3.0
     APPROACH_HORIZON = 10.0
 
-    def __init__(self):
+    def __init__(self, report_sink=None):
         self._lock = threading.Lock()
         self._session = None
+        self._report_sink = report_sink
+        self._closed = False
         self._reset()
 
     def _reset(self):
         self._clock = None
+        self._last_valid_clock = None
+        self._report_id = None
+        self._started = None
+        self._last_checkpoint = 0.0
         self._focus = None
         self._camera = None
         self._shot_start = None
@@ -79,7 +87,13 @@ class EditorialMonitor:
         key = (mode, getattr(session, "session", ""), getattr(session, "track_name", ""),
                getattr(session, "start_event_time", 0))
         with self._lock:
-            if key != self._session or (finite(clock) and self._clock is not None and clock < self._clock - 0.5):
+            if self._closed:
+                return
+            # A missing session response is not a new sporting session.
+            if mode != SessionMode.UNKNOWN and (key != self._session or
+                    (live and finite(clock) and self._last_valid_clock is not None
+                     and clock < self._last_valid_clock - 0.5)):
+                self._publish("session_changed")
                 self._reset()
                 self._session = key
             if (not live or mode == SessionMode.UNKNOWN or not finite(clock) or clock <= 0
@@ -87,6 +101,7 @@ class EditorialMonitor:
                     or str(getattr(session, "yellow_flag_state", "") or "").strip().casefold() not in ("", "none", "0")):
                 self._interrupt()
                 return
+            self._last_valid_clock = clock
             if self._clock is not None and clock - self._clock < self.SAMPLE_SECONDS:
                 return
             groups = defaultdict(list)
@@ -142,10 +157,33 @@ class EditorialMonitor:
             self._clock, self._focus, self._camera = clock, focus, camera
             self._available = set(groups)
             self._prior_pairs = pairs
+            if self._report_id is None:
+                self._report_id = uuid.uuid4().hex
+                self._started = utc_now()
+            if self._elapsed - self._last_checkpoint >= 30:
+                if self._publish("checkpoint"):
+                    self._last_checkpoint = self._elapsed
+
+    def _publish(self, reason):
+        if self._report_sink is None or self._report_id is None or self._elapsed <= 0:
+            return False
+        return bool(self._report_sink({"schema_version": 1, "session_id": self._report_id,
+                                      "mode": self._session[0].value,
+                                      "started_utc": self._started, "updated_utc": utc_now(),
+                                      "reason": reason, "metrics": self._stats_locked()}))
+
+    def close(self):
+        with self._lock:
+            if not self._closed:
+                self._publish("stopped")
+                self._closed = True
 
     def stats(self):
         with self._lock:
-            return {"observed_seconds": self._elapsed,
+            return self._stats_locked()
+
+    def _stats_locked(self):
+        return {"observed_seconds": self._elapsed,
                     "focus_changes": self._focus_changes,
                     "short_focus_changes": self._short_focus,
                     "camera_state_changes": self._camera_changes,
