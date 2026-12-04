@@ -69,3 +69,20 @@ def test_empty_dataset_is_inspectable(tmp_path):
     assert X.shape == (0, 30, 32)
     assert y.shape == (0, 2)
     assert len(groups) == 0
+
+
+def test_experimental_checkpoint_cannot_be_loaded_live(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from autopilot import lstm_predictor
+    model = Mock()
+    checkpoint = {"experimental": True, "schema_version": 2,
+                  "model_state_dict": {}, "sequence_length": 30,
+                  "feature_names": lstm_predictor.LSTMPredictor.FEATURE_NAMES}
+    monkeypatch.setattr(lstm_predictor, "torch", SimpleNamespace(load=lambda *args, **kwargs: checkpoint))
+    predictor = SimpleNamespace(is_available=True, device="cpu", model=model,
+                                sequence_length=30, FEATURE_NAMES=checkpoint["feature_names"])
+    path = tmp_path / "lstm_model.pt"
+    path.touch()
+    assert not lstm_predictor.LSTMPredictor.load_model(predictor, str(path))
+    model.load_state_dict.assert_not_called()
