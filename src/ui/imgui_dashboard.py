@@ -624,7 +624,7 @@ class ImGuiDashboard:
             imgui.end_combo()
         if current_mode == "AutoSession":
             imgui.text_wrapped("Perfil activo: " + st.autopilot_stats.get("effective_profile", "Esperando datos"))
-            imgui.text_disabled("Se adapta automáticamente a la sesión.")
+            imgui.text_wrapped("Se adapta a la sesión. La selección de pilotos no utiliza ML/LSTM en este modo.")
 
         imgui.separator()
         changed, v = imgui.slider_float("Intervalo piloto (s)", st.autopilot_interval, 2.0, 60.0, "%.1f")

@@ -548,7 +548,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         
         if self._is_timed_session():
             candidates = self._timed_session_candidates(cars, DriverAutopilot._session_mode(self), reference_cars)
-            if self._mode == AutopilotMode.AUTO_SESSION:
+            if self._mode in (AutopilotMode.AUTO_SESSION, AutopilotMode.WHOLE_GRID):
                 self._apply_timed_coverage(candidates, cars)
         elif self._vectorized_scorer and self._use_enhanced:
             candidates = self._get_top_candidates_vectorized(cars)
@@ -582,6 +582,15 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         
         candidates = self._apply_preferred_bias(candidates)
         candidates = self._apply_class_filter(candidates)
+        # Apply after score clipping, so high-scoring classes cannot completely
+        # hide a neglected class. Existing sporting shot protection still wins.
+        if self._mode == AutopilotMode.AUTO_SESSION and not self._is_timed_session():
+            from models.session_mode import SessionMode
+            tracker = getattr(self, "_class_focus_tracker", None)
+            if tracker and self._session_mode() == SessionMode.RACE:
+                for candidate in candidates:
+                    candidate.score = max(0.0, candidate.score + 60.0 * tracker.get_adjustment(candidate.car_class))
+                candidates.sort(key=lambda c: c.score, reverse=True)
         return candidates
     
     def _apply_timed_coverage(self, candidates, cars):
@@ -591,7 +600,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         now = datetime.now()
         delta = (now - self._last_class_compensation_update).total_seconds()
         self._last_class_compensation_update = now
-        if tracker and session and session.game_phase == 5:
+        if (tracker and session and session.game_phase == 5
+                and self._active and not self._impact_detected and not self._is_fcy_active(session)):
             eligible = {c.slot_id for c in candidates}
             classes = [c.car_class_raw for c in cars if c.slot_id in eligible]
             tracker.update_compensations(classes, max(0.0, min(delta, 2.0)))
@@ -895,7 +905,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             if predictions is not None:
                 for pred in predictions:
                     if pred.chaser_id == car.slot_id and pred.is_imminent:
-                        score += 20 * pred.likelihood
+                        score += 20 * pred.likelihood * weights.get("overtake", 1.0)
             
             # Pitting penalty
             if car.pitting:
@@ -999,7 +1009,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             return candidates[0]
 
         # Use ML if enabled
-        if allow_ml and not self._is_timed_session() and self._learning_enabled and self._learning_engine:
+        if (allow_ml and self._mode != AutopilotMode.AUTO_SESSION and not self._is_timed_session()
+                and self._learning_enabled and self._learning_engine):
             ml_candidate = self._select_with_ml(candidates)
             if ml_candidate:
                 with self._stats_lock:
@@ -1229,7 +1240,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     # Skip LSTM and ML during replay (data is not real)
                     if is_replay:
                         logger.debug("[DriverAutopilot] In replay mode - skipping ML/LSTM")
-                    elif not self._is_timed_session() and self._lstm_enabled and self._lstm_integrator:
+                    elif (self._mode != AutopilotMode.AUTO_SESSION and not self._is_timed_session()
+                          and self._lstm_enabled and self._lstm_integrator):
                         try:
                             cars = self.get_cars_from_buffer()
                             # Filter to only cars on track for LSTM predictions

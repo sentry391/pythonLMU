@@ -22,7 +22,7 @@ def resolve_profile(session, phase=None, intense=False):
     if game_phase in (1, 2, 3, 4):
         return AutopilotMode.WHOLE_GRID, "Carrera: formación"
     phase_name = getattr(phase, "value", phase)
-    if game_phase == 8 or phase_name == "PostRace":
+    if game_phase == 8:
         return AutopilotMode.BALANCED, "Carrera: final"
     if game_phase != 5:
         return AutopilotMode.BALANCED, "Carrera: fase no verde"

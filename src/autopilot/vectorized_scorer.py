@@ -141,7 +141,7 @@ class VectorizedScorer:
             proximity_scores * proximity_weight +
             position_scores * position_weight +
             battle_scores * battle_weight +
-            overtake_scores +
+            overtake_scores * weights.get("overtake", 1.0) +
             class_scores -
             pitting_penalty -
             cooldown_penalty
@@ -254,7 +254,7 @@ class VectorizedScorer:
                     proximity * weights.get("proximity", 1.0) * 10 +
                     pos_score * weights.get("position", 1.0) * 10 +
                     battle_score * weights.get("battle", 1.0) +
-                    overtake_score +
+                    overtake_score * weights.get("overtake", 1.0) +
                     class_adj -
                     pitting_penalty -
                     cooldown_penalty) * focus_adj
