@@ -85,3 +85,37 @@ def test_identical_settings_do_not_replace_file(tmp_path):
     with patch("services.settings_service.os.replace") as replace:
         settings.save()
         replace.assert_not_called()
+
+
+def test_dashboard_shm_fallback_preserves_rest_and_recovers_telemetry():
+    from main_imgui import BroadcastBackend
+    original = DriverStanding(slot_id=7, driver_name="Driver", laps_completed=4,
+                              position=2, best_lap_time=100, fuel_fraction=0.0,
+                              fuel_available=True)
+    sample = (100.0, {7: ("Driver", 4, 3.2, 1.5, 101.0, 99.0,
+                           40.0, 80.0, 75.0, "Medium", "Hard")})
+    row = BroadcastBackend._merge_scoring_fallback([original], sample, 100.5)[0]
+    assert row.best_lap_time == 100
+    assert row.time_behind_leader == 3.2
+    assert row.fuel_fraction == 0.5 and row.fuel_available
+    assert row.battery_percent == 75 and row.battery_available
+    assert row.tire_compound_name_front == "Medium"
+    assert row.tire_compound_name_rear == "Hard"
+    assert original.fuel_fraction == 0
+    assert original.tire_compound_name_front == ""
+
+
+def test_dashboard_shm_fallback_rejects_wrong_driver_stale_clock_and_invalid_values():
+    from main_imgui import BroadcastBackend
+    original = DriverStanding(slot_id=7, driver_name="Driver", laps_completed=4)
+    for timestamp, name, laps in ((100.0, "Other", 4), (90.0, "Driver", 4),
+                                  (100.0, "Driver", 3)):
+        sample = (timestamp, {7: (name, laps, 3.0, 2.0, 101.0, 100.0,
+                                   40.0, 80.0, 75.0, "Medium", "Hard")})
+        assert BroadcastBackend._merge_scoring_fallback([original], sample, 100.0)[0] is original
+    invalid = (100.0, {7: ("Driver", 4, 0, 0, 0, 0, 90, 80, 110, "unknown", "?")})
+    row = BroadcastBackend._merge_scoring_fallback([original], invalid, 100.0)[0]
+    assert not row.fuel_available
+    assert not row.battery_available
+    assert not row.tire_compound_name_front
+    assert not row.tire_compound_name_rear
