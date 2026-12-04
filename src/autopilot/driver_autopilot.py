@@ -458,6 +458,45 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         filtered = [c for c in candidates if c.car_class in enabled]
         return filtered if filtered else candidates
     
+    def _is_timed_session(self) -> bool:
+        session = self.get_session_info_from_buffer()
+        name = str(getattr(session, "session", "") or "").casefold()
+        return any(token in name for token in ("practice", "qualif", "warmup", "warm up"))
+
+    @staticmethod
+    def _timed_session_candidates(cars):
+        """Rank active timed-session runners using class-relative recorded pace."""
+        import math
+        best_by_class = {}
+        for car in cars:
+            best = car.best_lap_time
+            if math.isfinite(best) and best > 0:
+                cls = car.car_class_raw
+                best_by_class[cls] = min(best_by_class.get(cls, best), best)
+        candidates = []
+        for car in cars:
+            # Unknown or stationary speed is not evidence of a fast lap.
+            if not math.isfinite(car.speed) or car.speed < 30:
+                continue
+            best = best_by_class.get(car.car_class_raw)
+            score = 45.0
+            if best and math.isfinite(car.best_lap_time) and car.best_lap_time > 0:
+                score += 15.0 * max(0.0, 1.0 - (car.best_lap_time - best) / (best * 0.05))
+            estimate = car.estimated_lap_time
+            # An estimate is useful only when plausible and after a timed sector.
+            if (best and math.isfinite(estimate) and 0.85 * best <= estimate <= 1.15 * best
+                    and car.current_sector_1 > 0 and car.time_into_lap > 10):
+                reference = car.best_lap_time if car.best_lap_time > 0 else best
+                if estimate < reference:
+                    score += 12.0 + min(12.0, (reference - estimate) / best * 400)
+                if estimate <= best:
+                    score += 8.0
+            candidates.append(AutopilotCandidate(
+                slot_id=car.slot_id, driver_name=car.driver_name,
+                car_class=car.car_class.value if car.car_class else car.car_class_raw,
+                position=car.position, score=score))
+        return sorted(candidates, key=lambda candidate: candidate.score, reverse=True)
+
     def get_top_candidates_with_score(self) -> List[AutopilotCandidate]:
         """Get top candidates with scores using vectorized scoring."""
         cars = self.get_cars_from_buffer()
@@ -468,7 +507,9 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         if not cars:
             return []
         
-        if self._vectorized_scorer and self._use_enhanced:
+        if self._is_timed_session():
+            candidates = self._timed_session_candidates(cars)
+        elif self._vectorized_scorer and self._use_enhanced:
             candidates = self._get_top_candidates_vectorized(cars)
         else:
             candidates = []
@@ -887,7 +928,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             return candidates[0]
 
         # Use ML if enabled
-        if allow_ml and self._learning_enabled and self._learning_engine:
+        if allow_ml and not self._is_timed_session() and self._learning_enabled and self._learning_engine:
             ml_candidate = self._select_with_ml(candidates)
             if ml_candidate:
                 with self._stats_lock:
@@ -1117,7 +1158,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     # Skip LSTM and ML during replay (data is not real)
                     if is_replay:
                         logger.debug("[DriverAutopilot] In replay mode - skipping ML/LSTM")
-                    elif self._lstm_enabled and self._lstm_integrator:
+                    elif not self._is_timed_session() and self._lstm_enabled and self._lstm_integrator:
                         try:
                             cars = self.get_cars_from_buffer()
                             # Filter to only cars on track for LSTM predictions
