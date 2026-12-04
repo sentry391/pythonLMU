@@ -114,7 +114,10 @@ class TimedLapTracker:
                 # If two cars improve in the same update, only the one(s)
                 # actually holding the best time can be class-best.
                 class_best = rank == 1 and (prior_best is None or cur.best < prior_best - 0.001)
-                prior_rank = _rank(origin, cls, old.best, slot) if old.best else None
+                prior_roster = {(s, x.identity) for s, x in origin.items() if x.identity[1] == cls}
+                current_roster = {(s, x.identity) for s, x in board.items() if x.identity[1] == cls}
+                prior_rank = (_rank(origin, cls, old.best, slot)
+                              if old.best and prior_roster == current_roster else None)
                 event = LapAchievement(slot, cur.identity[0], cls, lap, now, cur.best,
                                        bool(old.best), not old.best, class_best,
                                        prior_rank, rank, mode.value)
