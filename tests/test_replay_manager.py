@@ -535,3 +535,32 @@ def test_deferred_high_priority_event_does_not_block_ready_replay():
     assert mgr.get_state() == ReplayState.ENTERING_REPLAY
     assert mgr._current_event.driver_id == 76
     assert [event.driver_id for event in mgr._queue] == [74]
+
+
+def test_wrong_focus_after_camera_is_retried_before_playing():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    ctrl.get_focused_driver = lambda: 74 if len(ctrl.cameras) >= 2 else 12
+    mgr.set_controller(ctrl)
+    mgr.tick(0.1, GameState(game_time=120))
+    assert mgr.trigger_incident_replay(74, 100)
+    _run(mgr, ctrl, 5, game_time=120)
+    assert ctrl.focus == [74, 74]
+    assert ctrl.cameras == [(4, 74), (4, 74)]
+    assert mgr.is_playing_replay()
+
+
+def test_persistent_wrong_focus_aborts_instead_of_showing_wrong_driver():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    ctrl.get_focused_driver = lambda: 12
+    dap = FakeAutopilot()
+    mgr.set_controller(ctrl)
+    mgr.set_autopilots(dap)
+    mgr.tick(0.1, GameState(game_time=120))
+    assert mgr.trigger_incident_replay(74, 100)
+    _run(mgr, ctrl, 6, game_time=120)
+    assert ctrl.focus == [74, 74, 74]
+    assert ctrl.replay_active is False
+    assert mgr.get_state() == ReplayState.COOLDOWN
+    assert dap.active
