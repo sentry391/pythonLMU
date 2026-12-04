@@ -76,6 +76,7 @@ class SettingsService:
         self._config_path = config_path
         self._settings = copy.deepcopy(self.DEFAULT_SETTINGS)
         self._standings_columns: List[ColumnConfig] = []
+        self._last_saved_json = None
         
     @staticmethod
     def _merge_settings(defaults, overrides):
@@ -97,6 +98,7 @@ class SettingsService:
                     if not isinstance(loaded, dict):
                         raise ValueError("Settings root must be a JSON object")
                     self._settings = self._merge_settings(self.DEFAULT_SETTINGS, loaded)
+                    self._last_saved_json = json.dumps(loaded, indent=2, ensure_ascii=False, sort_keys=True)
                 logger.info(f"[Settings] Loaded from {self._config_path}")
             else:
                 logger.info("[Settings] No config file, using defaults")
@@ -107,7 +109,10 @@ class SettingsService:
         """Save settings to file"""
         temp_path = None
         try:
+            payload = json.dumps(self._settings, indent=2, ensure_ascii=False, sort_keys=True)
             target = os.path.abspath(self._config_path)
+            if payload == self._last_saved_json and os.path.isfile(target):
+                return
             directory = os.path.dirname(target)
             os.makedirs(directory, exist_ok=True)
             with tempfile.NamedTemporaryFile(
@@ -115,11 +120,12 @@ class SettingsService:
                 prefix=".settings-", suffix=".tmp", delete=False
             ) as f:
                 temp_path = f.name
-                json.dump(self._settings, f, indent=2, ensure_ascii=False)
+                f.write(payload)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(temp_path, target)
             temp_path = None
+            self._last_saved_json = payload
             logger.info(f"[Settings] Saved to {self._config_path}")
         except Exception as e:
             logger.error(f"[Settings] Save error: {e}")
