@@ -458,39 +458,58 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         filtered = [c for c in candidates if c.car_class in enabled]
         return filtered if filtered else candidates
     
+    def _session_mode(self):
+        from models.session_mode import classify_session
+        return classify_session(self.get_session_info_from_buffer())
+
     def _is_timed_session(self) -> bool:
-        session = self.get_session_info_from_buffer()
-        name = str(getattr(session, "session", "") or "").casefold()
-        return any(token in name for token in ("practice", "qualif", "warmup", "warm up"))
+        return DriverAutopilot._session_mode(self).timed
 
     @staticmethod
-    def _timed_session_candidates(cars):
-        """Rank active timed-session runners using class-relative recorded pace."""
+    def _timed_session_candidates(cars, mode=None, reference_cars=None):
+        """Practice rewards personal progress; qualifying rewards grid gains."""
         import math
-        best_by_class = {}
-        for car in cars:
+        from models.session_mode import SessionMode
+        mode = mode or SessionMode.PRACTICE
+        class_times = {}
+        for car in reference_cars if reference_cars is not None else cars:
             best = car.best_lap_time
             if math.isfinite(best) and best > 0:
-                cls = car.car_class_raw
-                best_by_class[cls] = min(best_by_class.get(cls, best), best)
+                class_times.setdefault(car.car_class_raw, []).append((best, car.slot_id))
         candidates = []
         for car in cars:
-            # Unknown or stationary speed is not evidence of a fast lap.
             if not math.isfinite(car.speed) or car.speed < 30:
                 continue
-            best = best_by_class.get(car.car_class_raw)
+            times = class_times.get(car.car_class_raw, [])
+            best = min((t for t, _ in times), default=None)
+            personal = car.best_lap_time
+            valid_pb = math.isfinite(personal) and personal > 0
             score = 45.0
-            if best and math.isfinite(car.best_lap_time) and car.best_lap_time > 0:
-                score += 15.0 * max(0.0, 1.0 - (car.best_lap_time - best) / (best * 0.05))
+            if best and valid_pb:
+                score += 12.0 * max(0.0, 1.0 - (personal - best) / (best * 0.05))
             estimate = car.estimated_lap_time
-            # An estimate is useful only when plausible and after a timed sector.
             if (best and math.isfinite(estimate) and 0.85 * best <= estimate <= 1.15 * best
-                    and car.current_sector_time_1 > 0 and car.time_into_lap > 10):
-                reference = car.best_lap_time if car.best_lap_time > 0 else best
-                if estimate < reference:
-                    score += 12.0 + min(12.0, (reference - estimate) / best * 400)
-                if estimate <= best:
-                    score += 8.0
+                    and car.current_sector_time_1 > 0 and car.time_into_lap > 10
+                    and car.time_into_lap < estimate):
+                improving = not valid_pb or estimate < personal - 0.001
+                if improving:
+                    if mode == SessionMode.QUALIFYING:
+                        # Compare within the class, including records from cars
+                        # currently in the garage. No cross-class grid gains.
+                        gains = sum(1 for t, slot in times
+                                    if slot != car.slot_id and estimate < t - 0.001
+                                    and (not valid_pb or t <= personal))
+                        score += 8.0 + min(24.0, 6.0 * gains)
+                        if estimate < best - 0.001:
+                            score += 26.0
+                        if gains or estimate < best - 0.001:
+                            score += 8.0 * min(1.0, car.time_into_lap / estimate)
+                    else:
+                        score += 20.0
+                        if valid_pb:
+                            score += min(18.0, (personal - estimate) / best * 400)
+                        if estimate < best - 0.001:
+                            score += 8.0
             candidates.append(AutopilotCandidate(
                 slot_id=car.slot_id, driver_name=car.driver_name,
                 car_class=car.car_class.value if car.car_class else car.car_class_raw,
@@ -503,12 +522,13 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         if not cars:
             return []
         
+        reference_cars = cars
         cars = self._filter_problematic_cars(cars)
         if not cars:
             return []
         
         if self._is_timed_session():
-            candidates = self._timed_session_candidates(cars)
+            candidates = self._timed_session_candidates(cars, DriverAutopilot._session_mode(self), reference_cars)
         elif self._vectorized_scorer and self._use_enhanced:
             candidates = self._get_top_candidates_vectorized(cars)
         else:
