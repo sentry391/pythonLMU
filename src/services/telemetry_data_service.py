@@ -47,6 +47,7 @@ class TelemetryDataService:
         self._incident_detector = IncidentDetector()
         self._live_gate = None
         self._detection_suspended = False
+        self._standings_snapshot = None
 
         # Race monitors (track limits + fuel strategy)
         self._track_limits_monitor = TrackLimitsMonitor()
@@ -143,15 +144,30 @@ class TelemetryDataService:
         """Local application replay ownership gate (no network polling)."""
         self._live_gate = gate
 
+    def get_standings_snapshot(self, max_age=1.0):
+        """Return the recent live scoring snapshot without a new SHM read."""
+        snapshot = self._standings_snapshot
+        if snapshot is None or time.monotonic() - snapshot[0] > max_age:
+            return None
+        if self._live_gate is not None and self._live_gate() is not True:
+            return None
+        return snapshot[1:]
+
     def _analyze_live_state(self, game_state):
         if self._live_gate is not None and self._live_gate() is not True:
             self._detection_suspended = True
+            self._standings_snapshot = None
             return
         if self._detection_suspended:
             self._incident_detector.reseed()
             self._track_limits_monitor.reset()
             self._fuel_monitor.reset()
             self._detection_suspended = False
+        self._standings_snapshot = (time.monotonic(), game_state.game_time, {
+            d.id: (d.name, d.laps_completed, d.gap_leader, d.gap_next,
+                   d.last_lap_time, d.best_lap_time)
+            for d in game_state.drivers
+        })
         for inc in self._incident_detector.analyze(game_state):
             self._dispatch_incident(inc, game_state.game_time)
         self._track_limits_monitor.analyze(game_state)
@@ -170,6 +186,8 @@ class TelemetryDataService:
                 game_state = self._reader.get_game_state()
                 if game_state is not None:
                     self._analyze_live_state(game_state)
+                else:
+                    self._standings_snapshot = None
 
                 await asyncio.sleep(0.1)  # 10 Hz update rate
             except asyncio.CancelledError:
