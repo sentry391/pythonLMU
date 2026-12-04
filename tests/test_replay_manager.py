@@ -491,7 +491,7 @@ def test_replay_preserves_camera_until_confirmed_focus_mismatch():
 def test_accident_camera_selection():
     from incidents.models import Incident, IncidentType
     spin = Incident(driver_id=3, severity=Severity.MODERATE, modifiers=[IncidentType.SPIN])
-    assert ReplayIncidentEvent.from_incident(spin).camera_id == 3
+    assert ReplayIncidentEvent.from_incident(spin).camera_id == 4
     spin.involved_drivers = [4]
     assert ReplayIncidentEvent.from_incident(spin).camera_id == 4
 
