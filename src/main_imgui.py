@@ -58,6 +58,7 @@ class UiState:
         self.lstm_unavailable_reason = ""
         self.training_recording = False
         self.training_samples = 0
+        self.timed_lap_events = ()
         self.mode = None
         self.replay_active = False
         self.replay_in_progress = False
@@ -125,6 +126,8 @@ class BroadcastBackend:
         self.telemetry.set_live_gate(self.replay_manager.live_detection_allowed)
         from autopilot.lstm_training_recorder import LSTMTrainingRecorder
         self.training_recorder = LSTMTrainingRecorder()
+        from autopilot.timed_lap_tracker import TimedLapTracker
+        self.timed_lap_tracker = TimedLapTracker()
         self.race_data.set_training_observer(self._record_training_frame)
         self.replay_manager.set_state_callback(self._on_replay_state)
         self._settle_replay_config()
@@ -150,10 +153,14 @@ class BroadcastBackend:
         self._load_autopilot_settings()
 
     def _record_training_frame(self, cars, session):
-        if not self.training_recorder.enabled:
-            return
         live = not self._mock and self.replay_manager.live_detection_allowed()
-        self.training_recorder.observe(cars, session, live)
+        for event in self.timed_lap_tracker.observe(cars, session, live):
+            logger.info(f"[TimedLap] {event.mode} slot={event.slot_id} class={event.car_class} "
+                        f"lap={event.lap} time={event.lap_time:.3f} "
+                        f"PB={event.personal_best} first={event.first_time} class_best={event.class_best} "
+                        f"rank={event.previous_rank}->{event.current_rank}")
+        if self.training_recorder.enabled:
+            self.training_recorder.observe(cars, session, live)
 
     def set_training_recording(self, enabled):
         if self._mock:
@@ -537,6 +544,7 @@ class BroadcastBackend:
         st.lstm_unavailable_reason = self.driver_autopilot.lstm_unavailable_reason()
         st.training_recording = self.training_recorder.enabled
         st.training_samples = self.training_recorder.total_samples
+        st.timed_lap_events = self.timed_lap_tracker.recent()
         try:
             st.mode = self.driver_autopilot.get_mode()
         except Exception:
