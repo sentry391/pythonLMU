@@ -20,8 +20,9 @@ from autopilot.lstm_predictor import extract_features
 
 
 class TimedTrainingRecorder:
-    def __init__(self, directory="data/lstm_training/timed_v1"):
+    def __init__(self, directory="data/lstm_training/timed_v1", event_sink=None):
         self.directory = Path(directory)
+        self._event_sink = event_sink
         self._lock = threading.Lock()
         self.enabled = False
         self.total_samples = 0
@@ -41,6 +42,15 @@ class TimedTrainingRecorder:
 
     def close(self):
         self.set_enabled(False)
+
+    def _emit_learning(self, action, mode, *payload):
+        if self._event_sink is not None:
+            try:
+                self._event_sink(action, mode, self._session_id, *payload)
+            except Exception:
+                # The optional shadow learner must not interrupt recording.
+                pass
+
 
     @staticmethod
     def _time(value):
@@ -127,11 +137,15 @@ class TimedTrainingRecorder:
                             "car_id": track["id"], "car_class": car.car_class_raw,
                             "sequence": pending["sequence"], "outcome": outcome})
                         self.total_samples += 1
+                        self._emit_learning("resolve", mode, (track["id"], pending["time"]), outcome, now)
                 track["pending"] = None
         track["frames"].append({"game_time": now, "feature_vector": vector})
         if track["pending"] is None and len(track["frames"]) == 30 and 27 <= now - track["frames"][0]["game_time"] <= 35:
             track["pending"] = {"time": now, "lap": car.laps_completed,
                                 "sequence": list(track["frames"]), "achievement": None}
+            if self._event_sink is not None:
+                self._emit_learning("predict", mode, (track["id"], now),
+                                    [f["feature_vector"] for f in track["pending"]["sequence"]], now)
 
     def _flush(self):
         for mode in ("practice", "qualifying"):
