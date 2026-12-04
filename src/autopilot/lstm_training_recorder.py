@@ -22,8 +22,9 @@ class LSTMTrainingRecorder:
     HORIZON = 10.0
     MAX_BATCH = 100
 
-    def __init__(self, directory="data/lstm_training/v2"):
+    def __init__(self, directory="data/lstm_training/v2", event_sink=None):
         self.directory = Path(directory)
+        self._event_sink = event_sink
         self._lock = threading.Lock()
         self.enabled = False
         self.total_samples = 0
@@ -72,6 +73,15 @@ class LSTMTrainingRecorder:
 
     def close(self):
         self.set_enabled(False)
+
+    def _emit_learning(self, action, mode, *payload):
+        if self._event_sink is not None:
+            try:
+                self._event_sink(action, mode, self._session_id, *payload)
+            except Exception:
+                # The optional shadow learner must not interrupt recording.
+                pass
+
 
     def observe(self, cars, session, live):
         with self._lock:
@@ -158,6 +168,7 @@ class LSTMTrainingRecorder:
                             "outcome": outcome,
                         })
                         self.total_samples += 1
+                        self._emit_learning("resolve", "race", (track["id"], pending["time"]), outcome, now)
                 track["pending"] = None
         track["frames"].append({"game_time": now, "feature_vector": vector})
         if (track["pending"] is None and not pitting and len(track["frames"]) == self.SEQUENCE_LENGTH
@@ -165,6 +176,9 @@ class LSTMTrainingRecorder:
             track["pending"] = {"time": now, "position": car.position,
                                 "laps": car.laps_completed, "last_lap": car.last_lap_time,
                                 "pitted": False, "sequence": list(track["frames"])}
+            if self._event_sink is not None:
+                self._emit_learning("predict", "race", (track["id"], now),
+                                    [f["feature_vector"] for f in track["pending"]["sequence"]], now)
 
     def _flush(self):
         if not self._batch:
