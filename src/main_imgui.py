@@ -56,6 +56,8 @@ class UiState:
         self.random_mode = False
         self.lstm_enabled = False
         self.lstm_unavailable_reason = ""
+        self.training_recording = False
+        self.training_samples = 0
         self.mode = None
         self.replay_active = False
         self.replay_in_progress = False
@@ -121,6 +123,9 @@ class BroadcastBackend:
         self.replay_manager.set_controller(LmuReplayController(self.client, self.camera_system))
         self.replay_manager.set_autopilots(self.driver_autopilot, self.camera_autopilot)
         self.telemetry.set_live_gate(self.replay_manager.live_detection_allowed)
+        from autopilot.lstm_training_recorder import LSTMTrainingRecorder
+        self.training_recorder = LSTMTrainingRecorder()
+        self.race_data.set_training_observer(self._record_training_frame)
         self.replay_manager.set_state_callback(self._on_replay_state)
         self._settle_replay_config()
         self._last_tick = 0.0
@@ -143,6 +148,19 @@ class BroadcastBackend:
         self.last_impact_text = ""
         self.state = UiState()
         self._load_autopilot_settings()
+
+    def _record_training_frame(self, cars, session):
+        if not self.training_recorder.enabled:
+            return
+        live = not self._mock and self.replay_manager.live_detection_allowed()
+        self.training_recorder.observe(cars, session, live)
+
+    def set_training_recording(self, enabled):
+        if self._mock:
+            self.last_status = "La recopilación no está disponible en DEMO"
+            return
+        self.training_recorder.set_enabled(enabled)
+        self.last_status = "Recopilación LSTM activada" if enabled else "Recopilación LSTM detenida"
 
     def _settle_replay_config(self):
         cfg = self.replay_manager.get_config()
@@ -281,6 +299,7 @@ class BroadcastBackend:
         logger.info("[Backend] Started")
 
     def stop(self):
+        self.training_recorder.close()
         self._flush_settings(force=True)
         try:
             self.replay_manager.abort_replay()
@@ -514,6 +533,8 @@ class BroadcastBackend:
         st.random_mode = bool(getattr(self.driver_autopilot, "_random_mode", False))
         st.lstm_enabled = bool(getattr(self.driver_autopilot, "_lstm_enabled", False))
         st.lstm_unavailable_reason = self.driver_autopilot.lstm_unavailable_reason()
+        st.training_recording = self.training_recorder.enabled
+        st.training_samples = self.training_recorder.total_samples
         try:
             st.mode = self.driver_autopilot.get_mode()
         except Exception:
