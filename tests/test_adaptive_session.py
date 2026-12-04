@@ -1,0 +1,76 @@
+"""Adaptive shadow learning must not influence the live director."""
+import numpy as np
+import pytest
+from autopilot.adaptive_session import AdaptiveSession, ScratchLearner, FEATURES, HEADS
+
+
+class Learner:
+    def __init__(self, mode):
+        self.mode = mode
+        self.calls = []
+
+    def predict(self, x):
+        self.calls.append("predict")
+        return np.full((len(x), len(HEADS[self.mode])), 0.5)
+
+    def learn(self, x, y, known):
+        self.calls.append(("learn", y.tolist(), known.tolist()))
+
+
+def test_forecast_scored_before_learning_and_unknown_grid_masked():
+    engine = AdaptiveSession(Learner, batch_size=1, warmup=0)
+    engine.reset("qualifying", "a")
+    x = np.zeros((30, 38))
+    assert engine.predict("car1", x, 30)
+    assert engine.predict("car2", x, 35)
+    assert engine.resolve("car1", {"personal_best": True, "first_time": False, "class_best": True}, 40)
+    assert engine.learner.calls[:2] == ["predict", "predict"]
+    assert engine.learner.calls[2] == ("learn", [[1, 0, 1, 0]], [[True, True, True, False]])
+    assert engine.stats()["heads"]["grid_gain"]["evaluated"] == 0
+    assert engine.stats()["heads"]["personal_best"]["mse"] == 0.25
+    assert not engine.resolve("car1", {"personal_best": False}, 41)
+    assert engine.resolve("car2", {"personal_best": False, "grid_gain": 0}, 45)
+
+
+def test_invalid_timing_and_session_reset():
+    engine = AdaptiveSession(Learner, batch_size=1)
+    engine.reset("race", "one")
+    learner = engine.learner
+    assert engine.predict("a", np.zeros((30, 32)), 30)
+    assert not engine.resolve("a", {"position_change": 1}, 35)
+    assert learner.calls == ["predict"]
+    assert engine.predict("b", np.zeros((30, 32)), 40)
+    engine.reset("race", "two")
+    assert engine.learner is not learner
+    assert not engine.resolve("b", {"position_change": 1}, 50)
+    assert engine.stats()["matured"] == 0
+    engine.reset("practice", "three")
+    assert not engine.predict("c", np.zeros((30, 32)), 60)
+    assert engine.predict("d", np.zeros((30, 38)), 60)
+
+
+def test_pending_is_bounded_and_expires():
+    engine = AdaptiveSession(Learner, max_pending=2)
+    engine.reset("race", "one")
+    x = np.zeros((30, 32))
+    for k in ("a", "b", "c"):
+        assert engine.predict(k, x, 30)
+    assert list(engine.pending) == ["b", "c"]
+    assert engine.predict("d", x, 46)
+    assert list(engine.pending) == ["d"]
+    assert engine.stats()["discarded"] == 3
+
+
+@pytest.mark.parametrize("mode", list(HEADS))
+def test_scratch_network_updates_on_cpu(mode):
+    torch = pytest.importorskip("torch")
+    learner = ScratchLearner(mode)
+    x = np.zeros((2, 30, FEATURES[mode]), dtype=np.float32)
+    y = np.ones((2, len(HEADS[mode])), dtype=np.float32)
+    mask = np.ones_like(y, dtype=bool)
+    before = learner.predict(x)
+    learner.learn(x, y, mask)
+    after = learner.predict(x)
+    assert np.isfinite(after).all()
+    assert after.shape == y.shape
+    assert not np.array_equal(before, after)
