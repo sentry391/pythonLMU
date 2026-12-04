@@ -68,6 +68,12 @@ def test_backend_autopilot_persistence_roundtrip(tmp_path):
         backend.toggle_preferred(31)
         backend.toggle_preferred(3)
 
+        # The GUI deliberately delays disk writes while controls are changing.
+        assert backend._settings_save_due is not None
+        assert not os.path.exists(path)
+        backend._flush_settings(force=True)
+        assert backend._settings_save_due is None
+
         reloaded = SettingsService(config_path=path)
         reloaded.load()
         assert reloaded.get("autopilot_mode") == "Custom"
@@ -96,3 +102,30 @@ def test_backend_autopilot_persistence_roundtrip(tmp_path):
         assert backend.driver_autopilot.get_custom_weights()["battle"] == 6.5
     finally:
         backend.stop()
+
+def test_deferred_settings_flush_respects_deadline():
+    from main_imgui import BroadcastBackend
+    from unittest.mock import Mock, patch
+
+    backend = BroadcastBackend.__new__(BroadcastBackend)
+    backend.settings = Mock()
+    with patch("main_imgui.time.monotonic", return_value=100.0):
+        backend._schedule_settings_save()
+        backend._flush_settings()
+    backend.settings.save.assert_not_called()
+    with patch("main_imgui.time.monotonic", return_value=100.6):
+        backend._flush_settings()
+        backend._flush_settings()
+    backend.settings.save.assert_called_once_with()
+
+
+def test_shutdown_flushes_pending_settings(tmp_path):
+    from main_imgui import BroadcastBackend
+    backend = BroadcastBackend(mock=True)
+    path = tmp_path / "shutdown.json"
+    try:
+        backend.settings._config_path = str(path)
+        backend.set_driver_interval(24.0)
+    finally:
+        backend.stop()
+    assert json.loads(path.read_text(encoding="utf-8"))["autopilot_driver_interval"] == 24.0
