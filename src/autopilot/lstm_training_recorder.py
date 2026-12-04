@@ -80,7 +80,8 @@ class LSTMTrainingRecorder:
             name = str(getattr(session, "session", "") or "").casefold()
             now = getattr(session, "current_event_time", 0)
             yellow = str(getattr(session, "yellow_flag_state", "") or "").strip().casefold()
-            if (not live or not cars or "race" not in name
+            from models.session_mode import classify_session, SessionMode
+            if (not live or not cars or classify_session(session) != SessionMode.RACE
                     or getattr(session, "game_phase", None) != 5
                     or yellow not in ("", "none", "0")
                     or not isinstance(now, (float, int))
