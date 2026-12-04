@@ -119,3 +119,18 @@ def test_dashboard_shm_fallback_rejects_wrong_driver_stale_clock_and_invalid_val
     assert not row.battery_available
     assert not row.tire_compound_name_front
     assert not row.tire_compound_name_rear
+
+
+def test_timed_session_scores_relative_pace_and_improving_laps():
+    from models.race_car import RaceCar
+    cars = [
+        RaceCar(slot_id=1, car_class_raw="Hypercar", best_lap_time=100, speed=200),
+        RaceCar(slot_id=2, car_class_raw="GT3", best_lap_time=120, speed=180),
+        RaceCar(slot_id=3, car_class_raw="GT3", best_lap_time=121, speed=180,
+                estimated_lap_time=119, current_sector_time_1=30, time_into_lap=35),
+        RaceCar(slot_id=4, car_class_raw="Hypercar", best_lap_time=99, speed=0),
+    ]
+    scores = DriverAutopilot._timed_session_candidates(cars)
+    assert scores[0].slot_id == 3
+    assert {c.slot_id for c in scores} == {1, 2, 3}
+    assert next(c.score for c in scores if c.slot_id == 2) >= next(c.score for c in scores if c.slot_id == 1)
