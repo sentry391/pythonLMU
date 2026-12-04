@@ -60,6 +60,7 @@ class UiState:
         self.training_samples = 0
         self.adaptive_enabled = False
         self.adaptive_stats = {"status": "disabled"}
+        self.editorial_stats = {}
         self.timed_lap_events = ()
         self.mode = None
         self.replay_active = False
@@ -129,6 +130,8 @@ class BroadcastBackend:
         from autopilot.lstm_training_recorder import LSTMTrainingRecorder
         from autopilot.adaptive_worker import AdaptiveWorker
         self.adaptive_worker = AdaptiveWorker()
+        from autopilot.editorial_monitor import EditorialMonitor
+        self.editorial_monitor = EditorialMonitor()
         self.adaptive_enabled = False
         self.training_recorder = LSTMTrainingRecorder(event_sink=self.adaptive_worker.submit)
         from autopilot.timed_training_recorder import TimedTrainingRecorder
@@ -165,6 +168,14 @@ class BroadcastBackend:
         live = not self._mock and self.replay_manager.live_detection_allowed()
         achievements = self.timed_lap_tracker.observe(cars, session, live)
         director = self.driver_autopilot
+        try:
+            self.editorial_monitor.observe(cars, session, self.client.last_focused_slot_id,
+                                           self.camera_autopilot.current_camera,
+                                           live and director.is_active and not director._impact_detected
+                                           and not self.pinned_car.is_pinned)
+        except Exception:
+            # Diagnostic observation must not interrupt training or broadcasting.
+            pass
         director._timed_shot_tracker.observe(
             cars, session, director.last_focus_slot,
             live and director.is_active and not director._impact_detected
@@ -581,6 +592,7 @@ class BroadcastBackend:
         st.training_recording = self.training_recorder.enabled
         st.training_samples = self.training_recorder.total_samples + self.timed_training_recorder.total_samples
         st.adaptive_stats = self.adaptive_worker.stats()
+        st.editorial_stats = self.editorial_monitor.stats()
         if st.adaptive_stats.get("status") in ("unavailable", "stopped", "overloaded"):
             self.adaptive_enabled = False
         st.adaptive_enabled = self.adaptive_enabled

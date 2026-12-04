@@ -31,6 +31,8 @@
 
 - Shadow comparison of the conventional top-five score ranking and a bounded 20% adaptive blend, using only synchronized post-warmup forecasts. Paired outcomes measure position gain or personal-best events, not actual director decisions or broadcast quality. No focus or camera commands are issued.
 
+- Read-only editorial diagnostics: sampled driver-focus duration, short focus changes, tracked camera-state changes, class coverage and same-class race-gap/closing trends. No camera commands; no confirmed OBS frame or actual editorial quality measurement. Session counters are currently in memory.
+
 ### Validation limits
 
 This is a test version, not a production release. Live LMU endurance sessions, OBS rendering, trained-model behavior and resource consumption require manual validation. The lightweight profile omits LSTM inference/training, legacy Qt hosts and graphical learning reports. No trained models, logs or third-party fonts are shipped. Source ZIP requires Python 3.12 and dependency installation; it is not a standalone executable.

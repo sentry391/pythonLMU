@@ -769,6 +769,23 @@ class ImGuiDashboard:
             imgui.text_disabled(f"Comparadas: {ranking.get('compared', 0)} | Alternativas: {ranking.get('changed', 0)}")
             imgui.text_disabled(f"Pares resueltos: {ranking.get('paired', 0)} | Mejores: {ranking.get('better', 0)} | Peores: {ranking.get('worse', 0)} | Iguales: {ranking.get('tied', 0)}")
         imgui.text_disabled("Experimental: no controla las cámaras")
+        imgui.separator()
+        imgui.text("Diagnóstico editorial (telemetría)")
+        editorial = st.editorial_stats
+        seconds = editorial.get("observed_seconds", 0)
+        imgui.text_disabled(f"Tiempo observado: {seconds:.0f} s")
+        mean = editorial.get("mean_completed_focus_seconds")
+        imgui.text_disabled(f"Cambios de piloto: {editorial.get('focus_changes', 0)} | Cortos (<5 s): {editorial.get('short_focus_changes', 0)}")
+        imgui.text_disabled("Plano de piloto medio: " + (f"{mean:.1f} s" if mean is not None else "-"))
+        imgui.text_disabled(f"Cambios de estado de cámara: {editorial.get('camera_state_changes', 0)}")
+        for category, available in sorted(editorial.get("class_available_seconds", {}).items()):
+            focused = editorial.get("class_seconds", {}).get(category, 0)
+            imgui.text_disabled(f"{category}: {focused:.0f} s en foco / {available:.0f} s disponible")
+        for key, title in (("close_battle", "Luchas cercanas"), ("approaching_battle", "Luchas aproximándose")):
+            total = editorial.get(key + "_seconds", 0)
+            covered = editorial.get(key + "_focused_seconds", 0)
+            imgui.text_disabled(f"{title}: {covered:.0f}/{total:.0f} s en foco" if total else f"{title}: sin muestras")
+        imgui.text_disabled("Estimación por telemetría; no confirma la imagen de OBS.")
 
         from models.session_mode import classify_session
         if classify_session(st.session).timed:
