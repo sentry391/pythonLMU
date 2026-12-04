@@ -279,29 +279,22 @@ class ReplayManager:
         self._begin_replay(event)
 
     def trigger_incident_replay(self, driver_id: int, game_time: float,
-                                camera_id: int = 4) -> None:
-        if self._state != ReplayState.IDLE:
+                                camera_id: int = 4) -> bool:
+        # LMU slot IDs are sparse identifiers, not a 0..63 grid index.
+        if driver_id < 0:
+            self._diag("manual_rejected", reason="invalid_slot", requested_slot=driver_id)
+            return False
+        if self._state not in (ReplayState.IDLE, ReplayState.COOLDOWN):
             self.abort_replay()
             if self._state == ReplayState.RETURNING_TO_LIVE:
-                return
-        event = ReplayIncidentEvent()
-        # Sanitise the slot: an out-of-range id (negative or > real vehicles)
-        # would be handed to the controller and focus a non-existent vehicle.
-        # Degrade to a free replay instead.
-        if not 0 <= driver_id < 64:
-            driver_id = -1
-        event.driver_id = driver_id
-        event.camera_id = camera_id
-        event.game_time = game_time
-        event.driver_name = ""
+                return False
+        event = ReplayIncidentEvent(driver_id=driver_id, camera_id=camera_id,
+                                    game_time=game_time)
         self._last_manual_event = event
-        if self._state == ReplayState.IDLE and self._cooldown_timer > 0.0:
-            # Respect the post-replay cooldown for automatic replays: queue the
-            # incident and let tick() start it once the cooldown expires,
-            # instead of skipping the cooldown (medium fix).
-            self.queue_incident(event)
-            return
+        # Explicit editorial requests are independent of automatic cooldown
+        # and the automatic replay enable switch.
         self._begin_replay(event)
+        return True
 
     def repeat_last_manual_replay(self) -> None:
         if self._last_manual_event.driver_id < 0:
