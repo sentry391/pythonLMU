@@ -409,7 +409,7 @@ class BroadcastBackend:
             if sample is None:
                 result.append(standing)
                 continue
-            name, laps, gap_leader, gap_next, last_lap, best_lap = sample
+            name, laps, gap_leader, gap_next, last_lap, best_lap = sample[:6]
             if (not name or name.strip().casefold() != standing.driver_name.strip().casefold()
                     or laps != standing.laps_completed):
                 result.append(standing)
@@ -425,6 +425,23 @@ class BroadcastBackend:
                     if attr == "time_behind_next" and (row.position == 1 or row.laps_behind_next > 0):
                         continue
                     setattr(row, attr, value)
+            if len(sample) >= 11:
+                fuel, capacity, battery, front, rear = sample[6:11]
+                if (not row.fuel_available or row.fuel_fraction <= 0):
+                    if (math.isfinite(fuel) and math.isfinite(capacity)
+                            and 0 < fuel <= capacity and capacity > 0):
+                        row.fuel_fraction = fuel / capacity
+                        row.fuel_available = True
+                if (not row.battery_available or row.battery_percent <= 0):
+                    if math.isfinite(battery) and 0 < battery <= 100:
+                        row.battery_percent = battery
+                        row.battery_available = True
+                for attr, value in (("tire_compound_name_front", front),
+                                    ("tire_compound_name_rear", rear)):
+                    if not getattr(row, attr) and isinstance(value, str):
+                        value = value.strip()
+                        if value.casefold() not in ("", "?", "-", "unknown", "n/a", "none"):
+                            setattr(row, attr, value)
             result.append(row)
         return result
 
