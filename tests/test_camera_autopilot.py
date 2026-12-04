@@ -258,7 +258,7 @@ class TestCameraAutopilot:
         self.camera_ap._impact_detected = True
         self.camera_ap._last_impact_time = datetime.now().timestamp()
         camera = self.camera_ap._select_camera("default")
-        assert camera == "SWINGMAN"
+        assert camera == "CIRCUITO"
         self.camera_ap._impact_detected = False
     
     # ============== CAMERA SWITCHING TESTS ==============
@@ -441,8 +441,8 @@ class TestCameraAutopilot:
     def test_camera_selection_with_no_priorities(self):
         """Test camera selection when situation has no defined priorities."""
         camera = self.camera_ap._select_camera("unknown_situation")
-        # Should fall back to default: CIRCUITO (90%) or SWINGMAN (10%)
-        assert camera in ["CIRCUITO", "SWINGMAN"]
+        # Should fall back to default: CIRCUITO (90%) or Piloto (10%)
+        assert camera in ["CIRCUITO", "Piloto"]
     
     # ============== PROBABILITY DISTRIBUTION TESTS ==============
     
@@ -455,11 +455,12 @@ class TestCameraAutopilot:
             selections.append(camera)
         
         circuit_count = selections.count("CIRCUITO")
-        swingman_count = selections.count("SWINGMAN")
+        onboard_count = selections.count("Piloto")
+        assert "SWINGMAN" not in selections
         
-        # Should be roughly 90% CIRCUITO, 10% SWINGMAN
+        # Should be roughly 90% CIRCUITO, 10% Piloto
         assert 800 <= circuit_count <= 950
-        assert 50 <= swingman_count <= 200
+        assert 50 <= onboard_count <= 200
 
     def test_battle_camera_probability(self):
         """Test camera selection probabilities during battle."""
@@ -475,11 +476,12 @@ class TestCameraAutopilot:
             selections.append(camera)
         
         circuit_count = selections.count("CIRCUITO")
-        swingman_count = selections.count("SWINGMAN")
+        onboard_count = selections.count("Piloto")
+        assert "SWINGMAN" not in selections
         
         # Should have some variety
         assert circuit_count > 0
-        assert swingman_count > 0
+        assert onboard_count > 0
     
     # ============== PERFORMANCE TESTS ==============
     
@@ -631,3 +633,9 @@ class TestCameraAutopilotEdgeCases:
 # Run tests if executed directly
 if __name__ == "__main__":
     pytest.main([__file__, '-v', '--tb=short'])
+
+def test_automatic_broadcast_camera_policy():
+    for name in ("SWINGMAN", "PERSECUCION", "Persecución", "CHASE", "3", "PARACHOQUES", "2"):
+        assert CameraAutopilot._broadcast_camera(name) == "CIRCUITO"
+    for name in ("CIRCUITO", "Piloto", "PITSTOP"):
+        assert CameraAutopilot._broadcast_camera(name) == name
