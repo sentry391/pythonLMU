@@ -35,6 +35,8 @@ class DriverStanding(FormattedTimesMixin, GapMixin, PitStateMixin, StatusMixin,
     tire_compound_name_front: str = ""
     tire_compound_name_rear: str = ""
     fuel_fraction: float = 0.0
+    fuel_available: bool = False
+    battery_available: bool = False
     time_behind_leader: float = 0.0
     time_behind_next: float = 0.0
     lap_delta: float = 0.0
@@ -180,9 +182,14 @@ class DriverStanding(FormattedTimesMixin, GapMixin, PitStateMixin, StatusMixin,
 
     def _extract_dorsal(self) -> str:
         import re
-        name = self.vehicle_name or self.vehicle_filename
-        match = re.search(r'(\d+)', name)
-        return match.group(1) if match else str(self.slot_id)
+        explicit = str(self.car_number if self.car_number is not None else "").strip().lstrip("#")
+        if explicit.isdigit() and len(explicit) <= 3:
+            return explicit
+        for name in (self.vehicle_name, self.vehicle_filename, self.team_name):
+            match = re.search(r"#\s*(\d{1,3})(?!\d)", name or "")
+            if match:
+                return match.group(1)
+        return "—"
 
     @property
     def car_class_order(self) -> int:
@@ -201,6 +208,8 @@ class DriverStanding(FormattedTimesMixin, GapMixin, PitStateMixin, StatusMixin,
     def time_behind_leader_formatted(self) -> str:
         if self.position == 1:
             return "Leader"
+        if self.laps_behind_leader > 0:
+            return f"+{self.laps_behind_leader}L"
         if self.time_behind_leader <= 0:
             return "-"
         if self.time_behind_leader < 60:
@@ -211,6 +220,8 @@ class DriverStanding(FormattedTimesMixin, GapMixin, PitStateMixin, StatusMixin,
 
     @property
     def time_behind_next_formatted(self) -> str:
+        if self.laps_behind_next > 0:
+            return f"+{self.laps_behind_next}L"
         if self.time_behind_next <= 0:
             return "-"
         if self.time_behind_next < 60:
@@ -323,6 +334,12 @@ class DriverStanding(FormattedTimesMixin, GapMixin, PitStateMixin, StatusMixin,
             position_change=car.position_change,
             finish_status=car.finish_status,
             position_in_class=position_in_class,
+            car_number=car.car_number,
+            fuel_available=car.fuel_fraction > 0,
+            battery_percent=car.battery_percent,
+            battery_available=car.battery_percent > 0,
+            laps_behind_leader=car.laps_behind_leader,
+            laps_behind_next=car.laps_behind_next,
         )
 
     def to_race_car(self) -> RaceCar:
