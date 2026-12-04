@@ -284,6 +284,9 @@ class DriverAutopilotCore:
         current_score: float
     ) -> bool:
         """Determine if should change to a different car."""
+        timed = self._timed_protection_remaining(current_car_id)
+        if timed is not None and timed > 0 and best_car_id != current_car_id:
+            return False
         if current_car_id == 0:
             return True
         
@@ -292,7 +295,7 @@ class DriverAutopilotCore:
         
         since_last_change = (datetime.now() - self._last_focus_change_time).total_seconds()
         min_stay = self._get_min_stay_time()
-        if current_score > 0 and not self._random_mode:
+        if timed is None and current_score > 0 and not self._random_mode:
             min_stay = max(min_stay, self._sporting_shot_minimum(current_car_id))
         
         if since_last_change < min_stay:
@@ -308,11 +311,20 @@ class DriverAutopilotCore:
         
         return should_change
     
+    def _timed_protection_remaining(self, slot):
+        tracker = getattr(self, "_timed_shot_tracker", None)
+        if tracker is None:
+            return None
+        return tracker.remaining(slot)
+
     def sporting_replay_protection_remaining(self) -> float:
         """Remaining protection of the current live sporting shot, in seconds."""
         slot = self.last_focus_slot
         if not self.is_active or slot is None or slot < 0:
             return 0.0
+        timed = self._timed_protection_remaining(slot)
+        if timed is not None:
+            return timed
         elapsed = max(0.0, (datetime.now() - self._last_focus_change_time).total_seconds())
         if elapsed >= 24.0:
             return 0.0
