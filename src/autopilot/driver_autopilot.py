@@ -76,12 +76,13 @@ from autopilot.utils import safe_getattr, safe_setattr, safe_getattr_safe, safe_
 
 # Try to import LSTM predictor
 try:
-    from autopilot.lstm_predictor import LSTMPredictor, extract_features
+    from autopilot.lstm_predictor import LSTMPredictor, extract_features, TORCH_AVAILABLE
     from autopilot.lstm_integrator import LSTMIntegrator
     from autopilot.lstm_data_collector import LSTMDataCollector
     LSTM_AVAILABLE = True
 except ImportError:
     LSTM_AVAILABLE = False
+    TORCH_AVAILABLE = False
     LSTMPredictor = None
     LSTMIntegrator = None
     LSTMDataCollector = None
@@ -252,9 +253,18 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
 
     # ============== LSTM (RUNTIME ACTIVATION) ==============
 
+    def lstm_unavailable_reason(self) -> str:
+        if not LSTM_AVAILABLE or not TORCH_AVAILABLE:
+            return "PyTorch no disponible"
+        if not os.path.isfile("models/lstm/lstm_model.pt"):
+            return "Falta el modelo LSTM entrenado"
+        return ""
+
     def _try_init_lstm(self) -> bool:
         """(Re)build LSTM components. Idempotent and attached to the module gate."""
-        if not LSTM_AVAILABLE:
+        reason = self.lstm_unavailable_reason()
+        if reason:
+            logger.info(f"[DriverAutopilot] LSTM unavailable: {reason}")
             self._lstm_enabled = False
             return False
         try:
