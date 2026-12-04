@@ -485,7 +485,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             estimate = car.estimated_lap_time
             # An estimate is useful only when plausible and after a timed sector.
             if (best and math.isfinite(estimate) and 0.85 * best <= estimate <= 1.15 * best
-                    and car.current_sector_1 > 0 and car.time_into_lap > 10):
+                    and car.current_sector_time_1 > 0 and car.time_into_lap > 10):
                 reference = car.best_lap_time if car.best_lap_time > 0 else best
                 if estimate < reference:
                     score += 12.0 + min(12.0, (reference - estimate) / best * 400)
