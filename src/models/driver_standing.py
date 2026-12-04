@@ -136,6 +136,7 @@ class DriverStanding(FormattedTimesMixin, GapMixin, PitStateMixin, StatusMixin,
     car_acceleration_velocity: float = 0.0
     pit_lap_distance: float = 0.0
     ve_fraction: float = 0.0
+    ve_available: bool = False
     upgrade_pack: str = ""
     laps_behind_class_leader: int = 0
     time_behind_class_leader: float = 0.0
