@@ -36,8 +36,6 @@ class LSTMTrainingRecorder:
     def _reset_sequence(self):
         self._tracks.clear()
         self._last_time = None
-        self._session_key = None
-        self._session_id = None
 
     def set_enabled(self, enabled):
         with self._lock:
@@ -63,11 +61,12 @@ class LSTMTrainingRecorder:
                 return
             key = (getattr(session, "track_name", ""), name,
                    getattr(session, "start_event_time", 0))
-            if (key != self._session_key or self._last_time is None
-                    or now < self._last_time or now - self._last_time > 2.0):
+            if key != self._session_key or (self._last_time is not None and now < self._last_time):
                 self._reset_sequence()
                 self._session_key = key
                 self._session_id = uuid.uuid4().hex
+            elif self._last_time is not None and now - self._last_time > 2.0:
+                self._reset_sequence()
             if self._last_time is not None and now - self._last_time < 0.95:
                 return
             self._last_time = now
