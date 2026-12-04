@@ -423,16 +423,18 @@ class BroadcastBackend:
 
     def _queue_replay(self, incident):
         cfg = self.replay_manager.get_config()
+        event = ReplayIncidentEvent.from_incident(incident, self.driver_name_for(incident))
         if not cfg.auto_replay_enabled:
+            self.replay_manager.queue_incident(event)  # records automatic_disabled
             return
         severity = getattr(incident, "severity", Severity.LIGHT)
         if not accident_shown(cfg, severity):
+            self.replay_manager._diag("rejected", event, reason="severity_disabled")
             return
-        slot = getattr(incident, "driver_id", 0) or 0
-        if slot < 0:
+        if event.driver_id < 0:
+            self.replay_manager._diag("rejected", event, reason="invalid_slot")
             return
-        self.replay_manager.queue_incident(ReplayIncidentEvent.from_incident(
-            incident, self.driver_name_for(incident)))
+        self.replay_manager.queue_incident(event)
 
     # --------------------------------------------------------------- state
     @staticmethod
