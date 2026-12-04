@@ -112,7 +112,7 @@ def apply_autopilot_settings(
                 pass
 
         classes = val("autopilot_enabled_classes")
-        if isinstance(classes, (list, set)) and classes:
+        if isinstance(classes, (list, set)):
             driver_autopilot.set_enabled_classes(set(classes))
 
         weights = val("autopilot_weights")
@@ -133,6 +133,26 @@ def apply_autopilot_settings(
 
         _apply_driver_cooldown(driver_autopilot, val)
         _apply_camera_config(camera_autopilot, val)
+        learning = val("autopilot_learning")
+        if learning is not None:
+            for pilot in (driver_autopilot, camera_autopilot):
+                if _as_bool(learning):
+                    pilot.enable_learning()
+                else:
+                    pilot.disable_learning()
+        random_focus = val("autopilot_random_focus")
+        if random_focus is not None and driver_autopilot.is_random_mode_enabled() != _as_bool(random_focus):
+            driver_autopilot.toggle_random_mode()
+        accident = val("autopilot_accident_autofocus")
+        if accident is not None:
+            driver_autopilot.set_accident_autofocus(_as_bool(accident))
+        lstm = val("autopilot_lstm")
+        if lstm is not None:
+            if _as_bool(lstm):
+                if not driver_autopilot.enable_lstm():
+                    logger.warning("[AutopilotSettings] Saved LSTM preference unavailable; using conventional scoring")
+            else:
+                driver_autopilot.disable_lstm()
         return True
     except Exception as e:
         logger.error(f"[AutopilotSettings] Apply error: {e}")
