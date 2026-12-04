@@ -797,7 +797,7 @@ class ImGuiDashboard:
         imgui.text_disabled(f"Informes descartados en cola: {editorial.get('report_dropped', 0)}")
         if editorial.get("report_error"):
             imgui.text_wrapped("Informe editorial no guardado: " + editorial["report_error"])
-        imgui.text_disabled("Estimación por telemetría; no confirma la imagen de OBS.")
+        imgui.text_wrapped("Estadísticas calculadas a partir de la telemetría y las órdenes del realizador automático. No se analiza el vídeo.")
 
         from models.session_mode import classify_session
         if classify_session(st.session).timed:
