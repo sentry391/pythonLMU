@@ -422,6 +422,26 @@ class ImGuiDashboard:
         if cat_filter:
             standings = [s for s in standings if s.car_class in cat_filter]
 
+        session_name = str(getattr(st.session, "session", "") or "").lower()
+        timed_session = any(token in session_name for token in ("practice", "qualif", "warmup", "warm up"))
+        timed_gaps = {}
+        if timed_session:
+            groups = {}
+            for row in standings:
+                groups.setdefault(row.car_class, []).append(row)
+            for group in groups.values():
+                valid = sorted((row for row in group if row.best_lap_time > 0),
+                               key=lambda row: row.best_lap_time)
+                if valid:
+                    best = valid[0].best_lap_time
+                    previous = best
+                    for index, row in enumerate(valid):
+                        timed_gaps[row.slot_id] = (
+                            "Leader" if index == 0 else f"+{row.best_lap_time - best:.3f}",
+                            "—" if index == 0 else f"+{row.best_lap_time - previous:.3f}",
+                        )
+                        previous = row.best_lap_time
+
         col_count = len(STANDINGS_COLS)
         flags = (
             imgui.TableFlags_.row_bg | imgui.TableFlags_.resizable
@@ -462,7 +482,7 @@ class ImGuiDashboard:
         focused_slot = st.focused_slot
         for s in standings:
             imgui.table_next_row()
-            battle = s.battle_indicator == "BATTLE"
+            battle = not timed_session and s.battle_indicator == "BATTLE"
             if s.slot_id == focused_slot:
                 imgui.table_set_bg_color(imgui.TableBgTarget_.row_bg0, imgui.get_color_u32((0.10, 0.16, 0.32, 1.0)))
             elif battle:
@@ -521,11 +541,11 @@ class ImGuiDashboard:
             imgui.text(s.last_lap_time_formatted)
 
             imgui.table_set_column_index(9)
-            imgui.text(s.time_behind_leader_formatted)
+            imgui.text(timed_gaps.get(s.slot_id, ("—", "—"))[0] if timed_session else s.time_behind_leader_formatted)
 
             imgui.table_set_column_index(10)
             gap_color = (0.98, 0.40, 0.20, 1.0) if battle else (0.55, 0.60, 0.68, 1.0)
-            imgui.text_colored(gap_color, s.time_behind_next_formatted)
+            imgui.text_colored(gap_color, timed_gaps.get(s.slot_id, ("—", "—"))[1] if timed_session else s.time_behind_next_formatted)
 
             imgui.table_set_column_index(11)
             imgui.text(str(s.laps_completed))
@@ -539,7 +559,7 @@ class ImGuiDashboard:
             imgui.table_set_column_index(14)
             fuel = s.fuel_fraction * 100.0
             fuel_color = (0.25, 0.91, 0.50, 1.0) if fuel > 20.0 else (0.98, 0.72, 0.12, 1.0) if fuel > 5.0 else (0.92, 0.30, 0.24, 1.0)
-            if getattr(s, "fuel_available", False) or fuel > 0:
+            if fuel > 0:  # Zero is ambiguous in opponent REST telemetry.
                 imgui.text_colored(fuel_color, f"{fuel:.0f}%")
             else:
                 imgui.text_disabled("—")
