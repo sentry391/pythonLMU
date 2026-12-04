@@ -22,9 +22,9 @@ FEATURE_DIM = 32
 MIN_SAMPLES = 100
 
 
-def load_dataset(data_dir):
+def load_dataset(data_dir, include_metadata=False):
     """Read only finite, temporally valid v2 records with known outcomes."""
-    X, y, groups = [], [], []
+    X, y, groups, metadata = [], [], [], []
     seen = set()
     for path in sorted(Path(data_dir).glob("training_batch_*.json")):
         try:
@@ -67,10 +67,12 @@ def load_dataset(data_dir):
                 X.append(values)
                 y.append([np.clip(gain, -6.0, 6.0) / 6.0, float(pit)])
                 groups.append(track)
+                metadata.append((track, session_id, car_id, float(times[-1]), float(times[-1]) + horizon))
             except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
                 continue
-    return (np.asarray(X, dtype=np.float32).reshape(-1, SEQ_LEN, FEATURE_DIM),
-            np.asarray(y, dtype=np.float32).reshape(-1, 2), np.asarray(groups))
+    result = (np.asarray(X, dtype=np.float32).reshape(-1, SEQ_LEN, FEATURE_DIM),
+              np.asarray(y, dtype=np.float32).reshape(-1, 2), np.asarray(groups))
+    return (*result, metadata) if include_metadata else result
 
 
 def split_by_track(groups):
