@@ -175,7 +175,9 @@ class RaceDataService:
                       'position_change', 'finish_status', 'fuel_fraction',
                       'tire_compound_front', 'tire_compound_rear',
                       'pit_status', 'in_garage_stall', 'position_in_class',
-                      'disconnected', 'suspended', 'driver_status']:
+                      'disconnected', 'suspended', 'driver_status', 'car_number',
+                      'battery_percent', 'battery_value', 'max_battery',
+                      'laps_behind_next', 'laps_behind_leader']:
             if hasattr(new, field):
                 setattr(existing, field, getattr(new, field))
         # Recompute derived fields (staleness from in-place copy, H3)
@@ -194,7 +196,11 @@ class RaceDataService:
                       'position_in_class', 'steam_id', 'car_number', 'has_focus',
                       'in_control', 'pit_status', 'in_garage_stall',
                       'laps_behind_next', 'laps_behind_leader', 'time_behind_leader',
-                      'time_behind_next', 'speed']:
+                      'time_behind_next', 'speed', 'fuel_available', 'battery_available',
+                      'battery_percent', 'battery_value', 'max_battery',
+                      'actual_tyre_compound', 'tire_temp_front', 'tire_temp_rear',
+                      'tire_pressure_front', 'tire_pressure_rear',
+                      'tire_wear_front', 'tire_wear_rear']:
             if hasattr(new, field):
                 setattr(existing, field, getattr(new, field))
         # Recompute derived fields (staleness from in-place copy, H3)
