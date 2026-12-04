@@ -284,7 +284,7 @@ class DriverAutopilotCore:
         current_score: float
     ) -> bool:
         """Determine if should change to a different car."""
-        timed = self._timed_protection_remaining(current_car_id)
+        timed = DriverAutopilotCore._timed_protection_remaining(self, current_car_id)
         if timed is not None and timed > 0 and best_car_id != current_car_id:
             return False
         if current_car_id == 0:
@@ -322,7 +322,7 @@ class DriverAutopilotCore:
         slot = self.last_focus_slot
         if not self.is_active or slot is None or slot < 0:
             return 0.0
-        timed = self._timed_protection_remaining(slot)
+        timed = DriverAutopilotCore._timed_protection_remaining(self, slot)
         if timed is not None:
             return timed
         elapsed = max(0.0, (datetime.now() - self._last_focus_change_time).total_seconds())
