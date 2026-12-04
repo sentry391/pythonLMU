@@ -1355,7 +1355,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             f"autofocus={'ON' if self._accident_autofocus_enabled else 'OFF'}"
         )
         
-        if not self._accident_autofocus_enabled:
+        if not self._active or not self._accident_autofocus_enabled:
             return
         
         with self._state_lock:
@@ -1388,11 +1388,21 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         Reuses the accident-autofocus gate: when disabled, the event is
         still published but the camera keeps its current subject.
         """
-        if not self._accident_autofocus_enabled:
+        if not self._active or not self._accident_autofocus_enabled or slot_id < 0:
             return
-        if slot_id <= 0:
+        if self._impact_detected:
+            return
+        # Secondary events are editorial suggestions, not emergency cuts.
+        now = time.monotonic()
+        if now - getattr(self, "_last_secondary_focus", -1e9) < 30.0:
+            return
+        if self.sporting_replay_protection_remaining() > 0:
             return
         try:
+            car = self._race_data.get_car_by_slot(slot_id)
+            if car is None or not self._filter_problematic_cars([car]):
+                return
+            self._last_secondary_focus = now
             self._focus_on_car(slot_id)
         except Exception as e:
             logger.debug(f"[DriverAutopilot] Autofocus on violation failed: {e}")
