@@ -718,6 +718,24 @@ class ImGuiDashboard:
             self.b.set_training_recording(val)
         imgui.text_disabled(f"Muestras de esta ejecución: {st.training_samples}")
         imgui.text_disabled("Practice / Qualifying / Race; no DEMO ni repeticiones")
+        if not st.training_recording:
+            imgui.begin_disabled()
+        changed, val = imgui.checkbox("Aprendizaje adaptativo (observación)", st.adaptive_enabled)
+        if not st.training_recording:
+            imgui.end_disabled()
+        elif changed:
+            self.b.set_adaptive_learning(val)
+        adaptive = st.adaptive_stats
+        status = adaptive.get("status", "disabled")
+        labels = {"disabled": "Desactivado", "starting": "Iniciando", "observing": "Observando",
+                  "unavailable": "No disponible", "stopped": "Detenido"}
+        imgui.text_disabled(f"Adaptativo: {labels.get(status, status)}")
+        if adaptive.get("reason"):
+            imgui.text_wrapped(str(adaptive["reason"]))
+        if status == "observing":
+            imgui.text_disabled(f"Modo: {adaptive.get('mode') or '-'} | Etiquetas: {adaptive.get('matured', 0)} | Actualizaciones: {adaptive.get('updates', 0)}")
+            imgui.text_disabled(f"Eventos perdidos en cola: {adaptive.get('queue_dropped', 0)}")
+        imgui.text_disabled("Experimental: no controla las cámaras")
 
         from models.session_mode import classify_session
         if classify_session(st.session).timed:

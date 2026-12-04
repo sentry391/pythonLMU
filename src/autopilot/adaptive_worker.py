@@ -6,6 +6,7 @@ stall the telemetry producer or the broadcast. No model is deployed.
 import multiprocessing as mp
 from queue import Empty, Full
 import time
+import threading
 
 
 def _worker(commands, results, stopped):
@@ -44,6 +45,7 @@ def _worker(commands, results, stopped):
 
 class AdaptiveWorker:
     def __init__(self):
+        self._lock = threading.Lock()
         self._context = mp.get_context("spawn")
         self._process = None
         self._commands = None
@@ -54,8 +56,28 @@ class AdaptiveWorker:
         self._latest = {"status": "disabled"}
 
     def start(self):
-        if self._process is not None:
-            return self._process.is_alive()
+        with self._lock:
+            if self._process is not None:
+                if self._process.is_alive():
+                    return True
+                self._stop_locked()
+            try:
+                return self._start_locked()
+            except Exception as exc:
+                for q in (self._commands, self._results):
+                    if q is not None:
+                        q.cancel_join_thread()
+                        q.close()
+                if self._process is not None:
+                    self._process.close()
+                self._process = self._commands = self._results = self._stopped = None
+                self._key = None
+                self._latest = {"status": "unavailable", "reason": str(exc)}
+                return False
+
+    def _start_locked(self):
+        self.dropped = 0
+        self._key = None
         self._commands = self._context.Queue(maxsize=256)
         self._results = self._context.Queue(maxsize=4)
         self._stopped = self._context.Event()
@@ -75,6 +97,15 @@ class AdaptiveWorker:
             return False
 
     def submit(self, action, mode, session_id, *payload):
+        # Never wait for a UI lifecycle operation on the telemetry thread.
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            return self._submit_locked(action, mode, session_id, *payload)
+        finally:
+            self._lock.release()
+
+    def _submit_locked(self, action, mode, session_id, *payload):
         key = (mode, session_id)
         if key != self._key:
             if not self._submit("reset", key, ()):
@@ -83,6 +114,10 @@ class AdaptiveWorker:
         return self._submit(action, key, payload)
 
     def stats(self):
+        with self._lock:
+            return self._stats_locked()
+
+    def _stats_locked(self):
         if self._results is not None:
             while True:
                 try:
@@ -94,7 +129,12 @@ class AdaptiveWorker:
         return {**self._latest, "queue_dropped": self.dropped}
 
     def stop(self):
+        with self._lock:
+            self._stop_locked()
+
+    def _stop_locked(self):
         if self._process is None:
+            self._latest = {"status": "disabled"}
             return
         self._stopped.set()
         self._process.join(timeout=1)

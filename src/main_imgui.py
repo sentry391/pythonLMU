@@ -58,6 +58,8 @@ class UiState:
         self.lstm_unavailable_reason = ""
         self.training_recording = False
         self.training_samples = 0
+        self.adaptive_enabled = False
+        self.adaptive_stats = {"status": "disabled"}
         self.timed_lap_events = ()
         self.mode = None
         self.replay_active = False
@@ -125,9 +127,12 @@ class BroadcastBackend:
         self.replay_manager.set_autopilots(self.driver_autopilot, self.camera_autopilot)
         self.telemetry.set_live_gate(self.replay_manager.live_detection_allowed)
         from autopilot.lstm_training_recorder import LSTMTrainingRecorder
-        self.training_recorder = LSTMTrainingRecorder()
+        from autopilot.adaptive_worker import AdaptiveWorker
+        self.adaptive_worker = AdaptiveWorker()
+        self.adaptive_enabled = False
+        self.training_recorder = LSTMTrainingRecorder(event_sink=self.adaptive_worker.submit)
         from autopilot.timed_training_recorder import TimedTrainingRecorder
-        self.timed_training_recorder = TimedTrainingRecorder()
+        self.timed_training_recorder = TimedTrainingRecorder(event_sink=self.adaptive_worker.submit)
         from autopilot.timed_lap_tracker import TimedLapTracker
         self.timed_lap_tracker = TimedLapTracker()
         from autopilot.timed_shot_tracker import TimedShotTracker
@@ -182,7 +187,21 @@ class BroadcastBackend:
             return
         self.training_recorder.set_enabled(enabled)
         self.timed_training_recorder.set_enabled(enabled)
+        if not enabled:
+            self.set_adaptive_learning(False)
         self.last_status = "Recopilación LSTM activada" if enabled else "Recopilación LSTM detenida"
+
+    def set_adaptive_learning(self, enabled):
+        if not enabled:
+            self.adaptive_enabled = False
+            self.adaptive_worker.stop()
+            return
+        if self._mock or not self.training_recorder.enabled:
+            self.last_status = "Activa primero la recopilación de datos en directo"
+            return
+        self.adaptive_enabled = self.adaptive_worker.start()
+        self.last_status = ("Aprendizaje adaptativo en observación" if self.adaptive_enabled
+                            else "Aprendizaje adaptativo no disponible")
 
     def _settle_replay_config(self):
         cfg = self.replay_manager.get_config()
@@ -323,6 +342,7 @@ class BroadcastBackend:
     def stop(self):
         self.training_recorder.close()
         self.timed_training_recorder.close()
+        self.set_adaptive_learning(False)
         self._flush_settings(force=True)
         try:
             self.replay_manager.abort_replay()
@@ -560,6 +580,10 @@ class BroadcastBackend:
         st.lstm_unavailable_reason = self.driver_autopilot.lstm_unavailable_reason()
         st.training_recording = self.training_recorder.enabled
         st.training_samples = self.training_recorder.total_samples + self.timed_training_recorder.total_samples
+        st.adaptive_stats = self.adaptive_worker.stats()
+        if st.adaptive_stats.get("status") in ("unavailable", "stopped"):
+            self.adaptive_enabled = False
+        st.adaptive_enabled = self.adaptive_enabled
         st.timed_lap_events = self.timed_lap_tracker.recent()
         try:
             st.mode = self.driver_autopilot.get_mode()
@@ -1252,4 +1276,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
     main()
