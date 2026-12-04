@@ -710,6 +710,14 @@ class ImGuiDashboard:
             if changed:
                 self.b.toggle_lstm()
 
+        imgui.separator()
+        imgui.text("LSTM Training (experimental)")
+        changed, val = imgui.checkbox("Recopilar datos de carrera", st.training_recording)
+        if changed:
+            self.b.set_training_recording(val)
+        imgui.text_disabled(f"Muestras de esta ejecución: {st.training_samples}")
+        imgui.text_disabled("Solo carrera real; no DEMO ni repeticiones")
+
     def _panel_cameras(self):
         self._refresh()
         st = self.b.state
