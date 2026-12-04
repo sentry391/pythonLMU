@@ -418,6 +418,12 @@ class LSTMPredictor:
             return False
         try:
             checkpoint = torch.load(filepath, map_location=self.device, weights_only=True)
+            if checkpoint.get("experimental") is True or checkpoint.get("schema_version") == 2:
+                logger.warning("[LSTMPredictor] Experimental v2 candidate not approved for live inference")
+                return False
+            if checkpoint.get("sequence_length") != self.sequence_length or checkpoint.get("feature_names") != self.FEATURE_NAMES:
+                logger.warning("[LSTMPredictor] Incompatible model sequence length or feature schema")
+                return False
             self.model.load_state_dict(checkpoint['model_state_dict'])
             self.model.to(self.device)
             self.model.eval()
