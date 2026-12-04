@@ -5,7 +5,6 @@ Hold out entire circuits to keep overlapping windows and restarted sessions
 from leaking into validation. Other network heads are not trained.
 """
 import argparse
-import copy
 import json
 import math
 import os
@@ -113,9 +112,12 @@ def main():
     out = Path(args.out)
     if out.name.casefold() == "lstm_model.pt":
         parser.error("Experimental candidates must not overwrite the live model")
-    import torch
-    import torch.nn.functional as F
-    from autopilot.lstm_predictor import LSTMModel, LSTMPredictor
+    try:
+        import torch
+        import torch.nn.functional as F
+        from autopilot.lstm_predictor import LSTMModel, LSTMPredictor
+    except ImportError as exc:
+        parser.error(f"PyTorch is required for training, but not for --inspect: {exc}")
     torch.manual_seed(42)
     device = ("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device
     model = LSTMModel().to(device)
