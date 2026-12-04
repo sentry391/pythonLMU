@@ -32,10 +32,36 @@ class LSTMTrainingRecorder:
         self._last_time = None
         self._session_key = None
         self._session_id = None
+        self._last_live_clock = None
+        self._roster = None
+
+    @staticmethod
+    def _identity(car):
+        return (car.slot_id, car.driver_name, car.car_class_raw, getattr(car, "car_number", ""))
+
+    @staticmethod
+    def _eligible(car):
+        return (bool(car.driver_name) and car.position > 0
+                and not getattr(car, "disconnected", False)
+                and not getattr(car, "is_out_of_race", False)
+                and not getattr(car, "in_garage_stall", False)
+                and "pacecar" not in str(car.car_class_raw).replace(" ", "").casefold()
+                and "safetycar" not in str(car.car_class_raw).replace(" ", "").casefold())
+
+    @staticmethod
+    def _pit_lane(car):
+        # Use positive pit evidence, never infer pit entry from zero speed.
+        status = str(getattr(car, "pit_status", "") or "").casefold()
+        status = "".join(ch for ch in status if ch.isalnum())
+        sector = str(getattr(car, "sector", "") or "").casefold()
+        return bool(getattr(car, "pitting", False) or "pit" in sector
+                    or status in ("2", "3", "4")
+                    or any(status.endswith(s) for s in ("entering", "stopped", "pitting", "exiting", "inpit", "inpitbox", "pitlane")))
 
     def _reset_sequence(self):
         self._tracks.clear()
         self._last_time = None
+        self._roster = None
 
     def set_enabled(self, enabled):
         with self._lock:
@@ -53,30 +79,39 @@ class LSTMTrainingRecorder:
                 return
             name = str(getattr(session, "session", "") or "").casefold()
             now = getattr(session, "current_event_time", 0)
+            yellow = str(getattr(session, "yellow_flag_state", "") or "").strip().casefold()
             if (not live or not cars or "race" not in name
                     or getattr(session, "game_phase", None) != 5
+                    or yellow not in ("", "none", "0")
                     or not isinstance(now, (float, int))
                     or not math.isfinite(now) or now <= 0):
                 self._reset_sequence()
                 return
             key = (getattr(session, "track_name", ""), name,
                    getattr(session, "start_event_time", 0))
-            if key != self._session_key or (self._last_time is not None and now < self._last_time):
+            if key != self._session_key or (self._last_live_clock is not None and now < self._last_live_clock - 0.5):
                 self._reset_sequence()
                 self._session_key = key
                 self._session_id = uuid.uuid4().hex
-            elif self._last_time is not None and now - self._last_time > 2.0:
+            self._last_live_clock = now
+            eligible = [car for car in cars if self._eligible(car)]
+            roster = frozenset(self._identity(car) for car in eligible)
+            # Roster changes invalidate position-change labels. Do not treat
+            # disappearance, retirement or reuse of a slot as a sporting gain.
+            if (self._roster is not None and roster != self._roster
+                    or self._last_time is not None and now - self._last_time > 1.5):
                 self._reset_sequence()
+            self._roster = roster
             if self._last_time is not None and now - self._last_time < 0.95:
                 return
             self._last_time = now
-            present = {car.slot_id for car in cars}
+            present = {car.slot_id for car in eligible}
             for slot in list(self._tracks):
                 if slot not in present:
                     self._tracks.pop(slot)
-            for car in cars:
+            for car in eligible:
                 try:
-                    self._observe_car(car, cars, session, now)
+                    self._observe_car(car, eligible, session, now)
                 except (TypeError, ValueError, AttributeError, OverflowError):
                     self._tracks.pop(car.slot_id, None)
             if len(self._batch) >= self.MAX_BATCH:
@@ -99,7 +134,7 @@ class LSTMTrainingRecorder:
         if len(vector) != 32 or not all(math.isfinite(x) for x in vector):
             self._tracks.pop(slot, None)
             return
-        pitting = bool(getattr(car, "pitting", False))
+        pitting = self._pit_lane(car)
         pending = track["pending"]
         if pending is not None:
             pending["pitted"] |= pitting
@@ -124,7 +159,8 @@ class LSTMTrainingRecorder:
                         self.total_samples += 1
                 track["pending"] = None
         track["frames"].append({"game_time": now, "feature_vector": vector})
-        if track["pending"] is None and not pitting and len(track["frames"]) == self.SEQUENCE_LENGTH:
+        if (track["pending"] is None and not pitting and len(track["frames"]) == self.SEQUENCE_LENGTH
+                and 27.0 <= now - track["frames"][0]["game_time"] <= 35.0):
             track["pending"] = {"time": now, "position": car.position,
                                 "laps": car.laps_completed, "last_lap": car.last_lap_time,
                                 "pitted": False, "sequence": list(track["frames"])}
