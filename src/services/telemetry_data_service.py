@@ -165,7 +165,9 @@ class TelemetryDataService:
             self._detection_suspended = False
         self._standings_snapshot = (time.monotonic(), game_state.game_time, {
             d.id: (d.name, d.laps_completed, d.gap_leader, d.gap_next,
-                   d.last_lap_time, d.best_lap_time)
+                   d.last_lap_time, d.best_lap_time, d.fuel_liters,
+                   d.fuel_capacity, d.battery_percent,
+                   d.front_tire_compound, d.rear_tire_compound)
             for d in game_state.drivers
         })
         for inc in self._incident_detector.analyze(game_state):
