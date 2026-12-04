@@ -735,6 +735,31 @@ class ImGuiDashboard:
         if status == "observing":
             imgui.text_disabled(f"Modo: {adaptive.get('mode') or '-'} | Etiquetas: {adaptive.get('matured', 0)} | Actualizaciones: {adaptive.get('updates', 0)}")
             imgui.text_disabled(f"Eventos perdidos en cola: {adaptive.get('queue_dropped', 0)}")
+            cpu = adaptive.get("cpu_percent_one_core")
+            imgui.text_disabled("CPU del proceso adaptativo: " +
+                                (f"{cpu:.1f}% de un núcleo lógico" if cpu is not None else "midiendo"))
+            imgui.text_disabled(f"Predicciones pendientes: {adaptive.get('pending', 0)} | Descartadas: {adaptive.get('discarded', 0)}")
+            if adaptive.get("mode"):
+                imgui.text_disabled(f"Calentamiento: {min(adaptive.get('matured', 0), adaptive.get('warmup', 100))}/{adaptive.get('warmup', 100)}")
+            head_names = {"position_change": "Cambio de posición (normalizado)",
+                          "pitted": "Entrada a boxes", "personal_best": "Mejor tiempo personal",
+                          "first_time": "Primer tiempo", "class_best": "Mejor tiempo de clase",
+                          "grid_gain": "Mejora en parrilla"}
+            for head, metrics in adaptive.get("heads", {}).items():
+                n = metrics.get("evaluated", 0)
+                positives = metrics.get("positive")
+                count = f"n={n}" + (f", positivos={positives}" if positives is not None else "")
+                imgui.text_disabled(f"{head_names.get(head, head)} ({count})")
+                mse, baseline = metrics.get("mse"), metrics.get("baseline_mse")
+                if mse is not None and baseline is not None:
+                    imgui.text_disabled(f"  ECM modelo: {mse:.4f} | referencia: {baseline:.4f}")
+                skill = metrics.get("skill")
+                if skill is not None:
+                    imgui.text_disabled(f"  Reducción de error: {skill:+.1%} (orientativa)")
+                elif metrics.get("sufficient_examples"):
+                    imgui.text_disabled("  Referencia sin error apreciable; comparación relativa no disponible")
+                else:
+                    imgui.text_disabled("  Muestras insuficientes para comparar")
         imgui.text_disabled("Experimental: no controla las cámaras")
 
         from models.session_mode import classify_session

@@ -66,6 +66,7 @@ class AdaptiveSession:
         self.scored = np.zeros(len(HEADS[mode]))
         self.errors = np.zeros(len(HEADS[mode]))
         self.baseline_errors = np.zeros(len(HEADS[mode]))
+        self.scored_positive = np.zeros(len(HEADS[mode]))
 
     def predict(self, sample_id, sequence, clock):
         if self.learner is None or sample_id in self.pending or not math.isfinite(clock):
@@ -102,6 +103,7 @@ class AdaptiveSession:
             return False
         if seen >= self.warmup:
             self.scored += known
+            self.scored_positive += known & (y > 0)
             self.errors += np.where(known, (pred-y)**2, 0)
             self.baseline_errors += np.where(known, (baseline-y)**2, 0)
         self.counts += known
@@ -117,15 +119,29 @@ class AdaptiveSession:
             self.updates += 1
         return True
 
+    def _head_stats(self, i, head):
+        n = int(self.scored[i])
+        positive = int(self.scored_positive[i])
+        mse = float(self.errors[i] / n) if n else None
+        baseline = float(self.baseline_errors[i] / n) if n else None
+        # Relative reduction in squared error, not classification accuracy.
+        # Rare binary events need examples of both classes before interpreting it.
+        binary = head != "position_change"
+        sufficient = n >= 100 and (not binary or min(positive, n - positive) >= 10)
+        skill = (1.0 - mse / baseline
+                 if sufficient and baseline is not None and baseline > 1e-12 else None)
+        return {"evaluated": n, "positive": positive if binary else None,
+                "mse": mse, "baseline_mse": baseline, "skill": skill,
+                "sufficient_examples": sufficient}
+
     def stats(self):
         if self.key is None:
             return {"mode": None, "matured": 0}
         return {"mode": self.mode, "session_id": self.key[1],
                 "matured": self.matured, "updates": self.updates,
+                "warmup": self.warmup,
                 "pending": len(self.pending), "discarded": self.dropped,
-                "heads": {h: {"evaluated": int(self.scored[i]),
-                              "mse": float(self.errors[i]/self.scored[i]) if self.scored[i] else None,
-                              "baseline_mse": float(self.baseline_errors[i]/self.scored[i]) if self.scored[i] else None}
+                "heads": {h: self._head_stats(i, h)
                           for i, h in enumerate(HEADS[self.mode])}}
 
 

@@ -74,3 +74,39 @@ def test_scratch_network_updates_on_cpu(mode):
     assert np.isfinite(after).all()
     assert after.shape == y.shape
     assert not np.array_equal(before, after)
+
+
+def test_skill_requires_post_warmup_and_both_binary_classes():
+    engine = AdaptiveSession(Learner, batch_size=1000, warmup=2)
+    engine.reset("practice", "a")
+    x = np.zeros((30, 38))
+    for i in range(102):
+        assert engine.predict(i, x, 30 + 12*i)
+        assert engine.resolve(i, {"personal_best": False}, 40 + 12*i)
+    metrics = engine.stats()["heads"]["personal_best"]
+    assert metrics["evaluated"] == 100
+    assert metrics["positive"] == 0
+    assert metrics["skill"] is None
+    for i in range(102, 112):
+        assert engine.predict(i, x, 30 + 12*i)
+        assert engine.resolve(i, {"personal_best": True}, 40 + 12*i)
+    metrics = engine.stats()["heads"]["personal_best"]
+    assert metrics["positive"] == 10
+    assert metrics["sufficient_examples"]
+    assert metrics["skill"] == pytest.approx(1 - metrics["mse"] / metrics["baseline_mse"])
+    assert engine.stats()["heads"]["class_best"]["evaluated"] == 0
+    engine.reset("practice", "b")
+    assert engine.stats()["heads"]["personal_best"]["positive"] == 0
+
+
+def test_skill_is_not_reported_for_perfect_baseline():
+    engine = AdaptiveSession(Learner, warmup=0, batch_size=1000)
+    engine.reset("race", "a")
+    x = np.zeros((30, 32))
+    for i in range(100):
+        assert engine.predict(i, x, 30 + 12*i)
+        assert engine.resolve(i, {"position_change": 0}, 40 + 12*i)
+    metrics = engine.stats()["heads"]["position_change"]
+    assert metrics["sufficient_examples"]
+    assert metrics["baseline_mse"] == 0
+    assert metrics["skill"] is None

@@ -47,3 +47,12 @@ def test_backend_adaptive_opt_in_requires_recording():
     backend.set_training_recording(False)
     assert not backend.adaptive_enabled
     backend.adaptive_worker.stop.assert_called_once()
+
+
+def test_cpu_window_reports_one_core_and_idle():
+    from autopilot.adaptive_worker import CpuWindow
+    window = CpuWindow(10.0, 3.0)
+    assert window.sample(10.0, 3.0) is None
+    assert window.sample(12.0, 4.0) == 50.0
+    assert window.sample(14.0, 4.0) == 0.0
+    assert window.sample(15.0, 5.5) == 150.0

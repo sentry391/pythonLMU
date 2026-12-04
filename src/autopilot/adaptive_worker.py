@@ -9,6 +9,21 @@ import time
 import threading
 
 
+class CpuWindow:
+    """Process CPU as percent of one logical core, not total machine CPU."""
+    def __init__(self, wall, cpu):
+        self.wall = wall
+        self.cpu = cpu
+
+    def sample(self, wall, cpu):
+        elapsed = wall - self.wall
+        if elapsed <= 0:
+            return None
+        percent = 100.0 * max(0.0, cpu - self.cpu) / elapsed
+        self.wall, self.cpu = wall, cpu
+        return percent
+
+
 def _worker(commands, results, stopped):
     try:
         import torch
@@ -16,24 +31,42 @@ def _worker(commands, results, stopped):
         torch.set_num_interop_threads(1)
         from autopilot.adaptive_session import AdaptiveSession, ScratchLearner
         engine = AdaptiveSession(ScratchLearner)
-        published = 0.0
+        published = time.monotonic()
+        cpu_window = CpuWindow(published, time.process_time())
+        cpu_percent = None
+        processed = 0
+        # Announce readiness even before the first eligible telemetry frame.
+        try:
+            results.put_nowait({"status": "observing", **engine.stats(),
+                                "cpu_percent_one_core": None, "events_processed": 0})
+        except Full:
+            pass
         while not stopped.is_set():
+            action = None
             try:
                 action, key, payload = commands.get(timeout=0.25)
             except Empty:
-                continue
+                pass
             if action == "reset":
                 engine.reset(*key)
-            elif engine.key == key:
+            elif action is not None and engine.key == key:
                 if action == "predict":
                     engine.predict(*payload)
                 elif action == "resolve":
                     engine.resolve(*payload)
+            if action is not None:
+                processed += 1
             now = time.monotonic()
-            if now - published >= 1.0 or action == "reset":
+            periodic = now - published >= 1.0
+            if periodic:
+                cpu_percent = cpu_window.sample(now, time.process_time())
                 published = now
+            # Periodic heartbeat also updates CPU usage when no data arrives.
+            if periodic or action == "reset":
                 try:
-                    results.put_nowait({"status": "observing", **engine.stats()})
+                    results.put_nowait({"status": "observing", **engine.stats(),
+                                        "cpu_percent_one_core": cpu_percent,
+                                        "events_processed": processed})
                 except Full:
                     pass
     except Exception as exc:
