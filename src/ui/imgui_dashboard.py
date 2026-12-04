@@ -27,7 +27,7 @@ STANDINGS_COLS = [
     ("Pos", 38), ("Cls", 60), ("#", 32), ("T", 22), ("A", 22),
     ("Driver", 130), ("Car", 130), ("Best", 80), ("Last", 80),
     ("Gap", 68), ("Int", 68), ("Laps", 38), ("Pts", 34), ("Spd", 48),
-    ("Fuel", 48), ("Batt", 46), ("Tyre", 72), ("VE", 48),
+    ("Fuel", 48), ("Tyre", 72), ("VE", 48),
 ]
 
 TYPE_LABELS = {
@@ -449,7 +449,7 @@ class ImGuiDashboard:
             | imgui.TableFlags_.sortable | imgui.TableFlags_.scroll_x
             | imgui.TableFlags_.hideable | imgui.TableFlags_.borders_outer_v
         )
-        if not imgui.begin_table("##standings", col_count, flags):
+        if not imgui.begin_table("##standings_v2", col_count, flags):
             return
         for label, w in STANDINGS_COLS:
             imgui.table_setup_column(label, imgui.TableColumnFlags_.width_fixed, w)
@@ -566,13 +566,6 @@ class ImGuiDashboard:
                 imgui.text_disabled("—")
 
             imgui.table_set_column_index(15)
-            battery = getattr(s, "battery_percent", 0.0)
-            if getattr(s, "battery_available", False) or battery > 0:
-                imgui.text(f"{battery:.0f}%")
-            else:
-                imgui.text_disabled("—")
-
-            imgui.table_set_column_index(16)
             t_f = getattr(s, "tire_compound_name_front", "") or ""
             t_r = getattr(s, "tire_compound_name_rear", "") or ""
             tyre_label = (f"F:{t_f or '—'} R:{t_r or '—'}" if t_f or t_r
@@ -582,7 +575,7 @@ class ImGuiDashboard:
                 self._tyre_slot = s.slot_id if self._tyre_slot != s.slot_id else 0
             imgui.pop_id()
 
-            imgui.table_set_column_index(17)
+            imgui.table_set_column_index(16)
             if getattr(s, "ve_available", False):
                 imgui.text(f"{s.ve_fraction * 100:.0f}%")
             else:
@@ -1127,9 +1120,7 @@ class ImGuiDashboard:
             return float(getattr(s, "speed", 0) or 0)
         if col == 14:
             return float(getattr(s, "fuel_fraction", 0) or 0) if getattr(s, "fuel_available", False) else -1.0
-        if col == 15:
-            return float(getattr(s, "battery_percent", 0) or 0) if getattr(s, "battery_available", False) else -1.0
-        if col == 17:
+        if col == 16:
             return s.ve_fraction if getattr(s, "ve_available", False) else -1.0
         return ""
 
