@@ -202,7 +202,7 @@ class RaceDataService:
                       'actual_tyre_compound', 'tire_temp_front', 'tire_temp_rear',
                       'tire_pressure_front', 'tire_pressure_rear',
                       'tire_wear_front', 'tire_wear_rear',
-                      'laps_behind_class_leader', 'time_behind_class_leader', 've_fraction']:
+                      'laps_behind_class_leader', 'time_behind_class_leader', 've_fraction', 've_available']:
             if hasattr(new, field):
                 setattr(existing, field, getattr(new, field))
         # Recompute derived fields (staleness from in-place copy, H3)
