@@ -1,6 +1,6 @@
-# PythonLMU 2.1.0-beta.2 — prueba en Windows
+# PythonLMU 2.1.0-beta.3 — prueba en Windows
 
-Versión experimental de código fuente, no ejecutable independiente. El director híbrido NO controla LMU. El objetivo es verificar que el director convencional funciona igual con el aprendizaje desactivado o en observación.
+Versión experimental de código fuente, no ejecutable independiente. Auto Session es la estrategia normal; el aprendizaje adaptativo continúa exclusivamente en observación. El objetivo es verificar la realización, la recuperación entre sesiones y la estabilidad durante retransmisiones largas. No sustituir la beta.2 mientras esté recopilando datos.
 
 ## Instalación segura
 
@@ -11,14 +11,14 @@ Versión experimental de código fuente, no ejecutable independiente. El directo
 
 ## Prueba inicial
 
-- Con la recopilación desactivada, verificar Driver Autopilot, Camera Autopilot, piloto fijado manualmente, clasificación y overlays.
+- Con la recopilación desactivada, seleccionar Auto Session si se conservó un modo manual. Verificar el botón único del director, el estado individual de pilotos y cámaras, piloto fijado manualmente, clasificación y overlays. Los controles individuales están en Configuración avanzada.
 - Confirmar que no se enfocan coches parados en boxes o garaje; comprobar que no se repiten incidentes ya tratados.
-- Activar **Recopilar datos de sesión**, después **Aprendizaje adaptativo (observación)**.
+- Abrir **Recopilación y aprendizaje experimental**. Activar **Recopilar datos de sesión**, después **Aprendizaje adaptativo (observación)**.
 - Mantener la emisión normal. La red necesita secuencias de aproximadamente 30 segundos y resultados posteriores; las primeras muestras requieren tiempo y coches elegibles.
 - Revisar CPU del proceso adaptativo (porcentaje de un núcleo lógico), eventos perdidos y estado. Si se detiene por sobrecarga, dejarlo desactivado y conservar los informes.
 - Opcional: **Evaluar autorización híbrida (sin control)**. No es necesario que se desbloquee; los umbrales son deliberadamente conservadores.
-- Probar una interrupción por replay, cambio de sesión y cierre normal. Verificar que se recupera el directo y que se guardan informes.
-- Si Fuel, Batería o Tyre siguen sin datos, anotar sesión, categoría y coche. No asumir que cero o ausencia equivale a un valor válido.
+- Probar una interrupción por replay, cambio de sesión y cierre normal. Verificar que se recupera el directo y que se guardan informes. Si LMU vuelve al menú, pulsar OBSERVAR manualmente; PythonLMU no simula clics. Comprobar que se reanudan las decisiones al recuperar datos válidos. La disponibilidad de datos no demuestra por sí sola el modo OBSERVAR.
+- Si Fuel, VE o Tyre siguen sin datos, anotar sesión, categoría y coche. No asumir que cero o ausencia equivale a un valor válido.
 
 ## Diagnóstico al terminar
 

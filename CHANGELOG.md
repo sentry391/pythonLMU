@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0-beta.3 — candidate for live Windows testing
+
+- Auto Session selects editorial profiles by session and race phase; manual modes remain available in advanced settings.
+- Automatic driver and camera decisions do not use the legacy ML/LSTM or random-focus overrides in Auto Session. Experimental adaptive learning remains observational.
+- Combined director control, collapsible advanced settings and diagnostics, simplified standings without redundant BATT column.
+- Bounded long-shot ranking bias and class coverage adjustments; sporting holds remain in place.
+- Fresh paired REST data gate, three consecutive valid updates before recovery, session-scoped focus and sporting history resets, polling backoff and warning suppression.
+- Replay camera group separated from driver slot; telemetry export creates its destination directory.
+- No automatic OBSERVAR, no new dependencies, no historical predictor deployment. Live LMU transitions, actual camera variants, editorial quality and endurance performance require manual verification.
+- Windows source ZIP, not a standalone executable; retain beta.2 and previous data separately.
+
 ## 2.1.0-beta.2 — candidate for live Windows testing
 
 - Includes the adaptive, editorial and hybrid shadow diagnostics described below.
