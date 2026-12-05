@@ -1204,10 +1204,32 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             except Exception as e:
                 logger.error(f"[DriverAutopilot] Incident callback error: {e}")
     
+    def _automatic_control_allowed(self):
+        gate = getattr(self._race_data, "automatic_control_allowed", None)
+        return bool(gate()) if callable(gate) else True
+
+    def _refresh_control_generation(self):
+        getter = getattr(self._race_data, "control_generation", None)
+        generation = getter() if callable(getter) else None
+        if generation is None or generation == getattr(self, "_control_generation", None):
+            return
+        self._control_generation = generation
+        self._last_focus_slot = None
+        self._current_focus_car = None
+        self._current_decision = None
+        self._last_focused_time.clear()
+        if self._class_focus_tracker:
+            self._class_focus_tracker.reset()
+        self._last_class_compensation_update = datetime.now()
+
     def _run_loop_sync(self):
         """Synchronous version of run loop for threading."""
         while self._active:
             try:
+                if not self._automatic_control_allowed():
+                    self._stop_event.wait(0.5)
+                    continue
+                self._refresh_control_generation()
                 # Check pinned car first
                 if self._pinned_car.is_pinned:
                     pinned_id = self._pinned_car.pinned_car_id
@@ -1234,6 +1256,11 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         
         while self._active:
             try:
+                if not self._automatic_control_allowed():
+                    self._current_decision = None
+                    self._stop_event.wait(0.5)
+                    continue
+                self._refresh_control_generation()
                 # Evaluate previous decision with real feedback
                 if self._current_decision:
                     self._evaluate_current_decision()
@@ -1417,6 +1444,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
      
     def _focus_on_car(self, slot_id: int):
         """Focus on a specific car and publish event."""
+        if not self._automatic_control_allowed():
+            return
         # Safe previous class extraction - handle None _current_focus_car
         previous_class = None
         if self._current_focus_car:
@@ -1523,7 +1552,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             f"autofocus={'ON' if self._accident_autofocus_enabled else 'OFF'}"
         )
         
-        if not self._active or not self._accident_autofocus_enabled:
+        if not self._active or not self._accident_autofocus_enabled or not self._automatic_control_allowed():
             return
         
         with self._state_lock:
@@ -1556,7 +1585,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         Reuses the accident-autofocus gate: when disabled, the event is
         still published but the camera keeps its current subject.
         """
-        if not self._active or not self._accident_autofocus_enabled or slot_id < 0:
+        if not self._active or not self._accident_autofocus_enabled or slot_id < 0 or not self._automatic_control_allowed():
             return
         if self._impact_detected:
             return
@@ -1697,6 +1726,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
 
     def _focus_sporting_candidate(self, slot_id: int) -> bool:
         """Recheck the newest available data before issuing an automatic focus."""
+        if not self._automatic_control_allowed():
+            return False
         protection = getattr(self, "_timed_protection_remaining", None)
         if callable(protection) and slot_id != self._last_focus_slot:
             remaining = protection(self._last_focus_slot)

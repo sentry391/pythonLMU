@@ -43,6 +43,7 @@ class UiState:
 
     def __init__(self):
         self.rest_ok = False
+        self.control_ready = True
         self.ws_ok = False
         self.sm_ok = False
         self.accidents_enabled = True
@@ -104,6 +105,8 @@ class BroadcastBackend:
         services = ServiceInitializer.create_services(use_mock=mock)
         self.client = services["client"]
         self.race_data = services["race_data"]
+        if not self._mock:
+            self.race_data.enable_transition_guard()
         self.telemetry = services["telemetry"]
         self.pinned_car = services["pinned_car"]
         self.history_tracker = services["history_tracker"]
@@ -602,6 +605,7 @@ class BroadcastBackend:
         self._rest_ok = self.race_data.is_rest_session_fresh()
 
         st.rest_ok = self._rest_ok
+        st.control_ready = self.race_data.automatic_control_allowed()
         if self._ws_client:
             try:
                 st.ws_ok = bool(self._ws_client.is_connected)
@@ -771,8 +775,10 @@ class BroadcastBackend:
 
     def _tick_replay_manager(self, game_time):
         cfg = self.replay_manager.get_config()
-        if not cfg.auto_replay_enabled:
+        if not cfg.auto_replay_enabled or not self.race_data.automatic_control_allowed():
             self.replay_manager.clear_queue()
+            if not self.replay_manager.is_replay_active() and not self.race_data.automatic_control_allowed():
+                return
         now = time.monotonic()
         if self._last_tick <= 0.0:
             self._last_tick = now

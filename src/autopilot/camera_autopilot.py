@@ -328,6 +328,9 @@ class CameraAutopilot:
     
     def _automatic_camera_allowed(self) -> bool:
         """Automatic decisions require confirmed live mode when supported."""
+        gate = getattr(self._race_data, "automatic_control_allowed", None)
+        if callable(gate) and not gate():
+            return False
         if self._paused or (getattr(self, '_stop_event', None) is not None and self._stop_event.is_set()):
             return False
         try:

@@ -151,6 +151,8 @@ class AutonomousBroadcastingSystem:
         
         # Race Data Service
         self._race_data = RaceDataService(self._client)
+        if not self._mock:
+            self._race_data.enable_transition_guard()
         self._race_data.start()
         logger.info("[System] Race data service started")
         
@@ -588,7 +590,10 @@ Commands:
             try:
                 session = self._race_data.get_latest_session_info()
                 game_time = getattr(session, "current_event_time", 0.0) if session else 0.0
-                self._replay_manager.tick(min(now - last, 3.0), GameState(game_time=game_time))
+                if not self._race_data.automatic_control_allowed():
+                    self._replay_manager.clear_queue()
+                if self._race_data.automatic_control_allowed() or self._replay_manager.is_replay_active():
+                    self._replay_manager.tick(min(now - last, 3.0), GameState(game_time=game_time))
             except Exception:
                 logger.exception("[Replay] Shared manager tick failed")
             last = now

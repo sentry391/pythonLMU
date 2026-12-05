@@ -611,6 +611,8 @@ class ImGuiDashboard:
             self.b.toggle_director()
         if replay:
             imgui.end_disabled()
+        if not st.control_ready:
+            imgui.text_wrapped("Esperando datos válidos de LMU. Si estás en el menú, pulsa OBSERVAR.")
         imgui.text_disabled("Pilotos: " + ("Activo" if st.dap_active else "Detenido") +
                             " | Cámaras: " + ("Activo" if st.cap_active else "Detenido"))
         imgui.text_wrapped(f"En foco: #{st.dap_current_slot} {st.dap_current_name}" if st.dap_current_name else "En foco: -")

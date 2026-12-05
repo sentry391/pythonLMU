@@ -10,6 +10,7 @@ from models.driver_standing import DriverStanding
 from models.session_info import SessionInfo
 from models.class_mapper import ClassMapper
 from services.lmu_client import LmuClient
+from services.session_readiness import SessionReadiness
 
 
 class RaceDataService:
@@ -24,6 +25,8 @@ class RaceDataService:
         self._session_info: Optional[SessionInfo] = None
         self._last_update: float = 0
         self._last_rest_session_update: Optional[float] = None
+        self._transition_guard = False
+        self._readiness = SessionReadiness()
         
         # Thread safety
         self._lock = threading.Lock()
@@ -42,6 +45,19 @@ class RaceDataService:
         self._stop_event = threading.Event()
         self._lifecycle_lock = threading.Lock()
     
+    def enable_transition_guard(self):
+        with self._lock:
+            self._transition_guard = True
+            self._readiness = SessionReadiness()
+
+    def automatic_control_allowed(self):
+        with self._lock:
+            return not self._transition_guard or (self._running and self._readiness.ready(time.monotonic()))
+
+    def control_generation(self):
+        with self._lock:
+            return self._readiness.generation if self._transition_guard else None
+
     def add_update_handler(self, callback: Callable[[], None]):
         """Add handler for data updates"""
         self._on_update_callbacks.append(callback)
@@ -60,6 +76,7 @@ class RaceDataService:
             self._stop_event.clear()
             with self._lock:
                 self._last_rest_session_update = None
+                self._readiness.invalidate()
             self._running = True
             self._thread = threading.Thread(target=self._update_loop, daemon=True)
             self._thread.start()
@@ -93,6 +110,7 @@ class RaceDataService:
                     break
 
                 with self._lock:
+                    self._readiness.observe(session, bool(standings), time.monotonic())
                     if standings:
                         self._update_standings_inplace(standings)
                         self._standings_dirty = True
@@ -121,6 +139,8 @@ class RaceDataService:
                 self._stop_event.wait(0.5)  # 2 Hz update rate
                 
             except Exception as e:
+                with self._lock:
+                    self._readiness.invalidate()
                 logger.error(f"[RaceData] Update error: {e}")
                 if self._training_observer is not None:
                     try:
