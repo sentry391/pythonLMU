@@ -39,3 +39,16 @@ Ctrl+C detiene la captura. Puede funcionar junto a beta.3, sin modificarla.
 No selecciona pilotos ni camaras; se pueden usar los controles de LMU o el
 director existente. Para una prueba manual mas fina: `capture_camera_info.bat
 --interval 0.5 --minutes 10`. No requiere paquetes adicionales.
+
+## Observacion integrada de la camara
+
+En modo real (GUI y autonomo), CameraObserver registra en
+`logs/camera_observed_*.jsonl` el nombre y grupo devueltos por LMU, las horas
+UTC de solicitud y respuesta, y el contexto local anterior y posterior
+(generacion, disponibilidad, ultimo slot ordenado y camara del director).
+Utiliza un hilo y conexion HTTP independientes, sin comandos. Espera al menos
+3 segundos tras cada respuesta; retrocede hasta 30 segundos si falla. No se
+activa en DEMO. No atribuye cambios de nombre/grupo a una orden concreta ni
+confirma la imagen de OBS. El intervalo efectivo depende de la latencia,
+por lo que no se detectan todos los cortes. Los informes editoriales existentes
+conservan su semantica de camara solicitada; no mezclar ambas series.

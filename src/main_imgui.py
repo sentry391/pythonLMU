@@ -127,6 +127,9 @@ class BroadcastBackend:
             self.client, self.race_data, self.driver_autopilot,
             switch_interval=10, learning_enabled=True,
         )
+        from services.camera_observer import CameraObserver
+        self.camera_observer = None if mock else CameraObserver(
+            self.client.base_url, self._camera_observation_context)
         self.camera_system = CameraSystem(self.client)
         self.replay_manager = ReplayManager()
         self.replay_manager.set_controller(LmuReplayController(self.client, self.camera_system))
@@ -171,6 +174,12 @@ class BroadcastBackend:
         self.last_impact_text = ""
         self.state = UiState()
         self._load_autopilot_settings()
+
+    def _camera_observation_context(self):
+        return {"generation": self.race_data.control_generation(),
+                "data_ready": self.race_data.automatic_control_allowed(),
+                "last_commanded_slot": self.client.last_focused_slot_id,
+                "director_camera": self.camera_autopilot.current_camera}
 
     def _record_training_frame(self, cars, session):
         live = (not self._mock and self.race_data.automatic_control_allowed()
@@ -385,6 +394,8 @@ class BroadcastBackend:
         self._safe(self.client.connect, "Client")
         self._safe(self.race_data.start, "RaceData")
         self._safe(self.telemetry.start, "Telemetry")
+        if self.camera_observer is not None:
+            self._safe(self.camera_observer.start, "CameraObserver")
 
         self.driver_autopilot.on_focus_changed(self._on_focus_changed)
         self.pinned_car.on_car_pinned(self._on_car_pinned)
@@ -402,6 +413,8 @@ class BroadcastBackend:
         logger.info("[Backend] Started")
 
     def stop(self):
+        if self.camera_observer is not None:
+            self.camera_observer.stop()
         self.training_recorder.close()
         self.timed_training_recorder.close()
         self.set_adaptive_learning(False)

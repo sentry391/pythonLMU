@@ -57,7 +57,7 @@ jobs:
       - name: Import broadcasting entry point
         run: python -c "import src.main_imgui; from autopilot.lstm_predictor import TORCH_AVAILABLE; assert not TORCH_AVAILABLE; import src.main_autonomous; from core.metrics_dashboard import MATPLOTLIB_AVAILABLE; assert not MATPLOTLIB_AVAILABLE"
       - name: Test conventional broadcasting components
-        run: python -m pytest tests/test_session_readiness.py tests/test_session_profile.py tests/test_broadcast_scoring.py tests/test_worker_lifecycle.py tests/test_auto_replay_manager.py tests/test_camera_autopilot.py tests/test_driver_autopilot.py tests/test_adaptive_worker.py tests/test_editorial_monitor.py tests/test_editorial_reports.py tests/test_hybrid_gate.py tests/test_adaptive_report_analysis.py -m "not network and not skip_ci" --junitxml=lite-test-results.xml
+        run: python -m pytest tests/test_session_readiness.py tests/test_session_profile.py tests/test_broadcast_scoring.py tests/test_worker_lifecycle.py tests/test_auto_replay_manager.py tests/test_camera_autopilot.py tests/test_camera_observer.py tests/test_driver_autopilot.py tests/test_adaptive_worker.py tests/test_editorial_monitor.py tests/test_editorial_reports.py tests/test_hybrid_gate.py tests/test_adaptive_report_analysis.py -m "not network and not skip_ci" --junitxml=lite-test-results.xml
       - name: Upload lightweight test results
         if: always()
         uses: actions/upload-artifact@v4

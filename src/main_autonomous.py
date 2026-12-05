@@ -203,6 +203,9 @@ class AutonomousBroadcastingSystem:
             learning_enabled=learning_enabled
         )
         logger.info(f"[System] Camera autopilot initialized (learning: {learning_enabled})")
+        from services.camera_observer import CameraObserver
+        self._camera_observer = None if self._mock else CameraObserver(
+            self._client.base_url, self._camera_observation_context)
 
         # Reuse the preferences saved by the normal-mode UI (classes, weights,
         # mode, cooldowns, camera roles/probabilities...). Environment variables
@@ -245,6 +248,12 @@ class AutonomousBroadcastingSystem:
         
         logger.info("[System] All components initialized")
     
+    def _camera_observation_context(self):
+        return {"generation": self._race_data.control_generation(),
+                "data_ready": self._race_data.automatic_control_allowed(),
+                "last_commanded_slot": self._client.last_focused_slot_id,
+                "director_camera": self._camera_autopilot.current_camera}
+
     def start(self):
         """Start the autonomous system."""
         logger.info("=" * 50)
@@ -256,6 +265,8 @@ class AutonomousBroadcastingSystem:
         # Start autopilots
         self._driver_autopilot.start()
         self._camera_autopilot.start()
+        if self._camera_observer is not None:
+            self._camera_observer.start()
         
         self._replay_stop.clear()
         self._replay_worker = threading.Thread(target=self._run_replay_loop, daemon=True, name="ReplayManager")
@@ -275,6 +286,8 @@ class AutonomousBroadcastingSystem:
         logger.info("=" * 50)
         
         self._running = False
+        if self._camera_observer is not None:
+            self._camera_observer.stop()
         
         self._replay_stop.set()
         if self._replay_worker is not None:
