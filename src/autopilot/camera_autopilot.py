@@ -8,6 +8,7 @@ from datetime import datetime
 
 from models.race_car import RaceCar, CarClass
 from models.camera_type import Cameras
+from autopilot.autopilot_settings import AutopilotMode
 from services.lmu_client import LmuClient
 from services.race_data_service import RaceDataService
 from core.event_bus import EventType
@@ -724,7 +725,9 @@ class CameraAutopilot:
                     self._stop_event.wait(self._switch_interval)
                     continue
 
-                if self._current_decision:
+                if self._auto_session_selected():
+                    self._current_decision = None
+                elif self._current_decision:
                     self._evaluate_current_decision()
 
                 cars = self._race_data.get_latest_race_data()
@@ -757,7 +760,7 @@ class CameraAutopilot:
                     self._last_camera_change_time = time.time()
                     
                     # Don't record decisions during replay
-                    if self._automatic_camera_allowed():
+                    if not self._auto_session_selected() and self._automatic_camera_allowed():
                         self._record_decision(
                             camera=camera,
                             features=features,
@@ -821,13 +824,18 @@ class CameraAutopilot:
             'is_pitting': 1.0 if current.is_pitting else 0.0,
         }
     
+    def _auto_session_selected(self):
+        director = getattr(self, '_driver_autopilot', None)
+        getter = getattr(director, 'get_mode', None)
+        return callable(getter) and getter() == AutopilotMode.AUTO_SESSION
+
     def _decide_with_learning(
         self,
         features: Dict[str, float],
         cars: List[RaceCar]
     ) -> tuple:
         """Decide camera using learning or fallback."""
-        if self._learning_enabled and self._learning_engine:
+        if not self._auto_session_selected() and self._learning_enabled and self._learning_engine:
             try:
                 predicted_camera, confidence = self._learning_engine.predict_best_camera(
                     features,
@@ -850,7 +858,7 @@ class CameraAutopilot:
     
     def _get_ml_interval(self, features: Dict[str, float]) -> int:
         """Get interval from ML or fallback."""
-        if self._learning_enabled and self._learning_engine:
+        if not self._auto_session_selected() and self._learning_enabled and self._learning_engine:
             try:
                 interval, confidence = self._learning_engine.predict_camera_interval(features)
                 if confidence >= 0.4:

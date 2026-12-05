@@ -736,6 +736,9 @@ class ImGuiDashboard:
                     imgui.text_disabled(f"  {cls}: {v:.2f}")
 
         imgui.separator()
+        if current_mode == "AutoSession":
+            imgui.text_wrapped("ML, LSTM y enfoque aleatorio: ajustes conservados para modos manuales. Auto Session no los usa para decidir.")
+            imgui.begin_disabled()
         changed, val = imgui.checkbox("ML Learning", st.ml_enabled)
         if changed:
             self.b.toggle_ml()
@@ -752,6 +755,8 @@ class ImGuiDashboard:
             changed, val = imgui.checkbox("LSTM", st.lstm_enabled)
             if changed:
                 self.b.toggle_lstm()
+        if current_mode == "AutoSession":
+            imgui.end_disabled()
 
     def _director_learning(self, st):
         imgui.text("Aprendizaje en observación: no controla las cámaras.")

@@ -1053,7 +1053,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             self._stats['fallback_decisions'] += 1
         
         # Random mode - select random from top 5
-        if self._random_mode:
+        if self._random_mode and self._mode != AutopilotMode.AUTO_SESSION:
             top5 = candidates[:5]
             return random.choice(top5) if top5 else None
         

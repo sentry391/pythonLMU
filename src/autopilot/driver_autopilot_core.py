@@ -295,7 +295,8 @@ class DriverAutopilotCore:
         
         since_last_change = (datetime.now() - self._last_focus_change_time).total_seconds()
         min_stay = self._get_min_stay_time()
-        if timed is None and current_score > 0 and not self._random_mode:
+        random_active = self._random_mode and getattr(getattr(self, '_mode', None), 'value', None) != 'AutoSession'
+        if timed is None and current_score > 0 and not random_active:
             min_stay = max(min_stay, self._sporting_shot_minimum(current_car_id))
         
         if since_last_change < min_stay:
@@ -403,7 +404,7 @@ class DriverAutopilotCore:
     
     def _get_next_interval(self) -> float:
         """Get next interval based on mode."""
-        if self._random_mode:
+        if self._random_mode and getattr(getattr(self, '_mode', None), 'value', None) != 'AutoSession':
             return random.randint(*self._random_interval)
         return self._interval
     
