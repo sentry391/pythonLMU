@@ -639,3 +639,51 @@ def test_automatic_broadcast_camera_policy():
         assert CameraAutopilot._broadcast_camera(name) == "CIRCUITO"
     for name in ("CIRCUITO", "Piloto", "PITSTOP"):
         assert CameraAutopilot._broadcast_camera(name) == name
+
+
+def test_auto_session_sporting_focus_camera_once_and_same_type_is_kept():
+    from autopilot.autopilot_settings import AutopilotMode
+    client = MockLmuClient()
+    race = MockRaceDataService()
+    driver = MockDriverAutopilot()
+    driver.get_mode = lambda: AutopilotMode.AUTO_SESSION
+    car = create_test_car(slot_id=8)
+    race.set_cars([car])
+    camera = CameraAutopilot(client, race, driver, learning_enabled=False)
+    driver.last_focus_slot = 8
+    driver.current_focus_interest = (8, "lap_improvement")
+    driver.notify_focus_change(car)
+    assert camera._focus_wakeup.is_set()
+    assert camera._apply_new_focus_camera()
+    assert client.camera_changes == [("Piloto", 1, False)]
+    assert not camera._apply_new_focus_camera()
+    driver.notify_focus_change(car)
+    assert camera._apply_new_focus_camera()
+    assert len(client.camera_changes) == 1
+    driver.current_focus_interest = (8, "battle")
+    driver.notify_focus_change(car)
+    assert camera._apply_new_focus_camera()
+    assert client.camera_changes[-1] == ("CIRCUITO", 1, True)
+
+
+def test_sporting_focus_camera_rejects_stale_session_and_replay():
+    from autopilot.autopilot_settings import AutopilotMode
+    client = MockLmuClient()
+    race = MockRaceDataService()
+    driver = MockDriverAutopilot()
+    driver.get_mode = lambda: AutopilotMode.AUTO_SESSION
+    generation = [1]
+    race.control_generation = lambda: generation[0]
+    car = create_test_car(slot_id=8)
+    race.set_cars([car])
+    camera = CameraAutopilot(client, race, driver, learning_enabled=False)
+    driver.last_focus_slot = 8
+    driver.current_focus_interest = (8, "lap_improvement")
+    driver.notify_focus_change(car)
+    generation[0] = 2
+    assert not camera._apply_new_focus_camera()
+    assert not client.camera_changes
+    driver.notify_focus_change(car)
+    client.get_replay_status = lambda: True
+    assert camera._apply_new_focus_camera()
+    assert not client.camera_changes

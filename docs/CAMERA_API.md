@@ -17,3 +17,15 @@ Para verificar las variantes reales en LMU, se puede comparar la respuesta GET
 sucesivamente la misma cámara desde el juego. El esquema confirma el endpoint,
 pero no especifica la respuesta ni los grupos válidos por circuito. No se
 automatiza OBSERVAR ni se simulan clics.
+
+
+## Contexto deportivo (Auto Session)
+
+La candidatura conserva una señal deportiva (cobertura, lucha, intento de
+adelantamiento o mejora de tiempo/posición). No pretende explicar todas las
+contribuciones al score. Tras aceptar el enfoque, el trabajador de cámaras
+recibe una solicitud vinculada al slot y a la generación de sesión. Elige el
+tipo de cámara una vez al inicio del plano, conservando el ángulo si coincide;
+las protecciones normales siguen vigentes para los cambios dentro del plano.
+No se añaden grupos ni se fuerza el avance de una cámara del mismo tipo.
+La selección REST de piloto y de cámara sigue siendo secuencial, no atómica.

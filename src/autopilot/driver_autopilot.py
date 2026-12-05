@@ -116,6 +116,8 @@ class AutopilotCandidate:
     car_class: str
     position: int
     score: float
+    # Sporting evidence, not an attribution of the entire ranking score.
+    interest: str = "coverage"
     
     def __repr__(self):
         return f"{self.driver_name}(P{self.position}, {self.car_class}, {self.score:.2f})"
@@ -504,6 +506,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             personal = car.best_lap_time
             valid_pb = math.isfinite(personal) and personal > 0
             score = 45.0
+            interest = "coverage"
             if best and valid_pb:
                 score += 12.0 * max(0.0, 1.0 - (personal - best) / (best * 0.05))
             estimate = car.estimated_lap_time
@@ -512,12 +515,17 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     and car.time_into_lap < estimate):
                 improving = not valid_pb or estimate < personal - 0.001
                 if improving:
+                    interest = "lap_improvement"
+                    if estimate < best - 0.001:
+                        interest = "class_best_attempt"
                     if mode == SessionMode.QUALIFYING:
                         # Compare within the class, including records from cars
                         # currently in the garage. No cross-class grid gains.
                         gains = sum(1 for t, slot in times
                                     if slot != car.slot_id and estimate < t - 0.001
                                     and (not valid_pb or t <= personal))
+                        if gains and interest != "class_best_attempt":
+                            interest = "grid_gain_attempt"
                         score += 8.0 + min(24.0, 6.0 * gains)
                         if estimate < best - 0.001:
                             score += 26.0
@@ -532,7 +540,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             candidates.append(AutopilotCandidate(
                 slot_id=car.slot_id, driver_name=car.driver_name,
                 car_class=car.car_class.value if car.car_class else car.car_class_raw,
-                position=car.position, score=score))
+                position=car.position, score=score, interest=interest))
         return sorted(candidates, key=lambda candidate: candidate.score, reverse=True)
 
     def get_top_candidates_with_score(self) -> List[AutopilotCandidate]:
@@ -801,7 +809,10 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 driver_name=car.driver_name,
                 car_class=car.car_class.value if car.car_class else car.car_class_raw,
                 position=car.position,
-                score=score
+                score=score,
+                interest=("overtake_attempt" if overtake_predictions.get(slot_id, 0) > 0
+                          else "battle" if battle_intensities.get(slot_id, 0) > 0
+                          else "coverage")
             ))
         
         return candidates
@@ -1274,7 +1285,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     # Select and focus on best candidate
                     candidate = self._select_candidate()
                     if candidate and candidate.slot_id != self._last_focus_slot and not self._stop_event.is_set():
-                        self._focus_sporting_candidate(candidate.slot_id)
+                        self._focus_sporting_candidate(candidate.slot_id, candidate.interest)
                 
                 # Wait interval
                 interval = self._get_next_interval()
@@ -1450,7 +1461,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                             [(c.slot_id, round(c.score, 2)) for c in candidates[:5]],
                         )
                         self._save_previous_state()
-                        if not self._focus_sporting_candidate(candidate.slot_id):
+                        if not self._focus_sporting_candidate(candidate.slot_id, candidate.interest):
                             self._stop_event.wait(0.5)
                             continue
                         
@@ -1477,7 +1488,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
     
     # ============== FOCUS METHODS (OVERRIDE) ==============
      
-    def _focus_on_car(self, slot_id: int):
+    def _focus_on_car(self, slot_id: int, interest: Optional[str] = None):
         """Focus on a specific car and publish event."""
         if not self._automatic_control_allowed():
             return
@@ -1518,6 +1529,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         if success:
             self._last_focus_slot = slot_id
             self._last_focus_change_time = datetime.now()
+            # Publish context only after an accepted focus command.
+            self.current_focus_interest = (slot_id, interest) if interest else None
             
             self._last_focused_time[slot_id] = datetime.now()
             
@@ -1547,7 +1560,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                         "slot_id": safe_getattr_safe(car, 'slot_id', 0),
                         "driver_name": safe_getattr_safe(car, 'driver_name', ''),
                         "position": safe_getattr_safe(car, 'position', 0),
-                        "car_class": safe_getattr_safe(car, 'car_class_raw', '')
+                        "car_class": safe_getattr_safe(car, 'car_class_raw', ''),
+                        "sporting_interest": interest
                     },
                     "DriverAutopilot"
                 )
@@ -1761,7 +1775,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         car = self._race_data.get_car_by_slot(self._last_focus_slot)
         return car is not None and self._is_pit_or_garage(car)
 
-    def _focus_sporting_candidate(self, slot_id: int) -> bool:
+    def _focus_sporting_candidate(self, slot_id: int, interest: str = "coverage") -> bool:
         """Recheck the newest available data before issuing an automatic focus."""
         if not self._automatic_control_allowed():
             return False
@@ -1774,7 +1788,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         if car is None or not self._filter_problematic_cars([car]):
             logger.info(f"[DriverAutopilot] Rejected automatic focus slot={slot_id}: unavailable or pit/garage")
             return False
-        self._focus_on_car(slot_id)
+        self._focus_on_car(slot_id, interest)
         return self._last_focus_slot == slot_id
 
     # ============== LEARNING METHODS ==============

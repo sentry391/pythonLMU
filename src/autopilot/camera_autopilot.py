@@ -179,6 +179,9 @@ class CameraAutopilot:
         # Task
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
+        self._focus_wakeup = threading.Event()
+        self._focus_request_lock = threading.Lock()
+        self._focus_request = None
         
         logger.info("[CameraAutopilot] Initialized with C# style probabilities")
     
@@ -308,6 +311,9 @@ class CameraAutopilot:
         
         self._active = False
         self._stop_event.set()
+        with self._focus_request_lock:
+            self._focus_request = None
+        self._focus_wakeup.set()
         # Evaluate current decision before stopping
         if self._current_decision:
             self._evaluate_current_decision()
@@ -350,7 +356,10 @@ class CameraAutopilot:
         while self._active:
             try:
                 if not self._automatic_camera_allowed():
-                    self._stop_event.wait(self._switch_interval)
+                    self._wait_for_camera_decision(self._switch_interval)
+                    continue
+                if self._apply_new_focus_camera():
+                    self._wait_for_camera_decision(self._switch_interval)
                     continue
                 logger.info("[CameraAutopilot] Loop iteration")
                 
@@ -364,7 +373,7 @@ class CameraAutopilot:
                 # Skip switching if paused (during replay)
                 if getattr(self, '_paused', False):
                     logger.info("[CameraAutopilot] Skipping switch (paused for replay)")
-                    self._stop_event.wait(self._switch_interval)
+                    self._wait_for_camera_decision(self._switch_interval)
                     continue
                 
                 # Switch if: minimum cooldown passed AND camera is different
@@ -375,7 +384,7 @@ class CameraAutopilot:
                 else:
                     logger.info(f"[CameraAutopilot] NOT switching (elapsed={elapsed:.1f}s, camera same={camera == self._current_camera})")
                 
-                self._stop_event.wait(self._switch_interval)
+                self._wait_for_camera_decision(self._switch_interval)
                 
             except Exception as e:
                 logger.error(f"[CameraAutopilot] Error in loop: {e}")
@@ -709,8 +718,69 @@ class CameraAutopilot:
         )
     
     def _on_focus_changed(self, car: RaceCar):
-        """Handle focus change from driver autopilot"""
+        """Queue the accepted sporting focus for the camera worker, not a second REST writer."""
         self._current_car = car
+        if not self._auto_session_selected():
+            return
+        context = getattr(self._driver_autopilot, "current_focus_interest", None)
+        if not context or context[0] != car.slot_id:
+            return
+        getter = getattr(self._race_data, "control_generation", None)
+        generation = getter() if callable(getter) else None
+        with self._focus_request_lock:
+            self._focus_request = (car.slot_id, generation, context[1])
+        self._focus_wakeup.set()
+
+    def _wait_for_camera_decision(self, interval):
+        self._focus_wakeup.wait(interval)
+        self._focus_wakeup.clear()
+
+    def _apply_new_focus_camera(self):
+        """A new sporting shot gets one immediate camera decision.
+
+        Same-type proposals keep the angle; undocumented group/advance
+        behaviour is not used to force variety. Regular in-shot changes keep
+        their existing debounce and protection. All commands stay on this worker.
+        """
+        with self._focus_request_lock:
+            request = self._focus_request
+            self._focus_request = None
+        if request is None or not self._auto_session_selected():
+            return False
+        slot, generation, interest = request
+        getter = getattr(self._race_data, "control_generation", None)
+
+        def still_current():
+            return (getattr(self._driver_autopilot, "last_focus_slot", None) == slot
+                    and (not callable(getter) or getter() == generation))
+
+        if not still_current():
+            return False
+        car = self._race_data.get_car_by_slot(slot)
+        if car is None or car.is_problematic or car.is_pitting:
+            return True
+        self._pending_camera = None
+        self._pending_camera_count = 0
+        # A safety/incident view wins over an earlier sporting proposal.
+        situation = self._analyze_situation()
+        if situation in ("incident", "fcy"):
+            camera = self._camera("circuito")
+        elif interest in ("lap_improvement", "grid_gain_attempt",
+                          "class_best_attempt", "overtake_attempt"):
+            camera = self._camera("piloto")
+        else:
+            camera = self._camera("circuito")
+        camera = self._broadcast_camera(camera)
+        if camera not in self.get_cameras():
+            return True
+        if not self._automatic_camera_allowed() or not still_current():
+            return True
+        changed = False
+        if camera != self._current_camera:
+            changed = self._switch_camera(camera)
+        logger.info("[CameraAutopilot] Sporting focus: slot={} interest={} camera={} changed={}",
+                    slot, interest, camera, changed)
+        return True
     
     # ============== LEARNING METHODS (V2 features) ==============
     
@@ -722,9 +792,13 @@ class CameraAutopilot:
             try:
                 if not self._automatic_camera_allowed():
                     self._current_decision = None
-                    self._stop_event.wait(self._switch_interval)
+                    self._wait_for_camera_decision(self._switch_interval)
                     continue
 
+                if self._apply_new_focus_camera():
+                    self._current_decision = None
+                    self._wait_for_camera_decision(self._switch_interval)
+                    continue
                 if self._auto_session_selected():
                     self._current_decision = None
                 elif self._current_decision:
@@ -732,7 +806,7 @@ class CameraAutopilot:
 
                 cars = self._race_data.get_latest_race_data()
                 if not cars:
-                    self._stop_event.wait(self._switch_interval)
+                    self._wait_for_camera_decision(self._switch_interval)
                     continue
 
                 features = self._extract_features(cars)
@@ -755,7 +829,7 @@ class CameraAutopilot:
                 if (self._camera_change_warranted(camera, situation)
                         and self._automatic_camera_allowed()):
                     if not self._switch_camera(camera):
-                        self._stop_event.wait(interval)
+                        self._wait_for_camera_decision(interval)
                         continue
                     self._last_camera_change_time = time.time()
                     
@@ -770,7 +844,7 @@ class CameraAutopilot:
                         )
                 
                 # Use ML interval or fallback
-                self._stop_event.wait(interval)
+                self._wait_for_camera_decision(interval)
                 
             except Exception as e:
                 logger.error(f"[CameraAutopilot] Error: {e}")
