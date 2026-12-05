@@ -894,6 +894,22 @@ class BroadcastBackend:
         except Exception as e:
             logger.debug(f"[Backend] Step focus error: {e}")
 
+    def toggle_director(self):
+        """One normal-use control; a partial state starts the missing pilot."""
+        if self.replay_manager.is_replay_active():
+            self.last_status = "Repetición en curso: vuelve al directo antes de cambiar el director"
+            return
+        target = not (self.driver_autopilot.is_active and self.camera_autopilot.is_active)
+        for pilot in (self.driver_autopilot, self.camera_autopilot):
+            if bool(pilot.is_active) != target:
+                self._safe(pilot.start if target else pilot.stop, "Director")
+        if self.driver_autopilot.is_active and self.camera_autopilot.is_active:
+            self.last_status = "Director automático: activo"
+        elif not self.driver_autopilot.is_active and not self.camera_autopilot.is_active:
+            self.last_status = "Director automático: detenido"
+        else:
+            self.last_status = "Director parcialmente activo; revisa los controles individuales"
+
     def toggle_dap(self):
         try:
             if self.driver_autopilot.is_active:

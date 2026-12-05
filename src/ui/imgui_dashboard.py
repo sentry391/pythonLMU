@@ -601,17 +601,61 @@ class ImGuiDashboard:
         self._refresh()
         st = self.b.state
 
+        both_active = st.dap_active and st.cap_active
+        current_mode = st.autopilot_stats.get("mode", "AutoSession")
+        replay = st.replay_active
+        if replay:
+            imgui.text_wrapped("Repetición en curso. El director se recupera al volver al directo.")
+            imgui.begin_disabled()
+        if self._state_button("Detener director automático" if both_active else "Activar director automático", both_active):
+            self.b.toggle_director()
+        if replay:
+            imgui.end_disabled()
+        imgui.text_disabled("Pilotos: " + ("Activo" if st.dap_active else "Detenido") +
+                            " | Cámaras: " + ("Activo" if st.cap_active else "Detenido"))
+        imgui.text_wrapped(f"En foco: #{st.dap_current_slot} {st.dap_current_name}" if st.dap_current_name else "En foco: -")
+        if current_mode == "AutoSession":
+            imgui.text_wrapped("Estrategia: " + st.autopilot_stats.get("effective_profile", "Esperando datos"))
+        else:
+            imgui.text_wrapped("Modo manual: " + current_mode)
+            if imgui.button("Usar Auto Session"):
+                self.b.set_mode(self.MODES.index("Auto Session"))
+        imgui.separator()
+        if imgui.collapsing_header("Configuración avanzada"):
+            self._director_advanced(st, current_mode)
+        if imgui.collapsing_header("Recopilación y aprendizaje experimental"):
+            self._director_learning(st)
+        if imgui.collapsing_header("Diagnóstico editorial"):
+            self._director_editorial(st)
+
+        from models.session_mode import classify_session
+        if classify_session(st.session).timed:
+            imgui.separator()
+            imgui.text("Mejoras confirmadas")
+            for event in reversed(st.timed_lap_events[-5:]):
+                labels = []
+                if event.first_time:
+                    labels.append("Primer tiempo")
+                elif event.personal_best:
+                    labels.append("Mejora personal")
+                if event.class_best:
+                    labels.append("Mejor categoría")
+                if event.mode == "qualifying" and event.previous_rank is not None and event.current_rank < event.previous_rank:
+                    labels.append(f"P{event.previous_rank} -> P{event.current_rank}")
+                mins, secs = divmod(event.lap_time, 60)
+                imgui.text(f"{event.car_class} | {event.driver_name} | {int(mins)}:{secs:06.3f}")
+                imgui.text_disabled(" / ".join(labels))
+
+    def _director_advanced(self, st, current_mode):
+        if st.replay_active:
+            imgui.begin_disabled()
         if self._state_button("Driver Autopilot: ON" if st.dap_active else "Driver Autopilot: OFF", st.dap_active):
             self.b.toggle_dap()
         if self._state_button("Camera Autopilot: ON" if st.cap_active else "Camera Autopilot: OFF", st.cap_active):
             self.b.toggle_cap()
-
-        imgui.separator()
-        imgui.text(f"Current: #{st.dap_current_slot} {st.dap_current_name}" if st.dap_current_name else "Current: -")
-
-        imgui.separator()
+        if st.replay_active:
+            imgui.end_disabled()
         imgui.text("Modo de realización")
-        current_mode = st.autopilot_stats.get("mode", "AutoSession")
         current_idx = 0
         for i, m in enumerate(self.MODES):
             if m.replace(" ", "") == current_mode.replace(" ", ""):
@@ -707,8 +751,8 @@ class ImGuiDashboard:
             if changed:
                 self.b.toggle_lstm()
 
-        imgui.separator()
-        imgui.text("LSTM Training (experimental)")
+    def _director_learning(self, st):
+        imgui.text("Aprendizaje en observación: no controla las cámaras.")
         changed, val = imgui.checkbox("Recopilar datos de sesión", st.training_recording)
         if changed:
             self.b.set_training_recording(val)
@@ -780,8 +824,8 @@ class ImGuiDashboard:
             for reason in review.get("reasons", ()):
                 imgui.text_disabled("  " + descriptions.get(reason, reason))
         imgui.text_disabled("Experimental: no controla las cámaras")
-        imgui.separator()
-        imgui.text("Diagnóstico editorial (telemetría)")
+
+    def _director_editorial(self, st):
         editorial = st.editorial_stats
         seconds = editorial.get("observed_seconds", 0)
         imgui.text_disabled(f"Tiempo observado: {seconds:.0f} s")
@@ -801,24 +845,6 @@ class ImGuiDashboard:
         if editorial.get("report_error"):
             imgui.text_wrapped("Informe editorial no guardado: " + editorial["report_error"])
         imgui.text_wrapped("Estadísticas calculadas a partir de la telemetría y las órdenes del realizador automático. No se analiza el vídeo.")
-
-        from models.session_mode import classify_session
-        if classify_session(st.session).timed:
-            imgui.separator()
-            imgui.text("Mejoras confirmadas")
-            for event in reversed(st.timed_lap_events[-5:]):
-                labels = []
-                if event.first_time:
-                    labels.append("Primer tiempo")
-                elif event.personal_best:
-                    labels.append("Mejora personal")
-                if event.class_best:
-                    labels.append("Mejor categoría")
-                if event.mode == "qualifying" and event.previous_rank is not None and event.current_rank < event.previous_rank:
-                    labels.append(f"P{event.previous_rank} -> P{event.current_rank}")
-                mins, secs = divmod(event.lap_time, 60)
-                imgui.text(f"{event.car_class} | {event.driver_name} | {int(mins)}:{secs:06.3f}")
-                imgui.text_disabled(" / ".join(labels))
 
     def _panel_cameras(self):
         self._refresh()

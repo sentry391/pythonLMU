@@ -22,4 +22,11 @@ seleccionar Auto Session en el desplegable Modo de realización.
   La recopilación y la observación adaptativa siguen siendo independientes.
 - El modo autónomo utiliza la misma configuración y lógica de selección.
 
+El panel principal ofrece un único botón para iniciar/detener ambos autopilotos,
+con estado individual visible. Si solo uno está activo, el botón inicia el
+que falta. Durante una repetición gestionada, no se permite el cambio.
+Los modos manuales, pesos, intervalos y controles separados están en
+Configuración avanzada. La recopilación experimental y el diagnóstico
+editorial conservan sus propios apartados plegables.
+
 Los umbrales y la compensación son iniciales y requieren validación en vivo.
