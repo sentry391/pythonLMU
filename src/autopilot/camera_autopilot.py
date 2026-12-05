@@ -585,7 +585,7 @@ class CameraAutopilot:
     
     def _camera_change_warranted(self, camera: str, situation: str) -> bool:
         """Debounce ordinary camera proposals; special situations retain priority."""
-        if camera == self._current_camera and self._camera_view_known:
+        if camera == self._current_camera and getattr(self, "_camera_view_known", True):
             self._pending_camera = None
             self._pending_camera_count = 0
             return False

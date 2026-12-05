@@ -29,3 +29,13 @@ tipo de cámara una vez al inicio del plano, conservando el ángulo si coincide;
 las protecciones normales siguen vigentes para los cambios dentro del plano.
 No se añaden grupos ni se fuerza el avance de una cámara del mismo tipo.
 La selección REST de piloto y de cámara sigue siendo secuencial, no atómica.
+
+## Captura de diagnostico sin supervision
+
+Ejecutar `capture_camera_info.bat` junto a PythonLMU. Durante 30 minutos
+consulta getCameraInfo cada segundo y escribe las respuestas sin interpretar
+en logs/camera_info_*.jsonl, con hora UTC, latencia, codigo HTTP y fallos.
+Ctrl+C detiene la captura. Puede funcionar junto a beta.3, sin modificarla.
+No selecciona pilotos ni camaras; se pueden usar los controles de LMU o el
+director existente. Para una prueba manual mas fina: `capture_camera_info.bat
+--interval 0.5 --minutes 10`. No requiere paquetes adicionales.
