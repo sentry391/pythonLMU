@@ -134,6 +134,7 @@ class CameraAutopilot:
         # State
         self._active = False
         self._current_camera = "CIRCUITO"  # Default camera (LMU standard)
+        self._camera_view_known = True
         self._last_switch_time = datetime.now()
         self._pending_camera = None
         self._pending_camera_count = 0
@@ -280,6 +281,13 @@ class CameraAutopilot:
         """Read a configured probability / threshold value."""
         return float(self._probabilities.get(key, 0.0))
     
+    def resume_after_replay(self):
+        """Replay commands bypass our cached live camera state."""
+        if self._active:
+            return
+        self._camera_view_known = False
+        self.start()
+
     def start(self):
         """Start the camera autopilot"""
         if self._active:
@@ -577,7 +585,7 @@ class CameraAutopilot:
     
     def _camera_change_warranted(self, camera: str, situation: str) -> bool:
         """Debounce ordinary camera proposals; special situations retain priority."""
-        if camera == self._current_camera:
+        if camera == self._current_camera and self._camera_view_known:
             self._pending_camera = None
             self._pending_camera_count = 0
             return False
@@ -632,6 +640,7 @@ class CameraAutopilot:
         
         success = self._client.change_camera(camera, cycle=cycle)
         if success:
+            self._camera_view_known = True
             self._current_camera = camera
             self._last_switch_time = datetime.now()
             self._pending_camera = None
@@ -649,6 +658,7 @@ class CameraAutopilot:
         # Manual camera set - disable cycling
         success = self._client.change_camera(camera, cycle=False)
         if success:
+            self._camera_view_known = True
             self._current_camera = camera
             self._last_switch_time = datetime.now()
             logger.info(f"[CameraAutopilot] Manual camera set to {camera}")
@@ -728,8 +738,9 @@ class CameraAutopilot:
         getter = getattr(self._race_data, "control_generation", None)
         generation = getter() if callable(getter) else None
         with self._focus_request_lock:
-            self._focus_request = (car.slot_id, generation, context[1])
-        self._focus_wakeup.set()
+            self._focus_request = (car.slot_id, generation, context[1],
+                                   getattr(self._driver_autopilot, "_last_focus_change_time", None))
+            self._focus_wakeup.set()
 
     def _wait_for_camera_decision(self, interval):
         self._focus_wakeup.wait(interval)
@@ -747,11 +758,13 @@ class CameraAutopilot:
             self._focus_request = None
         if request is None or not self._auto_session_selected():
             return False
-        slot, generation, interest = request
+        slot, generation, interest, focus_time = request
         getter = getattr(self._race_data, "control_generation", None)
 
         def still_current():
             return (getattr(self._driver_autopilot, "last_focus_slot", None) == slot
+                    and getattr(self._driver_autopilot, "_last_focus_change_time", None) == focus_time
+                    and getattr(self._driver_autopilot, "current_focus_interest", None) == (slot, interest)
                     and (not callable(getter) or getter() == generation))
 
         if not still_current():
@@ -776,7 +789,7 @@ class CameraAutopilot:
         if not self._automatic_camera_allowed() or not still_current():
             return True
         changed = False
-        if camera != self._current_camera:
+        if camera != self._current_camera or not self._camera_view_known:
             changed = self._switch_camera(camera)
         logger.info("[CameraAutopilot] Sporting focus: slot={} interest={} camera={} changed={}",
                     slot, interest, camera, changed)

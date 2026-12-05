@@ -554,7 +554,7 @@ class ReplayManager:
             if self._try_resume(self._driver_autopilot, after_replay=True):
                 self._driver_autopilot_was_enabled = False
         if self._camera_autopilot_was_enabled and self._camera_autopilot is not None:
-            if self._try_resume(self._camera_autopilot):
+            if self._try_resume(self._camera_autopilot, after_replay=True):
                 self._camera_autopilot_was_enabled = False
 
         return not ((self._driver_autopilot_was_enabled and self._driver_autopilot is not None)

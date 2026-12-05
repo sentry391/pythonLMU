@@ -1156,6 +1156,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         self._current_focus_car = None
         self._current_decision = None
         self._lstm_focus_positions.clear()
+        self.current_focus_interest = None
         logger.info("[DriverAutopilot] Live return: invalidated previous focus; selecting a fresh shot")
         self.start()
 
@@ -1253,6 +1254,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         self._last_focus_slot = None
         self._current_focus_car = None
         self._current_decision = None
+        self.current_focus_interest = None
         self._last_focused_time.clear()
         self._lstm_focus_positions.clear()
         self._previous_cars_state.clear()

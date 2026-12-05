@@ -687,3 +687,29 @@ def test_sporting_focus_camera_rejects_stale_session_and_replay():
     client.get_replay_status = lambda: True
     assert camera._apply_new_focus_camera()
     assert not client.camera_changes
+
+
+def test_latest_focus_wins_and_replay_invalidates_camera_cache():
+    from autopilot.autopilot_settings import AutopilotMode
+    from unittest.mock import Mock
+    client = MockLmuClient()
+    race = MockRaceDataService()
+    driver = MockDriverAutopilot()
+    driver.get_mode = lambda: AutopilotMode.AUTO_SESSION
+    a, b = create_test_car(slot_id=8), create_test_car(slot_id=9)
+    race.set_cars([a, b])
+    camera = CameraAutopilot(client, race, driver, learning_enabled=False)
+    driver.last_focus_slot = 8
+    driver.current_focus_interest = (8, "lap_improvement")
+    driver.notify_focus_change(a)
+    driver.last_focus_slot = 9
+    driver.current_focus_interest = (9, "battle")
+    driver.notify_focus_change(b)
+    assert camera._apply_new_focus_camera()
+    assert not client.camera_changes  # Latest request prefers the existing CIRCUITO.
+    camera.start = Mock()
+    camera.resume_after_replay()
+    camera.start.assert_called_once()
+    driver.notify_focus_change(b)
+    assert camera._apply_new_focus_camera()
+    assert client.camera_changes == [("CIRCUITO", 1, True)]

@@ -27,13 +27,16 @@ def test_worker_stops_during_long_wait_and_restarts(kind, monkeypatch):
                                  learning_enabled=False)
 
     entered = threading.Event()
-    original_wait = worker._stop_event.wait
+    # The camera worker now waits on its focus wakeup event. Observe the
+    # actual blocking wait, not the separate cancellation flag.
+    wait_event = worker._focus_wakeup if kind == "camera" else worker._stop_event
+    original_wait = wait_event.wait
 
     def observed_wait(timeout=None):
         entered.set()
         return original_wait(timeout)
 
-    monkeypatch.setattr(worker._stop_event, "wait", observed_wait)
+    monkeypatch.setattr(wait_event, "wait", observed_wait)
     try:
         for _ in range(2):
             entered.clear()
