@@ -45,7 +45,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.candidate.outputs.ready == 'true'
         with:
-          name: pythonLMU-windows-beta.3
+          name: pythonLMU-windows-beta.4
           path: |
             pythonLMU-*.zip
             pythonLMU-*.zip.sha256
