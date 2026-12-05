@@ -100,6 +100,7 @@ class RaceDataService:
 
     def _update_loop(self):
         """Main update loop (single REST call, derive both models)"""
+        consecutive_failures = 0
         while self._running:
             try:
                 standings = self._client.get_standings()
@@ -136,7 +137,13 @@ class RaceDataService:
                     except Exception as e:
                         logger.error(f"[RaceData] Callback error: {e}")
                 
-                self._stop_event.wait(0.5)  # 2 Hz update rate
+                # Normal live polling remains 2 Hz. Back off only when a
+                # complete pair cannot be obtained (menus/loading/disconnect).
+                if standings and session is not None:
+                    consecutive_failures = 0
+                else:
+                    consecutive_failures = min(3, consecutive_failures + 1)
+                self._stop_event.wait(min(2.0, 0.5 * (2 ** consecutive_failures)))
                 
             except Exception as e:
                 with self._lock:
@@ -147,7 +154,8 @@ class RaceDataService:
                         self._training_observer([], None)
                     except Exception:
                         pass
-                self._stop_event.wait(1)
+                consecutive_failures = min(3, consecutive_failures + 1)
+                self._stop_event.wait(min(2.0, 0.5 * (2 ** consecutive_failures)))
     
     def _update_cars_inplace(self, new_cars: List[RaceCar]):
         """Update existing cars in-place instead of replacing"""

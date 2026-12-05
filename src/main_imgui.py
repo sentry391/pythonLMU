@@ -105,7 +105,7 @@ class BroadcastBackend:
         services = ServiceInitializer.create_services(use_mock=mock)
         self.client = services["client"]
         self.race_data = services["race_data"]
-        if not self._mock:
+        if not mock:
             self.race_data.enable_transition_guard()
         self.telemetry = services["telemetry"]
         self.pinned_car = services["pinned_car"]

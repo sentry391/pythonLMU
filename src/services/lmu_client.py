@@ -1,5 +1,7 @@
 """LMU REST API Client - matches C# LMUBroadcasting API"""
 import requests
+import time
+import threading
 from urllib.parse import quote
 from typing import Optional, List, Dict, Any
 from loguru import logger
@@ -18,6 +20,8 @@ class LmuClient:
         self._session.headers.update({"Accept": "application/json"})
         self._last_focused_slot_id: Optional[int] = None
         self._timeout = 5
+        self._poll_warning_lock = threading.Lock()
+        self._poll_warnings = {}
         
     def __enter__(self):
         return self
@@ -39,13 +43,30 @@ class LmuClient:
     def last_focused_slot_id(self) -> Optional[int]:
         return self._last_focused_slot_id
     
+    def _warn_poll_failure(self, endpoint, error):
+        """Keep transition logs readable while retaining a count of failures."""
+        now = time.monotonic()
+        with self._poll_warning_lock:
+            last, suppressed = self._poll_warnings.get(endpoint, (None, 0))
+            if last is not None and now - last < 10:
+                self._poll_warnings[endpoint] = (last, suppressed + 1)
+                return
+            self._poll_warnings[endpoint] = (now, 0)
+        logger.warning(f"[LMUClient] {endpoint}: {error} (repeated failures suppressed: {suppressed})")
+
+    def _poll_recovered(self, endpoint):
+        with self._poll_warning_lock:
+            previous = self._poll_warnings.pop(endpoint, None)
+        if previous is not None:
+            logger.info(f"[LMUClient] {endpoint} recovered (additional failures: {previous[1]})")
+
     def get_session_info(self) -> Optional[SessionInfo]:
         """Get current session information"""
         try:
             resp = self._session.get(f"{self.base_url}/rest/watch/sessioninfo", timeout=self._timeout)
             if resp.status_code == 200:
                 data = resp.json()
-                return SessionInfo(
+                session = SessionInfo(
                     session=data.get("session", ""),
                     current_event_time=data.get("currentEventTime", 0),
                     end_event_time=data.get("endEventTime", 0),
@@ -76,8 +97,11 @@ class LmuClient:
                     player_name=data.get("playerName", ""),
                     player_file_name=data.get("playerFileName", "")
                 )
+                self._poll_recovered("sessioninfo")
+                return session
+            self._warn_poll_failure("sessioninfo", f"HTTP {resp.status_code}")
         except Exception as e:
-            logger.warning(f"[LMUClient] Failed to get session info: {e}")
+            self._warn_poll_failure("sessioninfo", e)
         return None
     
     def get_standings(self) -> List[DriverStanding]:
@@ -262,9 +286,11 @@ class LmuClient:
                         for i, s in enumerate(sorted_class, 1):
                             s.position_in_class = i
                 
+                self._poll_recovered("standings")
                 return standings
+            self._warn_poll_failure("standings", f"HTTP {resp.status_code}")
         except Exception as e:
-            logger.warning(f"[LMUClient] Failed to get standings: {e}")
+            self._warn_poll_failure("standings", e)
         return []
     
     def focus_driver(self, slot_id: int) -> bool:

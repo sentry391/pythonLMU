@@ -55,6 +55,7 @@ def test_secondary_event_cannot_focus_when_disabled():
 def test_secondary_event_respects_protected_shot():
     pilot = SimpleNamespace(_active=True, _accident_autofocus_enabled=True,
                             _impact_detected=False, _focus_on_car=Mock(),
+                            _automatic_control_allowed=lambda: True,
                             sporting_replay_protection_remaining=lambda: 8)
     DriverAutopilot._autofocus_violator(pilot, 3)
     pilot._focus_on_car.assert_not_called()

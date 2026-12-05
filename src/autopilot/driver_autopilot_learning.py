@@ -484,6 +484,7 @@ class DriverAutopilotLearningMixin:
             import pickle
 
             filename = f"snapshot_{snapshot.timestamp.strftime('%Y%m%d_%H%M%S_%f')}.pkl"
+            os.makedirs(TELEMETRY_EXPORT_DIR, exist_ok=True)
             filepath = os.path.join(TELEMETRY_EXPORT_DIR, filename)
 
             with open(filepath, 'wb') as f:
