@@ -50,3 +50,19 @@ def profile_weights(mode, custom, session, phase=None, intense=False):
         weights["position"] = 1.6
         weights["battle"] = 1.4
     return weights
+
+
+def long_shot_factor(session, elapsed, protected=False):
+    """Soft ranking penalty, never an unconditional camera cut.
+
+    Grace period: 30s in practice, 45s in qualifying, 60s in race.
+    Over the following 30s, reduce the current score to 25% of its value.
+    The normal minimum interval, score ratio and sporting protection remain.
+    """
+    if protected or getattr(session, "game_phase", None) != 5:
+        return 1.0
+    grace = {SessionMode.PRACTICE: 30.0, SessionMode.QUALIFYING: 45.0,
+             SessionMode.RACE: 60.0}.get(classify_session(session))
+    if grace is None or not isinstance(elapsed, (int, float)) or not isfinite(elapsed):
+        return 1.0
+    return max(0.25, 1.0 - max(0.0, elapsed - grace) * 0.75 / 30.0)

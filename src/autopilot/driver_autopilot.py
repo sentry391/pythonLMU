@@ -89,7 +89,7 @@ except ImportError:
     extract_features = None
 
 from autopilot.autopilot_settings import AutopilotSettings, AutopilotMode
-from autopilot.session_profile import resolve_profile, profile_weights
+from autopilot.session_profile import resolve_profile, profile_weights, long_shot_factor
 
 WEIGHT_FIELDS = {
     "battle": "weight_battle",
@@ -591,7 +591,33 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 for candidate in candidates:
                     candidate.score = max(0.0, candidate.score + 60.0 * tracker.get_adjustment(candidate.car_class))
                 candidates.sort(key=lambda c: c.score, reverse=True)
+        self._apply_long_shot_bias(candidates)
         return candidates
+
+    def _apply_long_shot_bias(self, candidates):
+        """Prefer a viable alternative after a long unprotected sporting shot."""
+        if self._mode not in (AutopilotMode.AUTO_SESSION, AutopilotMode.WHOLE_GRID):
+            return
+        if len(candidates) < 2 or not self._active or self._impact_detected or self._pinned_car.is_pinned:
+            return
+        session = self.get_session_info_from_buffer()
+        if not session or self._is_fcy_active(session):
+            return
+        try:
+            if self._client.is_replay_active():
+                return
+        except Exception:
+            return
+        slot = self._last_focus_slot
+        current = next((c for c in candidates if c.slot_id == slot), None)
+        if current is None or not any(c.slot_id != slot and c.score > 0 for c in candidates):
+            return
+        elapsed = (datetime.now() - self._last_focus_change_time).total_seconds()
+        protected = self.sporting_replay_protection_remaining() > 0
+        factor = long_shot_factor(session, elapsed, protected)
+        if factor < 1.0:
+            current.score *= factor
+            candidates.sort(key=lambda c: c.score, reverse=True)
     
     def _apply_timed_coverage(self, candidates, cars):
         """Bounded class compensation and practice rotation; no forced cut."""
@@ -942,7 +968,9 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
     
     def _calculate_score_basic(self, car: RaceCar) -> float:
         """Basic scoring without enhanced features."""
-        weights = self._effective_weights()
+        # Preserve the established basic Balanced scoring scale. Other modes
+        # still apply their explicit weights, including Custom.
+        weights = {} if self._mode == AutopilotMode.BALANCED else self._effective_weights()
         base_score = (100 - car.position * 5) * weights.get("position", 1.0)
         
         # Class compensation

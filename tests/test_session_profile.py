@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 import pytest
 from autopilot.autopilot_settings import AutopilotMode as M, AutopilotSettings
-from autopilot.session_profile import resolve_profile, profile_weights
+from autopilot.session_profile import resolve_profile, profile_weights, long_shot_factor
 
 
 def race(game_phase=5, now=500, end=3600):
@@ -34,3 +34,19 @@ def test_profiles_are_not_overwritten_by_custom_weights():
     assert profile_weights(M.AUTO_SESSION, custom, race(), "Start")["battle"] == 2.0
     assert profile_weights(M.AUTO_SESSION, custom, race(now=3500), "MidRace")["position"] == 1.6
     assert custom.weight_battle == 6.5
+
+
+@pytest.mark.parametrize("name,grace", [("PRACTICE1", 30), ("QUALIFYING1", 45), ("RACE1", 60)])
+def test_long_shot_penalty_is_gradual_and_bounded(name, grace):
+    session = SimpleNamespace(session=name, game_phase=5)
+    assert long_shot_factor(session, grace) == 1.0
+    assert long_shot_factor(session, grace + 15) == pytest.approx(0.625)
+    assert long_shot_factor(session, grace + 30) == 0.25
+    assert long_shot_factor(session, 480) == 0.25
+    assert long_shot_factor(session, 480, protected=True) == 1.0
+
+
+def test_long_shot_penalty_skips_unknown_or_non_green():
+    assert long_shot_factor(SimpleNamespace(session="", game_phase=5), 480) == 1.0
+    assert long_shot_factor(race(6), 480) == 1.0
+    assert long_shot_factor(race(), float("nan")) == 1.0
