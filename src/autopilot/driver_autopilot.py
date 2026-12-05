@@ -1205,7 +1205,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 logger.error(f"[DriverAutopilot] Incident callback error: {e}")
     
     def _automatic_control_allowed(self):
-        gate = getattr(self._race_data, "automatic_control_allowed", None)
+        gate = getattr(getattr(self, "_race_data", None), "automatic_control_allowed", None)
         return bool(gate()) if callable(gate) else True
 
     def _refresh_control_generation(self):
@@ -1213,11 +1213,19 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         generation = getter() if callable(getter) else None
         if generation is None or generation == getattr(self, "_control_generation", None):
             return
+        previous_generation = getattr(self, "_control_generation", None)
         self._control_generation = generation
+        # A slot number can be reused by a different driver after a session change.
+        if previous_generation is not None and self._pinned_car.is_pinned:
+            self._pinned_car.unpin()
         self._last_focus_slot = None
         self._current_focus_car = None
         self._current_decision = None
         self._last_focused_time.clear()
+        self._lstm_focus_positions.clear()
+        self._previous_cars_state.clear()
+        self._previous_positions.clear()
+        self._reset_impact()
         if self._class_focus_tracker:
             self._class_focus_tracker.reset()
         self._last_class_compensation_update = datetime.now()
@@ -1477,6 +1485,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     'was_focused': True
                 })
         
+        if not self._automatic_control_allowed():
+            return
         success = self._client.focus_driver(slot_id)
         if success:
             self._last_focus_slot = slot_id

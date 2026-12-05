@@ -547,7 +547,8 @@ Commands:
         
     def _on_classified_incident(self, incident):
         """Keep original severity, physical magnitude and participants."""
-        if not self._autoreplay_enabled or self._replay_manager.is_replay_active():
+        if (not self._autoreplay_enabled or self._replay_manager.is_replay_active()
+                or not self._race_data.automatic_control_allowed()):
             return
         if incident.type != IncidentType.ACCIDENT:
             return

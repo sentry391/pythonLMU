@@ -23,6 +23,19 @@ def test_transition_requires_three_fresh_pairs():
     assert g.generation == 2
 
 
+def test_camera_control_respects_transition_gate():
+    from autopilot.camera_autopilot import CameraAutopilot
+    from unittest.mock import Mock
+    replay = Mock(return_value=False)
+    service = SimpleNamespace(automatic_control_allowed=lambda: False)
+    pilot = SimpleNamespace(_race_data=service, _paused=False,
+                            _client=SimpleNamespace(get_replay_status=replay))
+    assert not CameraAutopilot._automatic_camera_allowed(pilot)
+    replay.assert_not_called()
+    service.automatic_control_allowed = lambda: True
+    assert CameraAutopilot._automatic_camera_allowed(pilot)
+
+
 def test_empty_standings_and_clock_rollback_close_gate():
     g = SessionReadiness()
     for i in range(3):

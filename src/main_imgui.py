@@ -173,7 +173,8 @@ class BroadcastBackend:
         self._load_autopilot_settings()
 
     def _record_training_frame(self, cars, session):
-        live = not self._mock and self.replay_manager.live_detection_allowed()
+        live = (not self._mock and self.race_data.automatic_control_allowed()
+                and self.replay_manager.live_detection_allowed())
         achievements = self.timed_lap_tracker.observe(cars, session, live)
         director = self.driver_autopilot
         try:
@@ -531,6 +532,9 @@ class BroadcastBackend:
     def _queue_replay(self, incident):
         cfg = self.replay_manager.get_config()
         event = ReplayIncidentEvent.from_incident(incident, self.driver_name_for(incident))
+        if not self.race_data.automatic_control_allowed():
+            self.replay_manager._diag("rejected", event, reason="session_not_ready")
+            return
         if not cfg.auto_replay_enabled:
             self.replay_manager.queue_incident(event)  # records automatic_disabled
             return
