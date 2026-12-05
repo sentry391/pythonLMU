@@ -1216,8 +1216,10 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         previous_generation = getattr(self, "_control_generation", None)
         self._control_generation = generation
         # A slot number can be reused by a different driver after a session change.
-        if previous_generation is not None and self._pinned_car.is_pinned:
-            self._pinned_car.unpin()
+        if previous_generation is not None:
+            if self._pinned_car.is_pinned:
+                self._pinned_car.unpin()
+            self.clear_preferred_cars()
         self._last_focus_slot = None
         self._current_focus_car = None
         self._current_decision = None
@@ -1228,6 +1230,12 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         self._reset_impact()
         if self._class_focus_tracker:
             self._class_focus_tracker.reset()
+        if self._phase_calculator:
+            self._phase_calculator.reset()
+        if self._battle_tracker:
+            self._battle_tracker.update_battles([])
+        if self._overtake_predictor:
+            self._overtake_predictor.reset_gap_history()
         self._last_class_compensation_update = datetime.now()
 
     def _run_loop_sync(self):

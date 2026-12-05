@@ -49,3 +49,34 @@ def test_empty_standings_and_clock_rollback_close_gate():
     g.observe(session(clock=0), True, 7)
     assert not g.ready(7)
     assert g.generation == 2
+
+
+def test_guarded_snapshot_blocks_cached_board_until_recovery():
+    from services.race_data_service import RaceDataService
+    from time import monotonic
+    service = RaceDataService(None)
+    service._running = True
+    board = [SimpleNamespace(slot_id=1)]
+    service._latest_cars = board
+    service._session_info = session()
+    assert service.get_control_snapshot() is None
+    service.enable_transition_guard()
+    assert service.get_control_snapshot() == ([], None)
+    for _ in range(3):
+        service._readiness.observe(service._session_info, True, monotonic())
+    cars, info = service.get_control_snapshot()
+    assert cars == board and cars is not board and info is service._session_info
+    service._readiness.invalidate()
+    assert service.get_control_snapshot() == ([], None)
+
+
+def test_phase_reset_clears_previous_lap_limit():
+    from autopilot.race_phase_calculator import RacePhaseCalculator, RacePhase
+    calculator = RacePhaseCalculator()
+    calculator.update_phase([SimpleNamespace(laps_completed=8)],
+                            SimpleNamespace(maximum_laps=10))
+    assert calculator.laps_remaining == 2
+    calculator.reset()
+    assert calculator.laps_remaining is None
+    assert calculator.laps_completed == 0
+    assert calculator.current_phase == RacePhase.START

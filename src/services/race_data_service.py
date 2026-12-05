@@ -54,6 +54,19 @@ class RaceDataService:
         with self._lock:
             return not self._transition_guard or (self._running and self._readiness.ready(time.monotonic()))
 
+    def get_control_snapshot(self):
+        """One coherent cached pair; None selects the legacy/DEMO path.
+
+        The live guard never returns the old board as eligible during recovery.
+        No REST request is made by this accessor.
+        """
+        with self._lock:
+            if not self._transition_guard:
+                return None
+            if not self._running or not self._readiness.ready(time.monotonic()):
+                return [], None
+            return list(self._latest_cars), self._session_info
+
     def control_generation(self):
         with self._lock:
             return self._readiness.generation if self._transition_guard else None
@@ -113,11 +126,17 @@ class RaceDataService:
                 with self._lock:
                     self._readiness.observe(session, bool(standings), time.monotonic())
                     if standings:
-                        self._update_standings_inplace(standings)
-                        self._standings_dirty = True
-                        # Derive RaceCar list from DriverStanding (avoids duplicate REST call)
+                        # Both models are already freshly allocated by REST.
+                        # In guarded live mode publish new objects instead of
+                        # mutating objects held by an in-flight decision.
                         cars = [s.to_race_car() for s in standings]
-                        self._update_cars_inplace(cars)
+                        if self._transition_guard:
+                            self._latest_standings = list(standings)
+                            self._latest_cars = cars
+                        else:
+                            self._update_standings_inplace(standings)
+                            self._update_cars_inplace(cars)
+                        self._standings_dirty = True
                     
                     if session is not None:
                         self._session_info = session

@@ -23,6 +23,12 @@ class RacePhaseCalculator:
         self._laps_completed: int = 0
         self._total_laps: Optional[int] = None
     
+    def reset(self):
+        """Discard the previous session's lap count and lap limit."""
+        self._current_phase = RacePhase.START
+        self._laps_completed = 0
+        self._total_laps = None
+
     @property
     def current_phase(self) -> RacePhase:
         return self._current_phase

@@ -162,6 +162,10 @@ class DriverAutopilotCore:
         Returns:
             List of RaceCar objects, or empty list if no fresh data
         """
+        getter = getattr(getattr(self, "_race_data", None), "get_control_snapshot", None)
+        pair = getter() if callable(getter) else None
+        if isinstance(pair, tuple) and len(pair) == 2:
+            return pair[0]
         cars = self._data_buffer.read_cars()
         if cars:
             return cars
@@ -178,6 +182,10 @@ class DriverAutopilotCore:
     
     def get_session_info_from_buffer(self):
         """Get latest session info from buffer."""
+        getter = getattr(getattr(self, "_race_data", None), "get_control_snapshot", None)
+        pair = getter() if callable(getter) else None
+        if isinstance(pair, tuple) and len(pair) == 2:
+            return pair[1]
         return self._data_buffer.read_session_info()
     
     @property

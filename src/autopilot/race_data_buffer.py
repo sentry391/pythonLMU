@@ -204,8 +204,13 @@ class RaceDataProducer:
         """Main producer loop."""
         while self._running:
             try:
-                cars = self._race_data.get_latest_race_data()
-                session_info = self._race_data.get_session_info()
+                getter = getattr(self._race_data, "get_control_snapshot", None)
+                pair = getter() if callable(getter) else None
+                if isinstance(pair, tuple) and len(pair) == 2:
+                    cars, session_info = pair
+                else:
+                    cars = self._race_data.get_latest_race_data()
+                    session_info = self._race_data.get_session_info()
                 
                 if not self._stop_event.is_set():
                     self._buffer.write(cars, session_info)
