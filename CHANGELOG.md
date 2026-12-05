@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0-beta.4 — candidate for live Windows testing
+
+- Auto Session passes sporting-interest context from the selected driver to the camera worker, allowing an immediate initial camera decision while retaining same-type views and in-shot protections.
+- Replay recovery invalidates the previously cached focus and camera state, preserving manual pinning and disabled autopilots.
+- Read-only camera observer in GUI and autonomous mode, with an independent HTTP connection, bounded polling and automatic backoff. Logs actual camera names/groups reported by LMU, separate from director commands. No polling in DEMO.
+- Offline camera observation analyzer distinguishes sampled name/group transitions, errors and same-state spans. It does not confirm video or exact shot durations.
+- Includes the optional standalone camera API capture launcher; avoid running it simultaneously with the integrated observer during normal testing.
+- No new third-party dependencies, no new camera group assumptions, no predictive control activation. Camera quality, live return and performance require live LMU validation.
+- Windows source ZIP, not a standalone executable. Preserve beta.3, its reports and training data separately.
+
 ## 2.1.0-beta.3 — candidate for live Windows testing
 
 - Auto Session selects editorial profiles by session and race phase; manual modes remain available in advanced settings.

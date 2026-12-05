@@ -1,6 +1,6 @@
-# PythonLMU 2.1.0-beta.3 — prueba en Windows
+# PythonLMU 2.1.0-beta.4 — prueba en Windows
 
-Versión experimental de código fuente, no ejecutable independiente. Auto Session es la estrategia normal; el aprendizaje adaptativo continúa exclusivamente en observación. El objetivo es verificar la realización, la recuperación entre sesiones y la estabilidad durante retransmisiones largas. No sustituir la beta.2 mientras esté recopilando datos.
+Versión experimental de código fuente, no ejecutable independiente. Auto Session es la estrategia normal; el aprendizaje adaptativo continúa exclusivamente en observación. El objetivo es verificar la realización, la recuperación entre sesiones y la estabilidad durante retransmisiones largas. No sustituir la beta.3 mientras esté recopilando datos. Mantener sus registros y datos de entrenamiento por separado.
 
 ## Instalación segura
 
@@ -20,6 +20,14 @@ Versión experimental de código fuente, no ejecutable independiente. Auto Sessi
 - Probar una interrupción por replay, cambio de sesión y cierre normal. Verificar que se recupera el directo y que se guardan informes. Si LMU vuelve al menú, pulsar OBSERVAR manualmente; PythonLMU no simula clics. Comprobar que se reanudan las decisiones al recuperar datos válidos. La disponibilidad de datos no demuestra por sí sola el modo OBSERVAR.
 - Si Fuel, VE o Tyre siguen sin datos, anotar sesión, categoría y coche. No asumir que cero o ausencia equivale a un valor válido.
 
+## Prioridades específicas de beta.4
+
+- Auto Session: comprobar que al cambiar de piloto la cámara responde al interés deportivo y no introduce cortes innecesarios. No se exige cambiar de cámara en cada enfoque.
+- Tras una repetición, comprobar que el directo recupera un coche en pista cuando existen candidatos disponibles, incluso si el protagonista entra en boxes.
+- El observador integrado guarda automáticamente `logs/camera_observed_*.jsonl`. No hace falta ejecutar el BAT de captura externo ni consultar manualmente la API.
+- Comparar fluidez y rendimiento de LMU/OBS con la versión anterior. Si hay degradación, conservar el registro y volver a beta.3. El observador solo consulta; todavía no controla variantes de cámara.
+- No es necesario activar aprendizaje para probar estas correcciones. Los registros de cámaras son independientes de la recopilación de entrenamiento.
+
 ## Diagnóstico al terminar
 
 Cerrar normalmente PythonLMU. Desde la carpeta del programa, ejecutar:
@@ -29,6 +37,14 @@ Cerrar normalmente PythonLMU. Desde la carpeta del programa, ejecutar:
 ```
 
 Si no existe la carpeta reports, crearla primero. Conservar `reports/adaptive/`, `reports/editorial/`, `reports/summary.json` y, ante fallos, el log relevante de `logs/`. Revisar los logs antes de compartirlos (pueden contener nombres de pilotos). Los informes agregados no incluyen nombres ni telemetría cruda.
+
+Para analizar cámaras (crear reports si no existe):
+
+```bat
+.venv\Scripts\python.exe scripts\analyze_camera_observations.py > reports\camera_summary.json
+```
+
+Conservar también los nuevos `logs/camera_observed_*.jsonl` y los logs de realización/replay de esa prueba. Los cambios observados son muestras de la API, no confirmación del vídeo ni duración exacta de planos.
 
 Los datos de entrenamiento se guardan aparte en `data/lstm_training/`. No se distribuyen modelos entrenados. La LSTM adaptativa se reinicia por sesión o nuevo segmento; no reutiliza automáticamente pesos históricos. Los informes editoriales y adaptativos tienen identificadores distintos: sus comparaciones son descriptivas por modo.
 
