@@ -1129,6 +1129,25 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
     
     # ============== RUN LOOP ==============
     
+    def resume_after_replay(self):
+        """Return ownership of the live shot to the automatic director.
+
+        ReplayManager has independently changed LMU's focus. The cached
+        pre-replay slot is no longer evidence of the visible live shot.
+        Forget it so even the same sporting candidate is explicitly selected.
+        Keep operator pin and mode preferences unchanged.
+        """
+        if self._active:
+            return
+        if self._thread is not None and self._thread.is_alive():
+            raise RuntimeError("Previous driver worker has not stopped")
+        self._last_focus_slot = None
+        self._current_focus_car = None
+        self._current_decision = None
+        self._lstm_focus_positions.clear()
+        logger.info("[DriverAutopilot] Live return: invalidated previous focus; selecting a fresh shot")
+        self.start()
+
     def start(self):
         """Start the autopilot."""
         if self._active:

@@ -551,7 +551,7 @@ class ReplayManager:
 
     def _restore_autopilots(self) -> bool:
         if self._driver_autopilot_was_enabled and self._driver_autopilot is not None:
-            if self._try_resume(self._driver_autopilot):
+            if self._try_resume(self._driver_autopilot, after_replay=True):
                 self._driver_autopilot_was_enabled = False
         if self._camera_autopilot_was_enabled and self._camera_autopilot is not None:
             if self._try_resume(self._camera_autopilot):
@@ -560,7 +560,7 @@ class ReplayManager:
         return not ((self._driver_autopilot_was_enabled and self._driver_autopilot is not None)
                     or (self._camera_autopilot_was_enabled and self._camera_autopilot is not None))
 
-    def _try_resume(self, autopilot, attempts: int = 1) -> bool:
+    def _try_resume(self, autopilot, attempts: int = 1, after_replay: bool = False) -> bool:
         """Resume an autopilot with a few bounded retries.
 
         A failing start (thread re-spawn race after a short join) must not
@@ -568,7 +568,14 @@ class ReplayManager:
         """
         for i in range(max(1, attempts)):
             try:
-                autopilot.start()
+                # The driver must invalidate pre-replay focus, but only
+                # after the simulator has confirmed live mode. Older/test
+                # autopilots without the hook retain their start contract.
+                resume = getattr(autopilot, "resume_after_replay", None) if after_replay else None
+                if callable(resume):
+                    resume()
+                else:
+                    autopilot.start()
                 if autopilot.is_active:
                     return True
                 raise RuntimeError('Autopilot did not become active')

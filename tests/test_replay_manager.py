@@ -564,3 +564,71 @@ def test_persistent_wrong_focus_aborts_instead_of_showing_wrong_driver():
     assert ctrl.replay_active is False
     assert mgr.get_state() == ReplayState.COOLDOWN
     assert dap.active
+
+
+def test_live_return_invalidates_driver_focus_before_start():
+    from autopilot.driver_autopilot import DriverAutopilot
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    class ResumingDirector(FakeAutopilot):
+        resume_after_replay = DriverAutopilot.resume_after_replay
+
+        def __init__(self):
+            super().__init__()
+            self._thread = None
+            self._last_focus_slot = 8
+            self._current_focus_car = object()
+            self._current_decision = {"slot_id": 8}
+            self._lstm_focus_positions = {8: 3}
+            self._pinned_car = SimpleNamespace(is_pinned=False)
+            self.focus_on_restart = []
+            self._active = True
+
+        def stop(self):
+            super().stop()
+            self._active = False
+
+        def start(self):
+            assert ctrl.replay_active is False
+            self.focus_on_restart.append(self._last_focus_slot)
+            super().start()
+            self._active = True
+
+    ctrl = FakeController()
+    dap = ResumingDirector()
+    mgr = ReplayManager()
+    mgr.set_controller(ctrl)
+    mgr.set_autopilots(dap, None)
+    mgr.trigger_manual_replay(5.0, driver_id=17)
+    _run(mgr, ctrl, 60.0)
+    assert 17 in ctrl.focus
+    assert dap.focus_on_restart == [None]
+    assert dap._current_focus_car is None
+    assert dap._current_decision is None
+    assert dap._lstm_focus_positions == {}
+    assert dap.started == 1
+
+
+def test_live_return_preserves_manual_pin_and_disabled_director():
+    from autopilot.driver_autopilot import DriverAutopilot
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    pin = SimpleNamespace(is_pinned=True, pinned_car_id=5)
+    pilot = SimpleNamespace(_active=False, _thread=None, _last_focus_slot=5,
+                            _current_focus_car=object(), _current_decision={},
+                            _lstm_focus_positions={}, _pinned_car=pin, start=Mock())
+    DriverAutopilot.resume_after_replay(pilot)
+    assert pin.is_pinned and pin.pinned_car_id == 5
+    assert pilot._last_focus_slot is None
+    pilot.start.assert_called_once()
+
+    ctrl = FakeController()
+    dap = FakeAutopilot()
+    dap.active = False
+    mgr = ReplayManager()
+    mgr.set_controller(ctrl)
+    mgr.set_autopilots(dap, None)
+    mgr.trigger_manual_replay(5.0, driver_id=17)
+    _run(mgr, ctrl, 60.0)
+    assert not dap.active and dap.started == 0
