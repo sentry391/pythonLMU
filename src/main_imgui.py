@@ -178,6 +178,7 @@ class BroadcastBackend:
     def _camera_observation_context(self):
         return {"generation": self.race_data.control_generation(),
                 "data_ready": self.race_data.automatic_control_allowed(),
+                "live": self.replay_manager.live_detection_allowed(),
                 "last_commanded_slot": self.client.last_focused_slot_id,
                 "director_camera": self.camera_autopilot.current_camera}
 

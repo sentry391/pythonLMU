@@ -251,6 +251,7 @@ class AutonomousBroadcastingSystem:
     def _camera_observation_context(self):
         return {"generation": self._race_data.control_generation(),
                 "data_ready": self._race_data.automatic_control_allowed(),
+                "live": self._replay_manager.live_detection_allowed(),
                 "last_commanded_slot": self._client.last_focused_slot_id,
                 "director_camera": self._camera_autopilot.current_camera}
 

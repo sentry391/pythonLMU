@@ -78,13 +78,17 @@ class CameraObserver:
             opener = build_opener(ProxyHandler({}), _NoRedirect())
             logger.info("[CameraObserver] Recording {}", path)
             previous = None
+            previous_context = None
             failures = 0
+            origin = time.monotonic()
+            seq = 0
             with path.open("x", encoding="utf-8", buffering=1) as out:
                 out.write(json.dumps({"kind": "start", "schema_version": 1,
                                       "utc": utc_now(), "interval_s": self._interval}) + "\n")
                 while not self._stop.is_set():
                     started = time.monotonic()
-                    record = {"kind": "sample", "request_utc": utc_now(),
+                    seq += 1
+                    record = {"kind": "sample", "seq": seq, "request_utc": utc_now(),
                               "context_before": None, "context_after": None}
                     delay = self._interval
                     try:
@@ -98,16 +102,19 @@ class CameraObserver:
                         # makes attribution uncertain, even if the name matches.
                         stable = record["context_before"] == record["context_after"]
                         record["context_stable"] = stable
-                        record["observed_change"] = (state != previous
-                                                     if stable and previous is not None else None)
+                        comparable = (stable and previous is not None
+                                      and previous_context == record["context_before"])
+                        record["observed_change"] = state != previous if comparable else None
                         previous = state if stable else None
+                        previous_context = record["context_after"] if stable else None
                         failures = 0
                     except Exception as exc:
                         record["error"] = f"{type(exc).__name__}: {exc}"[:300]
-                        previous = None
+                        previous = previous_context = None
                         failures += 1
                         delay = min(30.0, max(10.0, self._interval * failures))
                     record["response_utc"] = utc_now()
+                    record["elapsed_s"] = round(time.monotonic() - origin, 3)
                     record["latency_ms"] = round((time.monotonic() - started) * 1000, 1)
                     out.write(json.dumps(record, ensure_ascii=False) + "\n")
                     # Delay after response: never overlap requests or catch up.

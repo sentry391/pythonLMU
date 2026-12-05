@@ -52,3 +52,14 @@ activa en DEMO. No atribuye cambios de nombre/grupo a una orden concreta ni
 confirma la imagen de OBS. El intervalo efectivo depende de la latencia,
 por lo que no se detectan todos los cortes. Los informes editoriales existentes
 conservan su semantica de camara solicitada; no mezclar ambas series.
+
+### Analisis posterior
+
+`python scripts/analyze_camera_observations.py` analiza los registros integrados
+sin modificar nada. Cuenta muestras por nombre/grupo, cambios observados entre
+muestras consecutivas separadas como maximo por 8 segundos, latencia y fallos.
+La duracion acumulada de intervalos con mismo estado solo incluye contexto
+local estable y directo confirmado por el gestor; no es una duracion exacta de
+plano. Los registros anteriores sin secuencia/tiempo monotono conservan sus
+conteos de muestras pero no se comparan temporalmente. No atribuye cambios a
+ordenes. Los registros externos camera_info_* conservan su propio formato.
