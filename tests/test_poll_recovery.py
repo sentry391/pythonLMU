@@ -24,3 +24,16 @@ def test_poll_warning_rate_limit_and_recovery():
         client._poll_recovered("standings")
         assert log.info.call_count == 1
         assert not client._poll_warnings
+
+
+def test_camera_endpoint_separates_group_and_advance_from_driver():
+    from unittest.mock import Mock
+    client = LmuClient()
+    client._session = Mock()
+    client._session.put.return_value.status_code = 200
+    assert client.focus_driver(17)
+    assert client.select_camera_view(4, track_side_group=1, should_advance=True)
+    assert client._session.put.call_args_list[0].args[0].endswith('/rest/watch/focus/17')
+    assert client._session.put.call_args_list[1].args[0].endswith('/rest/watch/focus/4/1/true')
+    assert client.change_camera(4, slot_id=1, cycle=False)
+    assert client._session.put.call_args.args[0].endswith('/rest/watch/focus/4/1/false')

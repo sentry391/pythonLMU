@@ -24,12 +24,13 @@ class LmuReplayController(ReplayController):
         return bool(self._client.focus_driver(int(driver_id)))
 
     def apply_camera(self, camera_id: int, driver_id: int) -> bool:
-        # ReplayManager already confirms the initial focus. Apply the view to
-        # the actual participant, not a hard-coded slot zero.
+        # ReplayManager selects and verifies the participant separately.
+        # Swagger: cameraType / trackSideGroup / shouldAdvance. Never send
+        # the driver's slot as a camera group. Use the existing default group.
         cam = camera_id if camera_id and camera_id > 0 else 4
         if driver_id < 0:
             return False
-        return bool(self._client.change_camera(cam, slot_id=int(driver_id), cycle=False))
+        return bool(self._client.change_camera(cam, slot_id=1, cycle=False))
 
     def get_focused_driver(self):
         return self._client.get_current_focused()

@@ -324,22 +324,28 @@ class LmuClient:
     }
     
     def change_camera(self, camera_type, slot_id: int = 1, cycle: bool = False) -> bool:
-        """Change camera view
-        
-        Args:
-            camera_type: Camera name or ID (1-8)
-            slot_id: Slot ID for driver-focused cameras (default 1)
-            cycle: If True, camera participates in auto-cycle. If False, stays fixed.
+        """Compatibility entry point for the LMU camera selection endpoint.
+
+        The legacy Python names slot_id and cycle mean trackSideGroup and
+        shouldAdvance in LMU, not a driver ID or a continuous auto-cycle flag.
+        Driver selection uses focus_driver() separately.
         """
+        return self.select_camera_view(camera_type, track_side_group=slot_id,
+                                       should_advance=cycle)
+
+    def select_camera_view(self, camera_type, track_side_group: int = 1,
+                           should_advance: bool = False) -> bool:
+        """Select a camera type/group, optionally requesting advancement."""
+
         try:
             if isinstance(camera_type, str):
                 camera_type = self.CAMERA_MAPPING.get(camera_type.upper(), 1)
             
-            cycle_str = "true" if cycle else "false"
-            url = f"{self.base_url}/rest/watch/focus/{camera_type}/{slot_id}/{cycle_str}"
+            advance_str = "true" if should_advance else "false"
+            url = f"{self.base_url}/rest/watch/focus/{camera_type}/{track_side_group}/{advance_str}"
             resp = self._session.put(url, timeout=self._timeout)
             if resp.status_code in (200, 204):
-                logger.info(f"[LMUClient] Changed camera to type {camera_type}, cycle={cycle_str}")
+                logger.info(f"[LMUClient] Changed camera to type {camera_type}, group={track_side_group}, shouldAdvance={advance_str}")
                 return True
         except Exception as e:
             logger.warning(f"[LMUClient] Failed to change camera: {e}")

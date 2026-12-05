@@ -496,7 +496,7 @@ def test_accident_camera_selection():
     assert ReplayIncidentEvent.from_incident(spin).camera_id == 4
 
 
-def test_controller_uses_actual_slot_including_zero():
+def test_controller_separates_driver_slot_from_camera_group():
     from services.lmu_replay_controller import LmuReplayController
     from unittest.mock import Mock
     client = Mock()
@@ -504,7 +504,7 @@ def test_controller_uses_actual_slot_including_zero():
     assert ctrl.focus_driver(0)
     client.focus_driver.assert_called_once_with(0)
     assert ctrl.apply_camera(4, 17)
-    client.change_camera.assert_called_once_with(4, slot_id=17, cycle=False)
+    client.change_camera.assert_called_once_with(4, slot_id=1, cycle=False)
 
 
 def test_manual_incident_preserves_large_lmu_slot_even_when_auto_disabled():
