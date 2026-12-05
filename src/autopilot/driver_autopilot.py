@@ -591,10 +591,9 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                 for candidate in candidates:
                     candidate.score = max(0.0, candidate.score + 60.0 * tracker.get_adjustment(candidate.car_class))
                 candidates.sort(key=lambda c: c.score, reverse=True)
-        self._apply_long_shot_bias(candidates)
         return candidates
 
-    def _apply_long_shot_bias(self, candidates):
+    def _apply_long_shot_bias(self, candidates, confirmed_live=None):
         """Prefer a viable alternative after a long unprotected sporting shot."""
         if self._mode not in (AutopilotMode.AUTO_SESSION, AutopilotMode.WHOLE_GRID):
             return
@@ -602,11 +601,6 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             return
         session = self.get_session_info_from_buffer()
         if not session or self._is_fcy_active(session):
-            return
-        try:
-            if self._client.is_replay_active():
-                return
-        except Exception:
             return
         slot = self._last_focus_slot
         current = next((c for c in candidates if c.slot_id == slot), None)
@@ -616,6 +610,15 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         protected = self.sporting_replay_protection_remaining() > 0
         factor = long_shot_factor(session, elapsed, protected)
         if factor < 1.0:
+            # Only consult the API on a real decision and when a penalty is
+            # needed. The enhanced loop passes its existing replay status.
+            if confirmed_live is None:
+                try:
+                    confirmed_live = self._client.get_replay_status() is False
+                except Exception:
+                    confirmed_live = False
+            if not confirmed_live:
+                return
             current.score *= factor
             candidates.sort(key=lambda c: c.score, reverse=True)
     
@@ -1001,7 +1004,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
     
     # ============== CANDIDATE SELECTION ==============
     
-    def _select_candidate(self, candidates: Optional[List[AutopilotCandidate]] = None, allow_ml: bool = True) -> Optional[AutopilotCandidate]:
+    def _select_candidate(self, candidates: Optional[List[AutopilotCandidate]] = None, allow_ml: bool = True, confirmed_live=None) -> Optional[AutopilotCandidate]:
         """Select best candidate to focus on.
 
         Accepts an optional pre-computed candidate list so callers that already
@@ -1035,6 +1038,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             return None
         if self._current_focus_in_pits():
             return candidates[0]
+        self._apply_long_shot_bias(candidates, confirmed_live)
 
         # Use ML if enabled
         if (allow_ml and self._mode != AutopilotMode.AUTO_SESSION and not self._is_timed_session()
@@ -1259,11 +1263,12 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                         continue
                     
                     # Check if we're in replay mode - skip ML/LSTM during replay
-                    is_replay = False
+                    replay_status = None
                     try:
-                        is_replay = self._client.is_replay_active()
+                        replay_status = self._client.get_replay_status()
                     except Exception:
                         pass
+                    is_replay = replay_status is True
                     
                     # Skip LSTM and ML during replay (data is not real)
                     if is_replay:
@@ -1336,7 +1341,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                             logger.debug(f"[DriverAutopilot] LSTM adjustment error: {e}")
                     
                     # Use selection logic from _select_candidate instead of always taking first
-                    candidate = self._select_candidate(candidates=candidates, allow_ml=not is_replay)
+                    candidate = self._select_candidate(candidates=candidates, allow_ml=not is_replay,
+                                                       confirmed_live=replay_status is False)
                     if not candidate:
                         logger.debug("[DriverAutopilot] No candidate selected")
                         self._stop_event.wait(self._interval)

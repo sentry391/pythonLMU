@@ -50,3 +50,26 @@ def test_long_shot_penalty_skips_unknown_or_non_green():
     assert long_shot_factor(SimpleNamespace(session="", game_phase=5), 480) == 1.0
     assert long_shot_factor(race(6), 480) == 1.0
     assert long_shot_factor(race(), float("nan")) == 1.0
+
+
+def test_actual_rotation_changes_ranking_only_when_live_and_unprotected():
+    from datetime import datetime, timedelta
+    from unittest.mock import Mock
+    from autopilot.driver_autopilot import DriverAutopilot, AutopilotCandidate
+    driver = SimpleNamespace(
+        _mode=M.AUTO_SESSION, _active=True, _impact_detected=False,
+        _pinned_car=SimpleNamespace(is_pinned=False),
+        _client=Mock(), _last_focus_slot=1,
+        _last_focus_change_time=datetime.now() - timedelta(seconds=480),
+        get_session_info_from_buffer=lambda: race(),
+        _is_fcy_active=lambda session: False,
+        sporting_replay_protection_remaining=lambda: 0.0,
+    )
+    candidates = [AutopilotCandidate(slot_id=1, driver_name="A", car_class="GT3", position=1, score=100),
+                  AutopilotCandidate(slot_id=2, driver_name="B", car_class="GT3", position=2, score=50)]
+    DriverAutopilot._apply_long_shot_bias(driver, candidates, confirmed_live=False)
+    assert candidates[0].slot_id == 1
+    DriverAutopilot._apply_long_shot_bias(driver, candidates, confirmed_live=True)
+    assert candidates[0].slot_id == 2
+    assert candidates[1].score == 25
+    driver._client.get_replay_status.assert_not_called()
