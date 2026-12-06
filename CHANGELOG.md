@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — post-beta.5 development
+## 2.1.0-beta.6 — candidate for Windows persistence and replay testing
 
 - Store application settings in a version-independent local user profile, with a separate DEMO profile and window layout. Import the current installation's legacy settings on first use, leaving the original untouched. Preserve manual replay offset and visual filters; never restore favourite slots across launches. Retry failed scheduled saves with backoff.
 

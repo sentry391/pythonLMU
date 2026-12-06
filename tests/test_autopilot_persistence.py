@@ -50,7 +50,8 @@ def test_settings_roundtrip_autopilot_config(tmp_path):
     assert reloaded.get("autopilot_preferred_cars") == [3, 31]
 
 
-def test_backend_autopilot_persistence_roundtrip(tmp_path):
+def test_backend_autopilot_persistence_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'profile'))
     from main_imgui import BroadcastBackend
 
     path = os.path.join(str(tmp_path), "settings.json")
@@ -82,7 +83,10 @@ def test_backend_autopilot_persistence_roundtrip(tmp_path):
         assert reloaded.get("autopilot_camera_cooldown") == 12.0
         assert reloaded.get("autopilot_weights")["battle"] == 6.5
         assert "GT3" not in reloaded.get("autopilot_enabled_classes")
-        assert sorted(reloaded.get("autopilot_preferred_cars")) == [3, 31]
+        assert reloaded.get("autopilot_preferred_cars") == []
+        assert sorted(backend.driver_autopilot.get_preferred_cars()) == [3, 31]
+        # Simulate the session-local selections being cleared on restart.
+        backend.driver_autopilot.clear_preferred_cars()
 
         backend.settings._config_path = path
         backend.settings.load()
@@ -92,7 +96,7 @@ def test_backend_autopilot_persistence_roundtrip(tmp_path):
         assert backend.driver_autopilot._interval == 23.0
         assert backend.driver_autopilot.get_custom_weights()["battle"] == 6.5
         assert "GT3" not in backend.driver_autopilot.get_enabled_classes()
-        assert sorted(backend.driver_autopilot.get_preferred_cars()) == [3, 31]
+        assert not backend.driver_autopilot.get_preferred_cars()
         assert backend.camera_autopilot.get_switch_interval() == 17.0
         assert backend.camera_autopilot.get_min_switch_cooldown() == 12.0
 
@@ -119,7 +123,8 @@ def test_deferred_settings_flush_respects_deadline():
     backend.settings.save.assert_called_once_with()
 
 
-def test_shutdown_flushes_pending_settings(tmp_path):
+def test_shutdown_flushes_pending_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'profile'))
     from main_imgui import BroadcastBackend
     backend = BroadcastBackend(mock=True)
     path = tmp_path / "shutdown.json"
