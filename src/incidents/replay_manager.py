@@ -50,6 +50,8 @@ class ReplayIncidentEvent:
     incident_id: int = 0
     severity_name: str = ''
     involved_drivers: tuple = ()
+    target_generation: Optional[int] = None
+    requires_recorded_target: bool = False
 
     @classmethod
     def from_incident(cls, incident, driver_name=''):
@@ -71,7 +73,9 @@ class ReplayIncidentEvent:
                    automatic_lead_in=lead,
                    urgent=incident.severity >= Severity.SEVERE or bool(incident.involved_drivers),
                    incident_id=incident.id, severity_name=incident.severity.name,
-                   involved_drivers=tuple(incident.involved_drivers))
+                   involved_drivers=tuple(incident.involved_drivers),
+                   target_generation=getattr(incident, 'replay_generation', None),
+                   requires_recorded_target=True)
 
 
 # Callbacks invoked by the state machine to control the actual game.
@@ -101,6 +105,7 @@ class ReplayController:
 class ReplayManager:
     def __init__(self) -> None:
         self._controller: Optional[ReplayController] = None
+        self._target_validator = None
         self._config = ReplayConfig()
         self._state = ReplayState.IDLE
         self._timer = 0.0
@@ -151,6 +156,24 @@ class ReplayManager:
             self._last_defer = key
 
     # -- Configuration / wiring -------------------------------------------------
+    def set_target_validator(self, validator):
+        self._target_validator = validator
+
+    def _target_allowed(self, event):
+        if self._target_validator is None:
+            return True
+        try:
+            reason = self._target_validator(event)
+        except Exception:
+            logger.exception("[Replay] Cannot validate target")
+            reason = "target_validation_error"
+        if reason is None:
+            return True
+        self._diag("discarded", event, reason=reason)
+        logger.info("[Replay] Skipping unavailable target: slot=%s reason=%s",
+                    event.driver_id, reason)
+        return False
+
     def set_controller(self, controller: ReplayController) -> None:
         self._controller = controller
 
@@ -262,6 +285,8 @@ class ReplayManager:
 
     # -- Public control ---------------------------------------------------------
     def queue_incident(self, event: ReplayIncidentEvent) -> None:
+        if not self._target_allowed(event):
+            return
         with self._lock:
             if not self._config.auto_replay_enabled:
                 self._diag('rejected', event, reason='automatic_disabled')
@@ -296,39 +321,43 @@ class ReplayManager:
 
     def trigger_manual_replay(self, seconds_back: float, driver_id: int = -1,
                               camera_id: int = 4) -> None:
+        event = ReplayIncidentEvent(driver_id=driver_id, camera_id=camera_id,
+                                    game_time=max(0.0, self._current_game_time - seconds_back),
+                                    apply_lead_in=False)
+        if not self._target_allowed(event):
+            return
         if self._state != ReplayState.IDLE:
             self.abort_replay()
             if self._state == ReplayState.RETURNING_TO_LIVE:
                 return
-        event = ReplayIncidentEvent()
-        event.driver_id = driver_id
-        event.camera_id = camera_id
-        event.game_time = max(0.0, self._current_game_time - seconds_back)
-        event.driver_name = ""
-        event.apply_lead_in = False
-        self._last_manual_event = event
-        self._begin_replay(event)
+        if self._begin_replay(event):
+            self._last_manual_event = event
 
     def trigger_incident_replay(self, driver_id: int, game_time: float,
-                                camera_id: int = 4) -> bool:
+                                camera_id: int = 4, *, driver_name="", target_generation=None) -> bool:
         # LMU slot IDs are sparse identifiers, not a 0..63 grid index.
         if driver_id < 0:
             self._diag("manual_rejected", reason="invalid_slot", requested_slot=driver_id)
+            return False
+        event = ReplayIncidentEvent(driver_id=driver_id, camera_id=camera_id,
+                                    game_time=game_time, driver_name=driver_name,
+                                    target_generation=target_generation,
+                                    requires_recorded_target=True)
+        if not self._target_allowed(event):
             return False
         if self._state not in (ReplayState.IDLE, ReplayState.COOLDOWN):
             self.abort_replay()
             if self._state == ReplayState.RETURNING_TO_LIVE:
                 return False
-        event = ReplayIncidentEvent(driver_id=driver_id, camera_id=camera_id,
-                                    game_time=game_time)
+        if not self._begin_replay(event):
+            return False
         self._last_manual_event = event
-        # Explicit editorial requests are independent of automatic cooldown
-        # and the automatic replay enable switch.
-        self._begin_replay(event)
         return True
 
     def repeat_last_manual_replay(self) -> None:
         if self._last_manual_event.driver_id < 0:
+            return
+        if not self._target_allowed(self._last_manual_event):
             return
         if self._state != ReplayState.IDLE:
             self.abort_replay()
@@ -552,7 +581,9 @@ class ReplayManager:
         if self._state_callback:
             self._state_callback(old_state, new_state)
 
-    def _begin_replay(self, event: ReplayIncidentEvent) -> None:
+    def _begin_replay(self, event: ReplayIncidentEvent) -> bool:
+        if not self._target_allowed(event):
+            return False
         with self._lock:
             self._current_event = event
             self._active_duration, self._active_lead_in = self._event_timing(event)
@@ -570,6 +601,8 @@ class ReplayManager:
         except Exception:
             logger.exception("[Replay] Cannot suspend autopilots")
             self._abort_startup()
+            return False
+        return True
 
     def _pause_autopilots(self) -> None:
         self._driver_autopilot_was_enabled = False

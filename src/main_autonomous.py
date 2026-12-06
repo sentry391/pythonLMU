@@ -229,6 +229,9 @@ class AutonomousBroadcastingSystem:
         
         # Same replay state machine and controller as ImGui.
         self._replay_manager = ReplayManager()
+        if not self._mock:
+            from incidents.replay_target import make_replay_target_validator
+            self._replay_manager.set_target_validator(make_replay_target_validator(self._race_data))
         self._replay_manager.set_controller(
             LmuReplayController(self._client, CameraSystem(self._client)))
         self._replay_manager.set_autopilots(self._driver_autopilot, self._camera_autopilot)
@@ -566,11 +569,16 @@ Commands:
             return
         if incident.type != IncidentType.ACCIDENT:
             return
-        car = self._race_data.get_car_by_slot(incident.driver_id)
         if not accident_shown(self._replay_manager.get_config(), incident.severity):
             return
+        if self._mock:
+            car = self._race_data.get_car_by_slot(incident.driver_id)
+            incident.driver_name = car.driver_name if car else "Unknown"
+        else:
+            from incidents.replay_target import capture_incident_target
+            capture_incident_target(self._race_data, incident)
         self._replay_manager.queue_incident(ReplayIncidentEvent.from_incident(
-            incident, car.driver_name if car else 'Unknown'))
+            incident, incident.driver_name))
 
     def _on_track_limit_detected(self, event):
         """Handle a track-limit violation - notify the driver autopilot."""

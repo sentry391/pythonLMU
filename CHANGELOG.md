@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — post-beta.5 development
+
+- Reject unavailable or unrecorded replay targets before suspending the director, preserve incident identity, and expose an independent queue-clear button. No changes to replay recovery or the frozen beta.5 package.
+
 ## 2.1.0-beta.5 — candidate for integrated live Windows testing
 
 - Expose confirmed cached replay status and the recorded incident subject to NarradorLMU. No inference of participants from current slot assignments and no additional simulator queries.

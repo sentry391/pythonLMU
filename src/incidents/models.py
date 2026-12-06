@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import List
+from typing import List, Optional
 
 
 class Category(IntEnum):
@@ -264,6 +264,7 @@ class Incident:
     # Broadcast / headless-replay hints (set by consumers, ignored by the engine)
     driver_name: str = ""
     offset_seconds: float = 0.0
+    replay_generation: Optional[int] = None
 
     @property
     def type_str(self) -> str:

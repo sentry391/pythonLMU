@@ -132,6 +132,9 @@ class BroadcastBackend:
             self.client.base_url, self._camera_observation_context)
         self.camera_system = CameraSystem(self.client)
         self.replay_manager = ReplayManager()
+        if not mock:
+            from incidents.replay_target import make_replay_target_validator
+            self.replay_manager.set_target_validator(make_replay_target_validator(self.race_data))
         self.replay_manager.set_controller(LmuReplayController(self.client, self.camera_system))
         self.replay_manager.set_autopilots(self.driver_autopilot, self.camera_autopilot)
         self.telemetry.set_live_gate(self.replay_manager.live_detection_allowed)
@@ -511,6 +514,9 @@ class BroadcastBackend:
 
     def _on_incident_detected(self, incident):
         try:
+            if not getattr(self, '_mock', False):
+                from incidents.replay_target import capture_incident_target
+                capture_incident_target(self.race_data, incident)
             with self._incidents_lock:
                 self._incidents.append(incident)
                 if len(self._incidents) > 50:
@@ -1294,9 +1300,11 @@ class BroadcastBackend:
     def replay_incident(self, incident):
         if incident is None:
             return
-        slot = getattr(incident, "driver_id", 0) or 0
+        slot = getattr(incident, "driver_id", -1)
         ts = float(getattr(incident, "game_time", 0.0) or 0.0)
-        accepted = self.replay_manager.trigger_incident_replay(int(slot), ts)
+        accepted = self.replay_manager.trigger_incident_replay(
+            int(slot), ts, driver_name=getattr(incident, 'driver_name', ''),
+            target_generation=getattr(incident, 'replay_generation', None))
         self.last_status = ("Replay solicitado: " + self.driver_name_for(incident)
                             if accepted else "Replay no disponible; comprueba el estado")
 
@@ -1312,14 +1320,19 @@ class BroadcastBackend:
             self._incidents.clear()
         self.last_status = "Incidents cleared"
 
+    def clear_replay_queue(self):
+        self.replay_manager.clear_queue()
+        self.last_status = "Cola de repeticiones vaciada"
+
     def driver_name_for(self, incident):
-        slot = getattr(incident, "driver_id", 0) or 0
-        car = self.race_data.get_car_by_slot(slot) if slot > 0 else None
-        if car and car.driver_name:
-            return car.driver_name
+        slot = getattr(incident, "driver_id", -1)
         own = getattr(incident, "driver_name", "")
         if own:
             return own
+        if getattr(self, '_mock', False):
+            car = self.race_data.get_car_by_slot(slot)
+            if car and car.driver_name:
+                return car.driver_name
         return f"Slot {slot}"
 
     # ------------------------------------------------------------- overlay

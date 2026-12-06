@@ -975,6 +975,9 @@ class ImGuiDashboard:
 
         if imgui.collapsing_header("Replay Queue", imgui.TreeNodeFlags_.default_open):
             imgui.text(f"{len(st.replay_queue)} event(s) queued")
+            imgui.same_line()
+            if imgui.button("Vaciar cola"):
+                self.b.clear_replay_queue()
             for ev in st.replay_queue:
                 imgui.bullet_text(f"#{ev.driver_id} t={ev.game_time:.1f} {ev.driver_name}")
 
