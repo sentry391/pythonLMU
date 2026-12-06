@@ -33,20 +33,40 @@ def test_spawn_failure_is_reported_and_resources_released(monkeypatch):
 def test_backend_adaptive_opt_in_requires_recording():
     from main_imgui import BroadcastBackend
     backend = BroadcastBackend.__new__(BroadcastBackend)
+    from services.settings_service import SettingsService
+    from services.runtime_preferences import RuntimePreferences
+    from types import SimpleNamespace
     backend._mock = False
+    backend.settings = SettingsService()
+    backend.runtime_preferences = RuntimePreferences(backend.settings)
+    backend.race_data = Mock()
+    backend.race_data.automatic_control_allowed.return_value = True
+    backend.race_data.get_latest_session_info.return_value = SimpleNamespace(session="PRACTICE1")
+    backend.replay_manager = Mock()
+    backend.replay_manager.narrator_live_allowed.return_value = True
+    backend.driver_autopilot = Mock(is_active=False)
+    backend.camera_autopilot = Mock(is_active=False)
     backend.adaptive_enabled = False
     backend.training_recorder = Mock(enabled=False)
+    backend.training_recorder.set_enabled.side_effect = lambda value: setattr(backend.training_recorder, "enabled", value)
     backend.timed_training_recorder = Mock()
     backend.adaptive_worker = Mock()
     backend.adaptive_worker.start.return_value = True
     backend.set_adaptive_learning(True)
     backend.adaptive_worker.start.assert_not_called()
-    backend.training_recorder.enabled = True
+    backend.set_training_recording(True)
     backend.set_adaptive_learning(True)
     assert backend.adaptive_enabled
+    assert backend.settings.get("adaptive_learning_requested") is True
+    backend._set_adaptive_runtime(False)
+    assert backend.settings.get("adaptive_learning_requested") is True
+    backend._apply_pending_runtime()
+    backend.adaptive_worker.start.assert_called_once()
     backend.set_training_recording(False)
     assert not backend.adaptive_enabled
-    backend.adaptive_worker.stop.assert_called_once()
+    assert backend.settings.get("training_recording_requested") is False
+    assert backend.settings.get("adaptive_learning_requested") is False
+    assert backend.adaptive_worker.stop.call_count == 2
 
 
 def test_cpu_window_reports_one_core_and_idle():
