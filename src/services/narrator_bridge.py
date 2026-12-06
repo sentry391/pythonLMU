@@ -3,12 +3,15 @@ import math
 import uuid
 
 
-def make_narrator_provider(race_data, live_allowed):
+def make_narrator_provider(race_data, live_allowed, replay_snapshot=None):
     instance = uuid.uuid4().hex
 
     def snapshot():
         result = {"schema": "narrador.lmu.v1", "instance": instance, "status": "waiting"}
         if not live_allowed():
+            replay = replay_snapshot() if replay_snapshot is not None else None
+            if replay is not None and not live_allowed():
+                return dict(result, status="replay", replay=replay)
             return dict(result, status="not_live")
         frame = race_data.get_narrator_snapshot()
         if frame is None:

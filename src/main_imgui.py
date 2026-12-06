@@ -138,7 +138,8 @@ class BroadcastBackend:
         if not mock:
             from services.narrator_bridge import make_narrator_provider
             self.overlay_server.narrator_provider = make_narrator_provider(
-                self.race_data, self.replay_manager.narrator_live_allowed)
+                self.race_data, self.replay_manager.narrator_live_allowed,
+                self.replay_manager.narrator_replay_snapshot)
         from autopilot.lstm_training_recorder import LSTMTrainingRecorder
         from autopilot.adaptive_worker import AdaptiveWorker
         self.adaptive_worker = AdaptiveWorker()

@@ -2,6 +2,8 @@
 
 ## Unreleased — post-beta.4 development
 
+- Expose confirmed cached replay status and the recorded incident subject to NarradorLMU. No inference of participants from current slot assignments and no additional simulator queries.
+
 - Add a loopback-only read-only `/api/narrator/v1` sporting snapshot for optional NarradorLMU integration in the live ImGui backend. Reuse paired REST data, preserve VE availability, and suppress snapshots when readiness or cached live status is unavailable. No additional LMU requests or control commands.
 
 - Remove the redundant Fuel column from the ImGui standings. VE remains explicitly labeled; unavailable VE displays a dash, not a substituted fuel percentage.

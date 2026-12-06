@@ -133,6 +133,7 @@ class ReplayManager:
         self._diagnostics = shared_diagnostics()
         self._last_defer = None
         self._last_status = 'unset'
+        self._last_status_observed = None
         self._external_status = None
         self._external_check_at = 0.0
 
@@ -168,6 +169,30 @@ class ReplayManager:
 
     def live_detection_allowed(self) -> bool:
         return not self.is_replay_active() and self._external_status is False
+
+    def narrator_replay_snapshot(self):
+        """Cached observation only. Never resolve participants from live slots."""
+        observed = self._last_status_observed
+        if observed is None or self._last_status is not True:
+            return None
+        age = time.monotonic() - observed
+        if not 0 <= age <= 5.0:
+            return None
+        state = self._state
+        if state == ReplayState.PLAYING:
+            event = self._current_event
+            payload = {"kind": "incident" if event.incident_id > 0 else "manual",
+                       "driver_name": event.driver_name if event.incident_id > 0 else "",
+                       "event_time": event.game_time if event.incident_id > 0 else None}
+            if self._state != state or self._current_event is not event:
+                return None
+        elif state in (ReplayState.IDLE, ReplayState.COOLDOWN) and self._external_status is True:
+            payload = {"kind": "external"}
+        else:
+            return None
+        if self._last_status is not True or self._last_status_observed != observed:
+            return None
+        return dict(payload, age_s=age)
 
     def narrator_live_allowed(self) -> bool:
         """Conservative cached live status for external read-only consumers."""
@@ -341,10 +366,13 @@ class ReplayManager:
             status = status if isinstance(status, bool) else None
             if status != self._last_status:
                 self._diag('simulator_status', replay_active=status)
-                self._last_status = status
+            self._last_status = status
+            self._last_status_observed = time.monotonic()
             return status
         except Exception as e:
             logger.warning("[Replay] Cannot confirm replay status: %s", e)
+            self._last_status = None
+            self._last_status_observed = None
             return None
 
     def _attempt_return_to_live(self) -> None:

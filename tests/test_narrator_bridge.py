@@ -38,6 +38,17 @@ def test_bridge_blocks_non_live_and_unready():
     assert make_narrator_provider(source, lambda: True)()["status"] == "waiting"
 
 
+def test_bridge_publishes_replay_without_live_standings():
+    source = Race()
+    event = {"kind": "incident", "driver_name": "A", "event_time": 23, "age_s": .3}
+    provider = make_narrator_provider(source, lambda: False, lambda: event)
+    result = provider()
+    assert result["status"] == "replay"
+    assert result["replay"] == event
+    assert "standings" not in result
+    assert make_narrator_provider(source, lambda: True, lambda: event)()["status"] == "live"
+
+
 def test_bridge_rejects_generation_change_and_replay_transition():
     source = Race()
     source.gen += 1
