@@ -593,7 +593,7 @@ class ImGuiDashboard:
         self._refresh()
         st = self.b.state
 
-        both_active = st.dap_active and st.cap_active
+        both_active = st.dap_requested and st.cap_requested
         current_mode = st.autopilot_stats.get("mode", "AutoSession")
         replay = st.replay_active
         if replay:
@@ -643,9 +643,9 @@ class ImGuiDashboard:
     def _director_advanced(self, st, current_mode):
         if st.replay_active:
             imgui.begin_disabled()
-        if self._state_button("Driver Autopilot: ON" if st.dap_active else "Driver Autopilot: OFF", st.dap_active):
+        if self._state_button("Driver Autopilot: ON" if st.dap_requested else "Driver Autopilot: OFF", st.dap_requested):
             self.b.toggle_dap()
-        if self._state_button("Camera Autopilot: ON" if st.cap_active else "Camera Autopilot: OFF", st.cap_active):
+        if self._state_button("Camera Autopilot: ON" if st.cap_requested else "Camera Autopilot: OFF", st.cap_requested):
             self.b.toggle_cap()
         if st.replay_active:
             imgui.end_disabled()
@@ -752,15 +752,17 @@ class ImGuiDashboard:
 
     def _director_learning(self, st):
         imgui.text("Aprendizaje en observación: no controla las cámaras.")
-        changed, val = imgui.checkbox("Recopilar datos de sesión", st.training_recording)
+        changed, val = imgui.checkbox("Recopilar datos de sesión", st.training_requested)
         if changed:
             self.b.set_training_recording(val)
         imgui.text_disabled(f"Muestras de esta ejecución: {st.training_samples}")
         imgui.text_disabled("Practice / Qualifying / Race; no DEMO ni repeticiones")
-        if not st.training_recording:
+        if st.training_requested and not st.training_recording:
+            imgui.text_disabled("Recopilación solicitada; esperando datos en directo.")
+        if not st.training_requested:
             imgui.begin_disabled()
-        changed, val = imgui.checkbox("Aprendizaje adaptativo (observación)", st.adaptive_enabled)
-        if not st.training_recording:
+        changed, val = imgui.checkbox("Aprendizaje adaptativo (observación)", st.adaptive_requested)
+        if not st.training_requested:
             imgui.end_disabled()
         elif changed:
             self.b.set_adaptive_learning(val)

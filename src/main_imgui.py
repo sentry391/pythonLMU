@@ -58,6 +58,10 @@ class UiState:
         self.lstm_enabled = False
         self.lstm_unavailable_reason = ""
         self.training_recording = False
+        self.training_requested = False
+        self.adaptive_requested = False
+        self.dap_requested = False
+        self.cap_requested = False
         self.training_samples = 0
         self.adaptive_enabled = False
         self.adaptive_stats = {"status": "disabled"}
@@ -182,6 +186,8 @@ class BroadcastBackend:
         self.last_impact_text = ""
         self.state = UiState()
         self._load_autopilot_settings()
+        from services.runtime_preferences import RuntimePreferences
+        self.runtime_preferences = RuntimePreferences(self.settings, mock=self._mock)
 
     def _camera_observation_context(self):
         return {"generation": self.race_data.control_generation(),
@@ -219,17 +225,56 @@ class BroadcastBackend:
         if self.timed_training_recorder.enabled:
             self.timed_training_recorder.observe(cars, session, live, achievements)
 
+    def _remember_runtime(self, key, enabled):
+        self.runtime_preferences.request(key, enabled)
+        if not self._mock:
+            self._schedule_settings_save()
+
+    def _apply_pending_runtime(self):
+        prefs = self.runtime_preferences
+        if not prefs.pending:
+            return
+        if not self._mock:
+            if not (self.race_data.automatic_control_allowed()
+                    and self.replay_manager.narrator_live_allowed()):
+                return
+            from models.session_mode import classify_session, SessionMode
+            session = self.race_data.get_latest_session_info()
+            if session is None or classify_session(session) == SessionMode.UNKNOWN:
+                return
+            if prefs.take("training_recording_requested"):
+                self.training_recorder.set_enabled(True)
+                self.timed_training_recorder.set_enabled(True)
+            if self.training_recorder.enabled and prefs.take("adaptive_learning_requested"):
+                self._set_adaptive_runtime(True)
+        for key, pilot in (("director_driver_requested", self.driver_autopilot),
+                           ("director_camera_requested", self.camera_autopilot)):
+            if prefs.take(key) and not pilot.is_active:
+                self._safe(pilot.start, "Restaurar director")
+
     def set_training_recording(self, enabled):
         if self._mock:
             self.last_status = "La recopilación no está disponible en DEMO"
             return
-        self.training_recorder.set_enabled(enabled)
-        self.timed_training_recorder.set_enabled(enabled)
+        self._remember_runtime("training_recording_requested", enabled)
         if not enabled:
+            self.training_recorder.set_enabled(False)
+            self.timed_training_recorder.set_enabled(False)
             self.set_adaptive_learning(False)
-        self.last_status = "Recopilación LSTM activada" if enabled else "Recopilación LSTM detenida"
+        self._apply_pending_runtime()
+        self.last_status = "Recopilación solicitada" if enabled else "Recopilación detenida"
 
     def set_adaptive_learning(self, enabled):
+        if self._mock or (enabled and not self.runtime_preferences.requested["training_recording_requested"]):
+            self.last_status = "Activa primero la recopilación de datos en directo"
+            return
+        self._remember_runtime("adaptive_learning_requested", enabled)
+        if enabled:
+            self._apply_pending_runtime()
+        else:
+            self._set_adaptive_runtime(False)
+
+    def _set_adaptive_runtime(self, enabled):
         if not enabled:
             self.adaptive_enabled = False
             self.hybrid_review_requested = False
@@ -426,7 +471,7 @@ class BroadcastBackend:
             self.camera_observer.stop()
         self.training_recorder.close()
         self.timed_training_recorder.close()
-        self.set_adaptive_learning(False)
+        self._set_adaptive_runtime(False)
         self._flush_settings(force=True)
         try:
             self.replay_manager.abort_replay()
@@ -649,6 +694,7 @@ class BroadcastBackend:
             session_time = float(getattr(st.session, "current_event_time", 0.0) or 0.0)
         st.session_time = session_time
         self._tick_replay_manager(session_time)
+        self._apply_pending_runtime()
 
         try:
             st.standings = list(self.race_data.get_latest_standings())
@@ -673,6 +719,11 @@ class BroadcastBackend:
         st.lstm_enabled = bool(getattr(self.driver_autopilot, "_lstm_enabled", False))
         st.lstm_unavailable_reason = self.driver_autopilot.lstm_unavailable_reason()
         st.training_recording = self.training_recorder.enabled
+        requested = self.runtime_preferences.requested
+        st.training_requested = requested["training_recording_requested"]
+        st.adaptive_requested = requested["adaptive_learning_requested"]
+        st.dap_requested = requested["director_driver_requested"]
+        st.cap_requested = requested["director_camera_requested"]
         st.training_samples = self.training_recorder.total_samples + self.timed_training_recorder.total_samples
         st.adaptive_stats = self.adaptive_worker.stats()
         st.editorial_stats = self.editorial_monitor.stats()
@@ -934,10 +985,11 @@ class BroadcastBackend:
         if self.replay_manager.is_replay_active():
             self.last_status = "Repetición en curso: vuelve al directo antes de cambiar el director"
             return
-        target = not (self.driver_autopilot.is_active and self.camera_autopilot.is_active)
-        for pilot in (self.driver_autopilot, self.camera_autopilot):
-            if bool(pilot.is_active) != target:
-                self._safe(pilot.start if target else pilot.stop, "Director")
+        requested = self.runtime_preferences.requested
+        target = not (requested["director_driver_requested"] and requested["director_camera_requested"])
+        self._request_pilot("director_driver_requested", self.driver_autopilot, target)
+        self._request_pilot("director_camera_requested", self.camera_autopilot, target)
+        self._apply_pending_runtime()
         if self.driver_autopilot.is_active and self.camera_autopilot.is_active:
             self.last_status = "Director automático: activo"
         elif not self.driver_autopilot.is_active and not self.camera_autopilot.is_active:
@@ -945,27 +997,22 @@ class BroadcastBackend:
         else:
             self.last_status = "Director parcialmente activo; revisa los controles individuales"
 
+    def _request_pilot(self, key, pilot, enabled):
+        self._remember_runtime(key, enabled)
+        if not enabled and pilot.is_active:
+            self._safe(pilot.stop, "Director")
+
+    def _toggle_pilot(self, key, pilot):
+        if self.replay_manager.is_replay_active():
+            return
+        self._request_pilot(key, pilot, not self.runtime_preferences.requested[key])
+        self._apply_pending_runtime()
+
     def toggle_dap(self):
-        try:
-            if self.driver_autopilot.is_active:
-                self.driver_autopilot.stop()
-                self.last_status = "Driver AP: OFF"
-            else:
-                self.driver_autopilot.start()
-                self.last_status = "Driver AP: ON"
-        except Exception as e:
-            logger.error(f"[Backend] DAP toggle error: {e}")
+        self._toggle_pilot("director_driver_requested", self.driver_autopilot)
 
     def toggle_cap(self):
-        try:
-            if self.camera_autopilot.is_active:
-                self.camera_autopilot.stop()
-                self.last_status = "Camera AP: OFF"
-            else:
-                self.camera_autopilot.start()
-                self.last_status = "Camera AP: ON"
-        except Exception as e:
-            logger.error(f"[Backend] CAP toggle error: {e}")
+        self._toggle_pilot("director_camera_requested", self.camera_autopilot)
 
     def set_mode(self, idx):
         modes = [

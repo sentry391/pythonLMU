@@ -38,6 +38,10 @@ class SettingsService:
             "duration": 10
         },
         "autopilot_mode": "AutoSession",
+        "training_recording_requested": False,
+        "adaptive_learning_requested": False,
+        "director_driver_requested": False,
+        "director_camera_requested": False,
         "autopilot_driver_interval": 10,
         "autopilot_camera_interval": 10,
         "autopilot_camera_cooldown": 8,
