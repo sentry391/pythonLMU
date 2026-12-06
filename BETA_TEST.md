@@ -1,6 +1,6 @@
 # PythonLMU 2.1.0-beta.6 — persistencia, repeticiones y prueba conjunta en Windows
 
-Versión experimental de código fuente, no ejecutable independiente. Auto Session es la estrategia normal; el aprendizaje adaptativo continúa exclusivamente en observación. El objetivo es verificar la realización, la recuperación entre sesiones y la estabilidad durante retransmisiones largas. No sustituir la beta.5 mientras esté recopilando datos. Mantener sus registros y datos de entrenamiento por separado.
+Beta pública funcional en desarrollo activo, distribuida como código fuente, no como ejecutable independiente. El responsable del proyecto confirma que es apta para uso; las pruebas prolongadas y la recepción de incidencias continúan. Auto Session es la estrategia normal; el aprendizaje adaptativo continúa exclusivamente en observación. El objetivo es verificar la realización, la recuperación entre sesiones y la estabilidad durante retransmisiones largas. No sustituir la beta.5 mientras esté recopilando datos. Mantener sus registros y datos de entrenamiento por separado.
 
 ## Instalación segura
 
@@ -31,12 +31,12 @@ Versión experimental de código fuente, no ejecutable independiente. Auto Sessi
 - Probar una interrupción por replay, cambio de sesión y cierre normal. Verificar que se recupera el directo y que se guardan informes. Si LMU vuelve al menú, pulsar OBSERVAR manualmente; PythonLMU no simula clics. Comprobar que se reanudan las decisiones al recuperar datos válidos. La disponibilidad de datos no demuestra por sí sola el modo OBSERVAR.
 - Si VE o Tyre siguen sin datos, anotar sesión, categoría y coche. No asumir que cero o ausencia equivale a un valor válido.
 
-## Prueba conjunta con NarradorLMU 0.7
+## Prueba conjunta con NarradorLMU 0.15
 
 NarradorLMU es opcional, se distribuye por separado y no controla LMU. El puente de lectura está disponible en la interfaz ImGui real (no DEMO ni modo autónomo de consola).
 
 1. Iniciar LMU en una sesión válida y PythonLMU con `start.bat`. Esperar a que reciba datos recientes y confirme el directo.
-2. Cerrar cualquier instancia previa del narrador. En la carpeta de NarradorLMU 0.7 ejecutar `start_bridge.bat`, no `start_live.bat`. El puerto predeterminado del puente es 8081. Si se ha personalizado, usar `python narrador.py --bridge --bridge-port PUERTO` con el valor configurado en PythonLMU.
+2. Cerrar cualquier instancia previa del narrador. En la carpeta de NarradorLMU 0.15 ejecutar `start_bridge.bat`, no `start_live.bat`. El puerto predeterminado del puente es 8081. Si se ha personalizado, usar `python narrador.py --bridge --bridge-port PUERTO` con el valor configurado en PythonLMU.
 3. Conservar la fuente de navegador OBS `http://127.0.0.1:8765/overlay` y los ajustes de NarradorLMU. El puerto 8765 es el del narrador; 8081 es el de PythonLMU. El puente no consulta LMU directamente.
 4. Comprobar nombres de pilotos, posiciones de categoría y VE. La noticia puede tratar de un coche distinto del enfocado por la cámara.
 5. Durante una repetición confirmada, el banner indica REPETICIÓN; si se conoce el protagonista registrado, muestra su nombre. Durante las transiciones puede aparecer ESPERANDO DATOS. Al regresar al directo se reconstruyen los historiales deportivos. El muestreo local de NarradorLMU puede omitir repeticiones muy breves. No se afirma que el vídeo esté confirmado ni se atribuyen otros participantes a partir de slots actuales.

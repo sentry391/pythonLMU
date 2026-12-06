@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.1.0-beta.6 — candidate for Windows persistence and replay testing
+## 2.1.0-beta.6 — public beta baseline, usable and in active development
+
+- Maintainer reports the current version is functional and suitable for use. Windows CI and source packaging succeeded on `9c94e34`. Continue collecting live feedback; this remains a prerelease, not a final stable version. NarradorLMU 0.15 is the optional companion distribution.
 
 - Store application settings in a version-independent local user profile, with a separate DEMO profile and window layout. Import the current installation's legacy settings on first use, leaving the original untouched. Preserve manual replay offset and visual filters; never restore favourite slots across launches. Retry failed scheduled saves with backoff.
 
