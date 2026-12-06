@@ -2,6 +2,8 @@
 
 ## Unreleased — post-beta.5 development
 
+- Store application settings in a version-independent local user profile, with a separate DEMO profile and window layout. Import the current installation's legacy settings on first use, leaving the original untouched. Preserve manual replay offset and visual filters; never restore favourite slots across launches. Retry failed scheduled saves with backoff.
+
 - Remember recording, adaptive observation and director switches as user requests, separate from runtime state. Restore after live readiness, without automatic retry loops on worker failure. Preserve choices on shutdown and replay.
 
 - Reject unavailable or unrecorded replay targets before suspending the director, preserve incident identity, and expose an independent queue-clear button. No changes to replay recovery or the frozen beta.5 package.

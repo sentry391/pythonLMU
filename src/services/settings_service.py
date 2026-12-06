@@ -1,6 +1,7 @@
 """Settings Service"""
 import copy
 import json
+import math
 import os
 import tempfile
 from typing import List, Dict, Any
@@ -38,6 +39,10 @@ class SettingsService:
             "duration": 10
         },
         "autopilot_mode": "AutoSession",
+        "manual_replay_seconds": 10.0,
+        "incident_severity_filter": [True, True, True, True],
+        "incident_status_filter": 0,
+        "standings_category": "All Classes",
         "training_recording_requested": False,
         "adaptive_learning_requested": False,
         "director_driver_requested": False,
@@ -82,6 +87,49 @@ class SettingsService:
         self._standings_columns: List[ColumnConfig] = []
         self._last_saved_json = None
         
+    @classmethod
+    def for_application(cls, mock=False, *, legacy_path="config/settings.json", profile_root=None):
+        """Use a version-independent Windows profile; DEMO has its own file.
+
+        Import only the explicitly selected installation's legacy settings.
+        Never search other installations or overwrite the legacy file.
+        """
+        if profile_root is None:
+            local = os.environ.get("LOCALAPPDATA")
+            profile_root = os.path.join(local, "PythonLMU") if local else os.path.join(
+                os.path.expanduser("~"), ".config", "PythonLMU")
+        target = os.path.join(profile_root, "settings-demo.json" if mock else "settings.json")
+        service = cls(target)
+        if not mock and not os.path.exists(target) and os.path.isfile(legacy_path):
+            legacy = cls(legacy_path)
+            if legacy.load():
+                service._settings = copy.deepcopy(legacy._settings)
+                # A slot is a session-local identifier, not a persistent favourite.
+                service._settings["autopilot_preferred_cars"] = []
+                service.save()
+        else:
+            service.load()
+        # Never restore a previous session's slot selection.
+        service._settings["autopilot_preferred_cars"] = []
+        return service
+
+    def visual_preferences(self):
+        seconds = self.get("manual_replay_seconds")
+        if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or not math.isfinite(seconds):
+            seconds = 10.0
+        mask = self.get("incident_severity_filter")
+        if not isinstance(mask, list) or len(mask) != 4 or any(type(v) is not bool for v in mask):
+            mask = [True] * 4
+        status = self.get("incident_status_filter")
+        if type(status) is not int or status not in (0, 1, 2):
+            status = 0
+        category = self.get("standings_category")
+        if category not in ("All Classes", "Hypercar", "LMP2", "LMP3", "LMGT3", "GTE"):
+            category = "All Classes"
+        return dict(manual_replay_seconds=max(1.0, min(60.0, float(seconds))),
+                    incident_severity_filter=list(mask), incident_status_filter=status,
+                    standings_category=category)
+
     @staticmethod
     def _merge_settings(defaults, overrides):
         """Preserve nested defaults and unknown user settings."""
@@ -104,10 +152,12 @@ class SettingsService:
                     self._settings = self._merge_settings(self.DEFAULT_SETTINGS, loaded)
                     self._last_saved_json = json.dumps(loaded, indent=2, ensure_ascii=False, sort_keys=True)
                 logger.info(f"[Settings] Loaded from {self._config_path}")
+                return True
             else:
                 logger.info("[Settings] No config file, using defaults")
         except Exception as e:
             logger.warning(f"[Settings] Load error: {e}")
+        return False
     
     def save(self):
         """Save settings to file"""
@@ -116,7 +166,7 @@ class SettingsService:
             payload = json.dumps(self._settings, indent=2, ensure_ascii=False, sort_keys=True)
             target = os.path.abspath(self._config_path)
             if payload == self._last_saved_json and os.path.isfile(target):
-                return
+                return True
             directory = os.path.dirname(target)
             os.makedirs(directory, exist_ok=True)
             with tempfile.NamedTemporaryFile(
@@ -131,8 +181,10 @@ class SettingsService:
             temp_path = None
             self._last_saved_json = payload
             logger.info(f"[Settings] Saved to {self._config_path}")
+            return True
         except Exception as e:
             logger.error(f"[Settings] Save error: {e}")
+            return False
         finally:
             if temp_path is not None:
                 try:

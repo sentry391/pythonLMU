@@ -51,8 +51,7 @@ class ServiceInitializer:
             hybrid_data = HybridDataService(race_data, shared_memory_reader=shared_mem_reader)
             
             # Create SettingsService instance
-            settings = SettingsService()
-            settings.load()
+            settings = SettingsService.for_application(mock=use_mock)
             
             # Overlay server (localhost by default; configurable for LAN use)
             replay_events = ReplayEventsStore()

@@ -71,14 +71,16 @@ class ImGuiDashboard:
         self.b = backend
         self._last_refresh = 0.0
         self._overlay_frames = 0
-        self._manual_seconds = 10.0
+        visual = self.b.settings.visual_preferences()
+        self._manual_seconds = visual["manual_replay_seconds"]
         self._manual_driver_id = -1
         self._rp = None
         self._smoke_frames = 0
-        self._category = "All Classes"
+        self._category = visual["standings_category"]
+        self._restore_category = True
         self._tyre_slot = 0
-        self._sev_mask = [True, True, True, True]
-        self._incident_filter = 0
+        self._sev_mask = visual["incident_severity_filter"]
+        self._incident_filter = visual["incident_status_filter"]
         self._fav_clear_pressed = False
 
     # ------------------------------------------------------------------ run
@@ -106,7 +108,8 @@ class ImGuiDashboard:
 
         rp.docking_params = self._layout_params()
         rp.ini_folder_type = hello_imgui.IniFolderType.app_user_config_folder
-        rp.ini_filename = "LMU_Broadcasting/lmu_broadcasting.ini"
+        rp.ini_filename = ("LMU_Broadcasting/lmu_demo.ini" if self.b._mock
+                           else "LMU_Broadcasting/lmu_broadcasting.ini")
 
         self._rp = rp
         hello_imgui.run(rp)
@@ -412,10 +415,14 @@ class ImGuiDashboard:
 
         if imgui.begin_tab_bar("##catbar"):
             for tab in CATEGORY_TABS:
-                if imgui.begin_tab_item(tab)[0]:
-                    self._category = tab
+                flags = imgui.TabItemFlags_.set_selected if self._restore_category and tab == self._category else 0
+                if imgui.begin_tab_item(tab, flags=flags)[0]:
+                    if not self._restore_category and self._category != tab:
+                        self._category = tab
+                        self.b.set_visual_preference("standings_category", tab)
                     imgui.end_tab_item()
             imgui.end_tab_bar()
+            self._restore_category = False
 
         standings = list(st.standings)
         cat_filter = CATEGORY_CLASSES.get(self._category)
@@ -987,6 +994,8 @@ class ImGuiDashboard:
         imgui.text("Manual Replay")
         changed, self._manual_seconds = imgui.slider_float(
             "Go back (s)", self._manual_seconds, 1.0, 60.0, "%.1f")
+        if changed:
+            self.b.set_visual_preference("manual_replay_seconds", self._manual_seconds)
         changed, self._manual_driver_id = imgui.input_int(
             "Driver ID (optional)", self._manual_driver_id)
         if imgui.button("Trigger Replay"):
@@ -1013,6 +1022,7 @@ class ImGuiDashboard:
             changed, new_val = imgui.checkbox(f"{label}##sev{i}", self._sev_mask[i])
             if changed:
                 self._sev_mask[i] = new_val
+                self.b.set_visual_preference("incident_severity_filter", list(self._sev_mask))
 
         imgui.same_line()
         imgui.text("  ")
@@ -1022,6 +1032,7 @@ class ImGuiDashboard:
             for idx, sl in enumerate(status_labels):
                 if imgui.selectable(f"{sl}##sf{idx}", self._incident_filter == idx)[0]:
                     self._incident_filter = idx
+                    self.b.set_visual_preference("incident_status_filter", idx)
             imgui.end_combo()
 
         if not st.incidents:

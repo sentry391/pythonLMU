@@ -140,8 +140,7 @@ class AutonomousBroadcastingSystem:
         logger.info("[System] Initializing components...")
         
         # Settings
-        self._settings = SettingsService()
-        self._settings.load()
+        self._settings = SettingsService.for_application(mock=self._mock)
         logger.info("[System] Settings loaded")
         
         # LMU Client

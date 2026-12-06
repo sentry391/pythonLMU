@@ -367,7 +367,7 @@ class BroadcastBackend:
         except Exception:
             pass
         if ok:
-            logger.info("[Backend] Autopilot settings loaded from config/settings.json")
+            logger.info("[Backend] Autopilot settings loaded")
         else:
             logger.error("[Backend] Load autopilot settings error")
 
@@ -379,7 +379,16 @@ class BroadcastBackend:
         due = getattr(self, "_settings_save_due", None)
         if due is not None and (force or time.monotonic() >= due):
             self._settings_save_due = None
-            self.settings.save()
+            if self.settings.save() is False and not force:
+                self._settings_save_due = time.monotonic() + 5.0
+
+    def set_visual_preference(self, key, value):
+        if key not in ("manual_replay_seconds", "incident_severity_filter",
+                       "incident_status_filter", "standings_category"):
+            return
+        if self.settings.get(key) != value:
+            self.settings.set(key, value)
+            self._schedule_settings_save()
 
     def _save_autopilot_settings(self):
         try:
@@ -390,7 +399,8 @@ class BroadcastBackend:
             self.settings.set("autopilot_camera_cooldown", self.camera_autopilot.get_min_switch_cooldown())
             self.settings.set("autopilot_enabled_classes", sorted(self.driver_autopilot.get_enabled_classes()))
             self.settings.set("autopilot_weights", self.driver_autopilot.get_custom_weights())
-            self.settings.set("autopilot_preferred_cars", self.driver_autopilot.get_preferred_cars())
+            # Favourite slots are session-local; never persist them across launches.
+            self.settings.set("autopilot_preferred_cars", [])
 
             cooldown = self.driver_autopilot.get_cooldown_config()
             self.settings.set("autopilot_driver_cooldown_seconds",
