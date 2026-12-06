@@ -169,6 +169,12 @@ class ReplayManager:
     def live_detection_allowed(self) -> bool:
         return not self.is_replay_active() and self._external_status is False
 
+    def narrator_live_allowed(self) -> bool:
+        """Conservative cached live status for external read-only consumers."""
+        return (self.live_detection_allowed()
+                and self._external_check_at > 0
+                and time.monotonic() <= self._external_check_at + 1.0)
+
     def _poll_external_replay(self) -> bool:
         now = time.monotonic()
         if now >= self._external_check_at:

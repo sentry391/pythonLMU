@@ -67,6 +67,16 @@ class RaceDataService:
                 return [], None
             return list(self._latest_cars), self._session_info
 
+    def get_narrator_snapshot(self):
+        """One paired, fresh REST frame for the read-only local narrator."""
+        with self._lock:
+            now = time.monotonic()
+            if (not self._transition_guard or not self._running
+                    or not self._readiness.ready(now)):
+                return None
+            return (self._readiness.generation, now - self._readiness.last_good,
+                    self._session_info, list(self._latest_standings))
+
     def control_generation(self):
         with self._lock:
             return self._readiness.generation if self._transition_guard else None

@@ -110,6 +110,25 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
             self._send_text("OK", 200)
             return
 
+        if path == '/api/narrator/v1':
+            # This route must never expose the sporting feed off the local PC.
+            provider = getattr(self.server, 'narrator_provider', None)
+            if client_ip != '127.0.0.1' or provider is None:
+                self._send_text("Not Found", 404)
+                return
+            try:
+                payload = json.dumps(provider(), allow_nan=False).encode('utf-8')
+            except Exception:
+                self._send_text("Narrator data unavailable", 503)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         if path.startswith('/api/'):
             cache_key = path
 
@@ -261,6 +280,7 @@ class OverlayServerService:
         self._session_data = {}
         self._focused_car_data = {}
         self._events_data = []
+        self.narrator_provider = None
     
     def start(self):
         """Start the overlay server"""
@@ -275,6 +295,7 @@ class OverlayServerService:
         self._server.focused_car_data = self._focused_car_data
         self._server.events_data = self._events_data
         self._server.web_dir = self._web_dir
+        self._server.narrator_provider = self.narrator_provider
         
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()

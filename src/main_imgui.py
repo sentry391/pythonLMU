@@ -135,6 +135,10 @@ class BroadcastBackend:
         self.replay_manager.set_controller(LmuReplayController(self.client, self.camera_system))
         self.replay_manager.set_autopilots(self.driver_autopilot, self.camera_autopilot)
         self.telemetry.set_live_gate(self.replay_manager.live_detection_allowed)
+        if not mock:
+            from services.narrator_bridge import make_narrator_provider
+            self.overlay_server.narrator_provider = make_narrator_provider(
+                self.race_data, self.replay_manager.narrator_live_allowed)
         from autopilot.lstm_training_recorder import LSTMTrainingRecorder
         from autopilot.adaptive_worker import AdaptiveWorker
         self.adaptive_worker = AdaptiveWorker()

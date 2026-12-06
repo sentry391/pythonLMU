@@ -2,6 +2,8 @@
 
 ## Unreleased — post-beta.4 development
 
+- Add a loopback-only read-only `/api/narrator/v1` sporting snapshot for optional NarradorLMU integration in the live ImGui backend. Reuse paired REST data, preserve VE availability, and suppress snapshots when readiness or cached live status is unavailable. No additional LMU requests or control commands.
+
 - Remove the redundant Fuel column from the ImGui standings. VE remains explicitly labeled; unavailable VE displays a dash, not a substituted fuel percentage.
 - Preserve the VE availability flag through standing/car conversions and legacy in-place updates. Do not equate reported zero with missing data.
 - Keep physical fuel telemetry and existing strategy warnings unchanged pending validation of energy-per-lap estimates and category support.
