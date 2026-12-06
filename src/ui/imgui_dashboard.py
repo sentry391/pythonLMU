@@ -27,7 +27,7 @@ STANDINGS_COLS = [
     ("Pos", 38), ("Cls", 60), ("#", 32), ("T", 22), ("A", 22),
     ("Driver", 130), ("Car", 130), ("Best", 80), ("Last", 80),
     ("Gap", 68), ("Int", 68), ("Laps", 38), ("Pts", 34), ("Spd", 48),
-    ("Fuel", 48), ("Tyre", 72), ("VE", 48),
+    ("Tyre", 72), ("VE", 48),
 ]
 
 TYPE_LABELS = {
@@ -449,7 +449,7 @@ class ImGuiDashboard:
             | imgui.TableFlags_.sortable | imgui.TableFlags_.scroll_x
             | imgui.TableFlags_.hideable | imgui.TableFlags_.borders_outer_v
         )
-        if not imgui.begin_table("##standings_v2", col_count, flags):
+        if not imgui.begin_table("##standings_v3", col_count, flags):
             return
         for label, w in STANDINGS_COLS:
             imgui.table_setup_column(label, imgui.TableColumnFlags_.width_fixed, w)
@@ -558,14 +558,6 @@ class ImGuiDashboard:
             imgui.text(f"{s.speed:.0f}")
 
             imgui.table_set_column_index(14)
-            fuel = s.fuel_fraction * 100.0
-            fuel_color = (0.25, 0.91, 0.50, 1.0) if fuel > 20.0 else (0.98, 0.72, 0.12, 1.0) if fuel > 5.0 else (0.92, 0.30, 0.24, 1.0)
-            if fuel > 0:  # Zero is ambiguous in opponent REST telemetry.
-                imgui.text_colored(fuel_color, f"{fuel:.0f}%")
-            else:
-                imgui.text_disabled("—")
-
-            imgui.table_set_column_index(15)
             t_f = getattr(s, "tire_compound_name_front", "") or ""
             t_r = getattr(s, "tire_compound_name_rear", "") or ""
             tyre_label = (f"F:{t_f or '—'} R:{t_r or '—'}" if t_f or t_r
@@ -575,7 +567,7 @@ class ImGuiDashboard:
                 self._tyre_slot = s.slot_id if self._tyre_slot != s.slot_id else 0
             imgui.pop_id()
 
-            imgui.table_set_column_index(16)
+            imgui.table_set_column_index(15)
             if getattr(s, "ve_available", False):
                 imgui.text(f"{s.ve_fraction * 100:.0f}%")
             else:
@@ -1154,9 +1146,7 @@ class ImGuiDashboard:
             return int(getattr(s, "pit_stop_count", 0) or 0)
         if col == 13:
             return float(getattr(s, "speed", 0) or 0)
-        if col == 14:
-            return float(getattr(s, "fuel_fraction", 0) or 0) if getattr(s, "fuel_available", False) else -1.0
-        if col == 16:
+        if col == 15:
             return s.ve_fraction if getattr(s, "ve_available", False) else -1.0
         return ""
 

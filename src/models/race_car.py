@@ -147,6 +147,7 @@ class RaceCar(FormattedTimesMixin, GapMixin, PitStateMixin, StatusMixin,
     track_edge: float = 0.0
     upgrade_pack: str = ""
     ve_fraction: float = 0.0
+    ve_available: bool = False
     pit_lap_distance: float = 0.0
     best_lap_sector_time_1: float = 0.0
     best_lap_sector_time_2: float = 0.0

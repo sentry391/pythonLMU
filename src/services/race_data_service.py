@@ -242,7 +242,7 @@ class RaceDataService:
                       'disconnected', 'suspended', 'driver_status', 'car_number',
                       'battery_percent', 'battery_value', 'max_battery',
                       'laps_behind_next', 'laps_behind_leader',
-                      'laps_behind_class_leader', 'time_behind_class_leader', 've_fraction',
+                      'laps_behind_class_leader', 'time_behind_class_leader', 've_fraction', 've_available',
                       'estimated_lap_time', 'time_into_lap', 'current_sector_time_1', 'current_sector_time_2']:
             if hasattr(new, field):
                 setattr(existing, field, getattr(new, field))

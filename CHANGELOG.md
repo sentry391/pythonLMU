@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — post-beta.4 development
+
+- Remove the redundant Fuel column from the ImGui standings. VE remains explicitly labeled; unavailable VE displays a dash, not a substituted fuel percentage.
+- Preserve the VE availability flag through standing/car conversions and legacy in-place updates. Do not equate reported zero with missing data.
+- Keep physical fuel telemetry and existing strategy warnings unchanged pending validation of energy-per-lap estimates and category support.
+- Development version only; the beta.4 distribution remains unchanged.
+
 ## 2.1.0-beta.4 — candidate for live Windows testing
 
 - Auto Session passes sporting-interest context from the selected driver to the camera worker, allowing an immediate initial camera decision while retaining same-type views and in-shot protections.
