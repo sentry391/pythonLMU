@@ -1,6 +1,6 @@
-# PythonLMU 2.1.0-beta.4 — prueba en Windows
+# PythonLMU 2.1.0-beta.5 — prueba conjunta en Windows
 
-Versión experimental de código fuente, no ejecutable independiente. Auto Session es la estrategia normal; el aprendizaje adaptativo continúa exclusivamente en observación. El objetivo es verificar la realización, la recuperación entre sesiones y la estabilidad durante retransmisiones largas. No sustituir la beta.3 mientras esté recopilando datos. Mantener sus registros y datos de entrenamiento por separado.
+Versión experimental de código fuente, no ejecutable independiente. Auto Session es la estrategia normal; el aprendizaje adaptativo continúa exclusivamente en observación. El objetivo es verificar la realización, la recuperación entre sesiones y la estabilidad durante retransmisiones largas. No sustituir la beta.4 mientras esté recopilando datos. Mantener sus registros y datos de entrenamiento por separado.
 
 ## Instalación segura
 
@@ -18,14 +18,28 @@ Versión experimental de código fuente, no ejecutable independiente. Auto Sessi
 - Revisar CPU del proceso adaptativo (porcentaje de un núcleo lógico), eventos perdidos y estado. Si se detiene por sobrecarga, dejarlo desactivado y conservar los informes.
 - Opcional: **Evaluar autorización híbrida (sin control)**. No es necesario que se desbloquee; los umbrales son deliberadamente conservadores.
 - Probar una interrupción por replay, cambio de sesión y cierre normal. Verificar que se recupera el directo y que se guardan informes. Si LMU vuelve al menú, pulsar OBSERVAR manualmente; PythonLMU no simula clics. Comprobar que se reanudan las decisiones al recuperar datos válidos. La disponibilidad de datos no demuestra por sí sola el modo OBSERVAR.
-- Si Fuel, VE o Tyre siguen sin datos, anotar sesión, categoría y coche. No asumir que cero o ausencia equivale a un valor válido.
+- Si VE o Tyre siguen sin datos, anotar sesión, categoría y coche. No asumir que cero o ausencia equivale a un valor válido.
 
-## Prioridades específicas de beta.4
+## Prueba conjunta con NarradorLMU 0.7
+
+NarradorLMU es opcional, se distribuye por separado y no controla LMU. El puente de lectura está disponible en la interfaz ImGui real (no DEMO ni modo autónomo de consola).
+
+1. Iniciar LMU en una sesión válida y PythonLMU con `start.bat`. Esperar a que reciba datos recientes y confirme el directo.
+2. Cerrar cualquier instancia previa del narrador. En la carpeta de NarradorLMU 0.7 ejecutar `start_bridge.bat`, no `start_live.bat`. El puerto predeterminado del puente es 8081. Si se ha personalizado, usar `python narrador.py --bridge --bridge-port PUERTO` con el valor configurado en PythonLMU.
+3. Conservar la fuente de navegador OBS `http://127.0.0.1:8765/overlay` y los ajustes de NarradorLMU. El puerto 8765 es el del narrador; 8081 es el de PythonLMU. El puente no consulta LMU directamente.
+4. Comprobar nombres de pilotos, posiciones de categoría y VE. La noticia puede tratar de un coche distinto del enfocado por la cámara.
+5. Durante una repetición confirmada, el banner indica REPETICIÓN; si se conoce el protagonista registrado, muestra su nombre. Durante las transiciones puede aparecer ESPERANDO DATOS. Al regresar al directo se reconstruyen los historiales deportivos. El muestreo local de NarradorLMU puede omitir repeticiones muy breves. No se afirma que el vídeo esté confirmado ni se atribuyen otros participantes a partir de slots actuales.
+6. Cerrar NarradorLMU y comprobar que el realizador continúa. Reiniciarlo en modo puente. No ejecutar dos narradores simultáneamente.
+7. Si se usa solo NarradorLMU, cerrar el modo puente y ejecutar `start_live.bat`. Este modo aún no reconoce repeticiones por sí mismo.
+
+Si aparecen interrupciones, anotar si desaparece la clasificación, VE o la noticia; y si coinciden con repeticiones o cambios de sesión. El puente es exclusivamente local, de solo lectura y sin nuevos plugins. No se requiere activar aprendizaje para esta prueba.
+
+## Prioridades heredadas de beta.4
 
 - Auto Session: comprobar que al cambiar de piloto la cámara responde al interés deportivo y no introduce cortes innecesarios. No se exige cambiar de cámara en cada enfoque.
 - Tras una repetición, comprobar que el directo recupera un coche en pista cuando existen candidatos disponibles, incluso si el protagonista entra en boxes.
 - El observador integrado guarda automáticamente `logs/camera_observed_*.jsonl`. No hace falta ejecutar el BAT de captura externo ni consultar manualmente la API.
-- Comparar fluidez y rendimiento de LMU/OBS con la versión anterior. Si hay degradación, conservar el registro y volver a beta.3. El observador solo consulta; todavía no controla variantes de cámara.
+- Comparar fluidez y rendimiento de LMU/OBS con la versión anterior. Si hay degradación, conservar el registro y volver a beta.4. El observador solo consulta; todavía no controla variantes de cámara.
 - No es necesario activar aprendizaje para probar estas correcciones. Los registros de cámaras son independientes de la recopilación de entrenamiento.
 
 ## Diagnóstico al terminar

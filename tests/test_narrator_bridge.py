@@ -38,6 +38,39 @@ def test_bridge_blocks_non_live_and_unready():
     assert make_narrator_provider(source, lambda: True)()["status"] == "waiting"
 
 
+def test_bridge_http_route_and_legacy_overlay():
+    import json
+    from urllib.request import build_opener, ProxyHandler
+    from services.overlay_server_service import OverlayServerService
+
+    race = Race()
+    state = {"live": True}
+    provider = make_narrator_provider(
+        race, lambda: state["live"],
+        lambda: {"kind": "incident", "driver_name": "A", "event_time": 23, "age_s": .3})
+    service = OverlayServerService(port=0)
+    service.narrator_provider = provider
+    service.update_standings([{"driver_name": "A"}])
+    service.start()
+    try:
+        port = service._server.server_address[1]
+        opener = build_opener(ProxyHandler({}))
+        def read(path):
+            with opener.open(f"http://127.0.0.1:{port}{path}", timeout=3) as response:
+                return json.load(response)
+        assert read("/api/narrator/v1")["status"] == "live"
+        state["live"] = False
+        replay = read("/api/narrator/v1")
+        assert replay["status"] == "replay"
+        assert replay["replay"]["driver_name"] == "A"
+        assert "standings" not in replay
+        assert read("/api/standings") == [{"driver_name": "A"}]
+        state["live"] = True
+        assert read("/api/narrator/v1")["status"] == "live"
+    finally:
+        service.stop()
+
+
 def test_bridge_publishes_replay_without_live_standings():
     source = Race()
     event = {"kind": "incident", "driver_name": "A", "event_time": 23, "age_s": .3}

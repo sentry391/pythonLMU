@@ -21,8 +21,8 @@ jobs:
         shell: pwsh
         run: |
           $ready = (Test-Path 'CHANGELOG.md') -and (Test-Path 'setup.py')
-          if ($ready) { $ready = (Get-Content 'setup.py' -Raw).Contains('version="2.1.0b4"') }
-          if ($ready) { $ready = (Get-Content 'CHANGELOG.md' -Raw).Contains('## 2.1.0-beta.4') }
+          if ($ready) { $ready = (Get-Content 'setup.py' -Raw).Contains('version="2.1.0b5"') }
+          if ($ready) { $ready = (Get-Content 'CHANGELOG.md' -Raw).Contains('## 2.1.0-beta.5') }
           "ready=$($ready.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           if (!$ready) { Write-Host 'Skipping older commit without beta metadata.' }
       - name: Create source distribution
@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = '2.1.0-beta.4'
+          $version = '2.1.0-beta.5'
           $short = (git rev-parse --short HEAD).Trim()
           $name = "pythonLMU-$version-$short"
           $paths = @('src','config','scripts','README.md','BETA_TEST.md','MANUAL.md','ARCHITECTURE.md','README_AUTONOMOUS.md','PYTHON_3.12_SETUP.md','CHANGELOG.md','manifest.md','setup.py','docs/AUTO_SESSION.md','docs/CAMERA_API.md','requirements.txt','requirements-lite.txt','install.bat','find_python.bat','start.bat','start_mock.bat','start_autonomous.bat','capture_camera_info.bat')
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.candidate.outputs.ready == 'true'
         with:
-          name: pythonLMU-windows-beta.4
+          name: pythonLMU-windows-beta.5
           path: |
             pythonLMU-*.zip
             pythonLMU-*.zip.sha256

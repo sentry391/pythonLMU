@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — post-beta.4 development
+## 2.1.0-beta.5 — candidate for integrated live Windows testing
 
 - Expose confirmed cached replay status and the recorded incident subject to NarradorLMU. No inference of participants from current slot assignments and no additional simulator queries.
 
@@ -9,7 +9,7 @@
 - Remove the redundant Fuel column from the ImGui standings. VE remains explicitly labeled; unavailable VE displays a dash, not a substituted fuel percentage.
 - Preserve the VE availability flag through standing/car conversions and legacy in-place updates. Do not equate reported zero with missing data.
 - Keep physical fuel telemetry and existing strategy warnings unchanged pending validation of energy-per-lap estimates and category support.
-- Development version only; the beta.4 distribution remains unchanged.
+- Private candidate for joint testing with NarradorLMU 0.7. The beta.4 distribution remains unchanged. Real LMU/OBS integration and replay transitions still require validation.
 
 ## 2.1.0-beta.4 — candidate for live Windows testing
 
