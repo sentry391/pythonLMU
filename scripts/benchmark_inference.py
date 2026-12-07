@@ -49,7 +49,7 @@ def main():
     # Export all six sporting heads, not just one convenient output.
     class ExportModel(torch.nn.Module):
         def forward(self, x):
-            return model(x)[:6]
+            return self.network(x)[:6]
     wrapper = ExportModel()
     wrapper.network = model
     rng = np.random.default_rng(42)
