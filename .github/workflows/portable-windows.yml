@@ -2,6 +2,13 @@ name: Windows portable candidate
 on:
   push:
     branches: ['distribution/windows-portable']
+    paths:
+      - 'packaging/portable_entry.py'
+      - 'packaging/build_windows.ps1'
+      - 'packaging/PORTABLE.md'
+      - '.github/workflows/portable-windows.yml'
+      - 'requirements-lite.txt'
+      - 'src/**'
   workflow_dispatch:
 permissions:
   contents: read
