@@ -10,7 +10,7 @@ From the repository root on the distribution/windows-portable branch:
 
     py -3.12 -m venv .venv-inference
     .venv-inference\Scripts\python.exe -m pip install "torch>=2.6,<3" --index-url https://download.pytorch.org/whl/cpu
-    .venv-inference\Scripts\python.exe -m pip install numpy loguru onnx onnxruntime-directml
+    .venv-inference\Scripts\python.exe -m pip install -r requirements-lite.txt onnx onnxruntime-directml
     .venv-inference\Scripts\python.exe scripts\benchmark_inference.py --device-id 0 --device-id 1
 
 Adapter numbers are DirectML indices, not vendor names. Invalid adapters are
