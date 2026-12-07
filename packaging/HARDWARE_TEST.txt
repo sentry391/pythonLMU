@@ -1,0 +1,17 @@
+LMU Hardware Test - experimental Windows x64 diagnostic
+
+1. Close LMU and OBS for the first offline test.
+2. Extract the entire ZIP into a writable folder.
+3. Double-click start_test.bat. Keep the executable, _internal and fixture together.
+4. Send inference_benchmark.json for analysis. It is an offline diagnostic, not race telemetry.
+
+No Python installation, CUDA or ROCm is required. DirectML-compatible drivers are
+required for GPU execution. Invalid or unavailable adapter indices are normal.
+The default tests indices 0 through 3, not vendor-specific names. To test a
+specific index, use LMUHardwareTest.exe --device-id 0 from a command prompt.
+Each device runs in a separate process with a timeout. CPU parity with the
+synthetic PyTorch reference is required. A registered provider alone does not
+prove GPU execution. The measured baseline here is ONNX CPU, not PyTorch CPU.
+The result does not enable GPU live control, guarantee improved FPS or train
+a model. No LMU/OBS queries, user settings or real telemetry are used.
+This is an unsigned development artifact, not a public release.

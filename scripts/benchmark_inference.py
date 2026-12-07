@@ -33,6 +33,7 @@ def main():
                         help="Fail if no GPU actually executes model nodes")
     parser.add_argument("--iterations", type=int, default=200)
     parser.add_argument("--output", type=Path, default=Path("inference_benchmark.json"))
+    parser.add_argument("--fixture", type=Path, help="Export validated synthetic model and reference outputs")
     args = parser.parse_args()
     if not 30 <= args.iterations <= 2000 or any(i < 0 for i in args.device_id or []):
         parser.error("Use 30–2000 iterations and nonnegative adapter IDs")
@@ -94,6 +95,13 @@ def main():
         cpu_session = session("CPUExecutionProvider")
         if not compare(cpu_session):
             raise RuntimeError("ONNX CPU output differs from PyTorch")
+        if args.fixture is not None:
+            import shutil
+            args.fixture.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, args.fixture / "model.onnx")
+            np.savez_compressed(args.fixture / "reference.npz", samples=np.stack(samples),
+                                **{name: np.stack([r[i] for r in reference])
+                                   for i, name in enumerate(names)})
         m, p = measure(lambda x: cpu_session.run(names, {"sequence": x}), samples, args.iterations)
         records.append({"device": "onnx-cpu", "median_ms": m, "p95_ms": p, "parity_ok": True})
         if not args.cpu_only and "DmlExecutionProvider" in ort.get_available_providers():
