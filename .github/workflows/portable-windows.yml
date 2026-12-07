@@ -1,0 +1,36 @@
+name: Windows portable candidate
+on:
+  push:
+    branches: ['distribution/windows-portable']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: requirements-lite.txt
+      - name: Install lightweight build environment
+        run: |
+          python -m pip install -r requirements-lite.txt "pyinstaller>=6.20,<7"
+          python -m pip check
+      - name: Build and verify portable candidate
+        shell: pwsh
+        run: ./packaging/build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pythonLMU-windows-portable-lite-candidate
+          path: |
+            PythonLMU-*-portable-lite-*.zip
+            PythonLMU-*-portable-lite-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
