@@ -363,6 +363,7 @@ _CLASS_TO_CATEGORY = {
     0x04: Category.LMP3,       # LMP3
     0x05: Category.LMGTE,      # GTE
     0x06: Category.LMGT3,      # GT3
+    0x07: Category.IC,         # Innovative (SDK IP_VehicleClass)
     0x08: Category.UNKNOWN,    # PaceCar
 }
 
@@ -1825,7 +1826,9 @@ class LMUSharedMemoryReader:
             cat = _CLASS_TO_CATEGORY.get(class_index)
             if cat is not None:
                 return cat
-        upper = (car_class or "").upper()
+        upper = (car_class or "").strip().upper()
+        if upper in ("IC", "INNOVATIVE", "INNOVATIVE CAR", "GARAGE 56", "GARAGE56"):
+            return Category.IC
         if "HYPERCAR" in upper:
             return Category.HYPERCAR
         if "LMP2" in upper:

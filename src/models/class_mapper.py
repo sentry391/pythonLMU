@@ -81,6 +81,7 @@ class ClassMapper:
         # Innovative Car (Garage 56)
         "ic": "IC",
         "innovative car": "IC",
+        "innovative": "IC",
         "garage 56": "IC",
         "garage56": "IC",
         

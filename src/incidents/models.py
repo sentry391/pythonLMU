@@ -19,6 +19,7 @@ class Category(IntEnum):
     LMGT3 = 3
     LMGTE = 4
     UNKNOWN = 5
+    IC = 6
 
 
 class DriverStatus(IntEnum):
