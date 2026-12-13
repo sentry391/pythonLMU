@@ -757,6 +757,7 @@ class LMUSharedMemoryReader:
         self._hold_event = None
         self._data_event = None
         self._awaiting_data = False
+        self._last_snapshot_monotonic = None
         self._connected = False
         self._last_update_time = 0.0
         self._has_copied = False
@@ -917,6 +918,7 @@ class LMUSharedMemoryReader:
                 self._event_handle = kernel32.OpenEventW(SYNCHRONIZE, False, LMU_SHARED_MEMORY_EVENT)
 
             self._connected = True
+            self._last_snapshot_monotonic = None
             self._has_copied = False
             logger.info(f"[SharedMemory] Connected to {LMU_SHARED_MEMORY_FILE}")
             return True
@@ -979,38 +981,22 @@ class LMUSharedMemoryReader:
         if not self._connected or not self._map_data:
             return False
 
-        # A nonblocking poll may observe Hold before Data: retain that state.
-        if self._hold_event and self._data_event:
-            deadline = time.monotonic() + max(0, timeout_ms) / 1000
-            if not self._awaiting_data:
-                result = KERNEL32.WaitForSingleObject(self._hold_event, timeout_ms)
-                if result == WAIT_TIMEOUT:
-                    return self._has_copied
-                if result != WAIT_OBJECT_0:
-                    return False
-                self._awaiting_data = True
-            remaining = max(0, math.ceil((deadline - time.monotonic()) * 1000))
-            result = KERNEL32.WaitForSingleObject(self._data_event, remaining)
-            if result == WAIT_TIMEOUT:
-                return self._has_copied
-            self._awaiting_data = False
-            if result != WAIT_OBJECT_0:
-                return False
-        elif self._event_handle:
+        # The named events are hints, not a prerequisite for a coherent
+        # snapshot. Polling at 10 Hz can miss a short Hold/Data sequence.
+        native = bool(self._hold_event and self._data_event)
+        if self._event_handle and not native:
             result = KERNEL32.WaitForSingleObject(self._event_handle, timeout_ms)
             if result not in (WAIT_OBJECT_0, WAIT_TIMEOUT):
-                logger.debug(f"[SharedMemory] WaitForSingleObject failed: {result}")
                 return False
 
-        # The shared lock is best-effort: it exists for multi-reader sync and
-        # may not be present in every LMU build. Without it we copy unlocked.
-        # Bounded timeout: if LMU crashes while holding the lock we must NOT
-        # block forever (the C++ loop escapes via the parent-process handle).
-        locked = self._sm_lock.lock(1000)
-        if self._hold_event and self._data_event and not locked:
-            return self._has_copied
+        # In native mode only read while holding the publisher's lock.
+        locked = self._sm_lock.lock(20 if native else 1000)
+        if native and not locked:
+            return (self._has_copied and self._last_snapshot_monotonic is not None
+                    and time.monotonic() - self._last_snapshot_monotonic <= 0.5)
         try:
             self._copy_from_mapped()
+            self._last_snapshot_monotonic = time.monotonic()
             return True
         except Exception as e:
             logger.debug(f"[SharedMemory] CopySharedMemoryObj failed: {e}")
@@ -1152,8 +1138,9 @@ class LMUSharedMemoryReader:
 
         # Initial native snapshot must populate both sections even if only
         # one update is present in the queue.
-        initial = queued and not self._has_copied
-        if initial or has_event(SME_UPDATE_SCORING):
+        # Copy both live sections under the native lock even if another
+        # reader consumed the event queue before this poll.
+        if queued or has_event(SME_UPDATE_SCORING):
             scoring_base_src = src_base + self.SCORING_SECTION_OFFSET
 
             # scoringInfo always sits at offset 0 within the scoring section,
@@ -1196,7 +1183,7 @@ class LMUSharedMemoryReader:
             dst.scoring.scoringStreamSize = stream_size
 
         # Telemetry section: only when the game signaled SME_UPDATE_TELEMETRY.
-        if initial or has_event(SME_UPDATE_TELEMETRY):
+        if queued or has_event(SME_UPDATE_TELEMETRY):
             tel_src = src_base + self._telemetry_section_offset
             ctypes.memmove(ctypes.byref(dst.telemetry), tel_src,
                            ctypes.sizeof(SharedMemoryTelemetryData))
@@ -1205,7 +1192,7 @@ class LMUSharedMemoryReader:
         # NB: in SharedMemoryObjectOut, "paths" precedes "scoring", so its
         # offset is NOT affected by the layout delta (only scoring-internal
         # fields and everything after the scoring section drift).
-        if (initial or has_event(SME_ENTER) or has_event(SME_EXIT)
+        if (queued or has_event(SME_ENTER) or has_event(SME_EXIT)
                 or has_event(SME_SET_ENVIRONMENT)):
             ctypes.memmove(ctypes.byref(dst.paths),
                            src_base + SharedMemoryObjectOut.paths.offset,
