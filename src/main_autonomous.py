@@ -563,12 +563,20 @@ Commands:
         
     def _on_classified_incident(self, incident):
         """Keep original severity, physical magnitude and participants."""
-        if (not self._autoreplay_enabled or self._replay_manager.is_replay_active()
-                or not self._race_data.automatic_control_allowed()):
-            return
         if incident.type != IncidentType.ACCIDENT:
             return
-        if not accident_shown(self._replay_manager.get_config(), incident.severity):
+        event = ReplayIncidentEvent.from_incident(incident, incident.driver_name)
+        reason = None
+        if not self._autoreplay_enabled:
+            reason = "automatic_disabled"
+        elif self._replay_manager.is_replay_active():
+            reason = "replay_in_progress"
+        elif not self._race_data.automatic_control_allowed():
+            reason = "session_not_ready"
+        elif not accident_shown(self._replay_manager.get_config(), incident.severity):
+            reason = "severity_disabled"
+        if reason:
+            self._replay_manager._diag("rejected", event, reason=reason)
             return
         if self._mock:
             car = self._race_data.get_car_by_slot(incident.driver_id)

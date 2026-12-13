@@ -632,3 +632,20 @@ def test_live_return_preserves_manual_pin_and_disabled_director():
     mgr.trigger_manual_replay(5.0, driver_id=17)
     _run(mgr, ctrl, 60.0)
     assert not dap.active and dap.started == 0
+
+
+def test_transient_focus_failure_recovers():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    original_focus = ctrl.focus_driver
+    attempts = []
+    def flaky_focus(slot):
+        attempts.append(slot)
+        return original_focus(slot) if len(attempts) > 1 else False
+    ctrl.focus_driver = flaky_focus
+    mgr.set_controller(ctrl)
+    mgr.tick(0.1, GameState(game_time=120))
+    mgr.trigger_manual_replay(5.0, driver_id=2)
+    _run(mgr, ctrl, 5.0, game_time=120)
+    assert len(attempts) >= 2
+    assert mgr.is_playing_replay()

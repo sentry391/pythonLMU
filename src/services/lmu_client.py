@@ -356,7 +356,7 @@ class LmuClient:
         try:
             resp = self._session.get(f"{self.base_url}/rest/watch/focus", timeout=self._timeout)
             if resp.status_code == 200:
-                content = resp.text
+                content = resp.text.strip()
                 if content.isdigit():
                     return int(content)
         except Exception as e:
@@ -392,6 +392,16 @@ class LmuClient:
                 value = resp.text.strip().lower()
                 if value in ("true", "false"):
                     return value == "true"
+                try:
+                    payload = resp.json()
+                except ValueError:
+                    payload = None
+                if isinstance(payload, dict):
+                    payload = payload.get("isActive", payload.get("active", payload.get("replayActive")))
+                if isinstance(payload, bool):
+                    return payload
+                if isinstance(payload, str) and payload.strip().lower() in ("true", "false"):
+                    return payload.strip().lower() == "true"
         except Exception as e:
             logger.warning(f"[LMUClient] Failed to check replay status: {e}")
         return None
@@ -414,7 +424,7 @@ class LmuClient:
         try:
             resp = self._session.get(f"{self.base_url}/rest/watch/focus", timeout=self._timeout)
             if resp.status_code == 200:
-                content = resp.text
+                content = resp.text.strip()
                 if content.isdigit():
                     return int(content)
         except Exception as e:

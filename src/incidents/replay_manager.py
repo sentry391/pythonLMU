@@ -227,7 +227,13 @@ class ReplayManager:
         now = time.monotonic()
         if now >= self._external_check_at:
             self._external_check_at = now + 1.0
+            previous = self._external_status
             self._external_status = self._replay_status()
+            if self._external_status is None and (previous is not None or not getattr(self, "_unknown_status_reported", False)):
+                self._diag("detection_blocked", reason="replay_status_unconfirmed")
+                self._unknown_status_reported = True
+            elif self._external_status is not None:
+                self._unknown_status_reported = False
         return self._external_status is False
 
     # -- Queries ----------------------------------------------------------------
@@ -494,8 +500,13 @@ class ReplayManager:
             if self._timer >= FOCUS_DELAY:
                 if self._current_event.driver_id >= 0:
                     if not self._ctrl("focus_driver", self._current_event.driver_id):
-                        self._abort_startup()
+                        self._replay_retry_count += 1
+                        if self._replay_retry_count >= MAX_REPLAY_RETRIES:
+                            self._abort_startup()
+                        else:
+                            self._timer = 0.0
                         return
+                self._replay_retry_count = 0
                 self._set_state(ReplayState.FOCUSING_CAMERA)
 
         elif self._state == ReplayState.FOCUSING_CAMERA:
