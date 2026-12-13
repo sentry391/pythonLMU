@@ -55,6 +55,8 @@ logger = logging.getLogger(__name__)
 # Shared memory names from LMU SDK
 LMU_SHARED_MEMORY_FILE = "LMU_Data"
 LMU_SHARED_MEMORY_EVENT = "LMU_Data_Event"
+LMU_SHARED_MEMORY_HOLD_EVENT = "LMU_Data_HoldEvent"
+LMU_SHARED_MEMORY_DATA_EVENT = "LMU_Data_DataEvent"
 LMU_SHARED_MEMORY_LOCK = "LMU_SharedMemoryLockData"
 LMU_SHARED_MEMORY_LOCK_EVENT = "LMU_SharedMemoryLockEvent"
 
@@ -752,6 +754,9 @@ class LMUSharedMemoryReader:
         self._map_handle = None
         self._map_data = None
         self._event_handle = None
+        self._hold_event = None
+        self._data_event = None
+        self._awaiting_data = False
         self._connected = False
         self._last_update_time = 0.0
         self._has_copied = False
@@ -900,12 +905,16 @@ class LMUSharedMemoryReader:
                 self._map_handle = None
                 return False
 
-            # Open the event for synchronization (C++ OpenEventA with SYNCHRONIZE)
-            self._event_handle = kernel32.OpenEventW(
-                SYNCHRONIZE,
-                False,
-                LMU_SHARED_MEMORY_EVENT
-            )
+            # Prefer the SDK event pair; retain the older event as fallback.
+            self._hold_event = kernel32.OpenEventW(SYNCHRONIZE, False, LMU_SHARED_MEMORY_HOLD_EVENT)
+            self._data_event = kernel32.OpenEventW(SYNCHRONIZE, False, LMU_SHARED_MEMORY_DATA_EVENT)
+            self._awaiting_data = False
+            if not (self._hold_event and self._data_event):
+                for handle in (self._hold_event, self._data_event):
+                    if handle:
+                        kernel32.CloseHandle(handle)
+                self._hold_event = self._data_event = None
+                self._event_handle = kernel32.OpenEventW(SYNCHRONIZE, False, LMU_SHARED_MEMORY_EVENT)
 
             self._connected = True
             self._has_copied = False
@@ -925,6 +934,11 @@ class LMUSharedMemoryReader:
                 if self._map_data:
                     KERNEL32.UnmapViewOfFile(self._map_data)
                     self._map_data = None
+                for handle in (self._hold_event, self._data_event):
+                    if handle:
+                        KERNEL32.CloseHandle(handle)
+                self._hold_event = self._data_event = None
+                self._awaiting_data = False
                 if self._event_handle:
                     KERNEL32.CloseHandle(self._event_handle)
                     self._event_handle = None
@@ -965,8 +979,24 @@ class LMUSharedMemoryReader:
         if not self._connected or not self._map_data:
             return False
 
-        # Wait for a fresh write (non-blocking by default, like a poll).
-        if self._event_handle:
+        # A nonblocking poll may observe Hold before Data: retain that state.
+        if self._hold_event and self._data_event:
+            deadline = time.monotonic() + max(0, timeout_ms) / 1000
+            if not self._awaiting_data:
+                result = KERNEL32.WaitForSingleObject(self._hold_event, timeout_ms)
+                if result == WAIT_TIMEOUT:
+                    return self._has_copied
+                if result != WAIT_OBJECT_0:
+                    return False
+                self._awaiting_data = True
+            remaining = max(0, math.ceil((deadline - time.monotonic()) * 1000))
+            result = KERNEL32.WaitForSingleObject(self._data_event, remaining)
+            if result == WAIT_TIMEOUT:
+                return self._has_copied
+            self._awaiting_data = False
+            if result != WAIT_OBJECT_0:
+                return False
+        elif self._event_handle:
             result = KERNEL32.WaitForSingleObject(self._event_handle, timeout_ms)
             if result not in (WAIT_OBJECT_0, WAIT_TIMEOUT):
                 logger.debug(f"[SharedMemory] WaitForSingleObject failed: {result}")
@@ -977,6 +1007,8 @@ class LMUSharedMemoryReader:
         # Bounded timeout: if LMU crashes while holding the lock we must NOT
         # block forever (the C++ loop escapes via the parent-process handle).
         locked = self._sm_lock.lock(1000)
+        if self._hold_event and self._data_event and not locked:
+            return self._has_copied
         try:
             self._copy_from_mapped()
             return True
@@ -1112,8 +1144,16 @@ class LMUSharedMemoryReader:
         if not self._layout_detected:
             self._detect_layout()
 
-        # Scoring section: only when the game signaled SME_UPDATE_SCORING.
-        if src_generic.events[SME_UPDATE_SCORING]:
+        # Current SDK stores event IDs in a queue; legacy builds used flags.
+        events = tuple(src_generic.events)
+        queued = bool(self._hold_event and self._data_event)
+        def has_event(event):
+            return event in events if queued else bool(events[event])
+
+        # Initial native snapshot must populate both sections even if only
+        # one update is present in the queue.
+        initial = queued and not self._has_copied
+        if initial or has_event(SME_UPDATE_SCORING):
             scoring_base_src = src_base + self.SCORING_SECTION_OFFSET
 
             # scoringInfo always sits at offset 0 within the scoring section,
@@ -1156,7 +1196,7 @@ class LMUSharedMemoryReader:
             dst.scoring.scoringStreamSize = stream_size
 
         # Telemetry section: only when the game signaled SME_UPDATE_TELEMETRY.
-        if src_generic.events[SME_UPDATE_TELEMETRY]:
+        if initial or has_event(SME_UPDATE_TELEMETRY):
             tel_src = src_base + self._telemetry_section_offset
             ctypes.memmove(ctypes.byref(dst.telemetry), tel_src,
                            ctypes.sizeof(SharedMemoryTelemetryData))
@@ -1165,8 +1205,8 @@ class LMUSharedMemoryReader:
         # NB: in SharedMemoryObjectOut, "paths" precedes "scoring", so its
         # offset is NOT affected by the layout delta (only scoring-internal
         # fields and everything after the scoring section drift).
-        if (src_generic.events[SME_ENTER] or src_generic.events[SME_EXIT]
-                or src_generic.events[SME_SET_ENVIRONMENT]):
+        if (initial or has_event(SME_ENTER) or has_event(SME_EXIT)
+                or has_event(SME_SET_ENVIRONMENT)):
             ctypes.memmove(ctypes.byref(dst.paths),
                            src_base + SharedMemoryObjectOut.paths.offset,
                            ctypes.sizeof(dst.paths))
