@@ -7,7 +7,9 @@ LMU Hardware Test - experimental Windows x64 diagnostic
 
 No Python installation, CUDA or ROCm is required. DirectML-compatible drivers are
 required for GPU execution. Invalid or unavailable adapter indices are normal.
-The default tests indices 0 through 3, not vendor-specific names. To test a
+The default enumerates graphics adapters via DXGI and tests their original indices.
+Microsoft's known basic software renderer is skipped. If enumeration fails,
+indices 0 through 3 are attempted. GPU compatibility is still measured, not assumed. To test a
 specific index, use LMUHardwareTest.exe --device-id 0 from a command prompt.
 Each device runs in a separate process with a timeout. CPU parity with the
 synthetic PyTorch reference is required. A registered provider alone does not

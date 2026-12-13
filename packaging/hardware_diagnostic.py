@@ -15,6 +15,7 @@ import onnxruntime as ort
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "autopilot"))
 from inference_policy import InferenceMeasurement, recommend
+from hardware_inventory import graphics_inventory, candidate_indices, cpu_name
 
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 HEADS = ("position", "overtake", "incident", "pace", "battle", "pit")
@@ -130,12 +131,13 @@ def main():
         data = evaluate(args.fixture, args.worker, args.iterations)
         args.output.write_text(json.dumps(data), encoding="utf-8")
         return
+    inventory = graphics_inventory()
     with tempfile.TemporaryDirectory(prefix="lmu-hardware-") as tmp:
         tmp = Path(tmp)
         cpu = isolated(args, "cpu", tmp / "cpu.json")
         results = []
         if not args.cpu_only and cpu.get("parity_ok"):
-            for i in dict.fromkeys(args.device_id or [0, 1, 2, 3]):
+            for i in candidate_indices(inventory, args.device_id):
                 print(f"Testing DirectML adapter {i}...", flush=True)
                 results.append(isolated(args, f"directml:{i}", tmp / f"gpu{i}.json"))
         def measurement(r):
@@ -144,6 +146,7 @@ def main():
         valid = [measurement(r) for r in results if "error" not in r]
         selected = recommend(measurement(cpu), valid) if cpu.get("parity_ok") else "cpu"
         report = {"scope": "synthetic offline ONNX inference; not a live benchmark",
+                  "schema_version": 2, "hardware": {"cpu": cpu_name(), "graphics": inventory},
                   "baseline_engine": "ONNX Runtime CPU", "onnxruntime": ort.__version__,
                   "available_providers": ort.get_available_providers(), "baseline": cpu,
                   "comparisons": results, "offline_recommendation": selected,

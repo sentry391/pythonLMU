@@ -6,6 +6,7 @@ on:
       - 'packaging/hardware_diagnostic.py'
       - 'scripts/benchmark_inference.py'
       - 'src/autopilot/inference_policy.py'
+      - 'src/autopilot/hardware_inventory.py'
       - '.github/workflows/hardware-diagnostic.yml'
   workflow_dispatch:
 permissions:

@@ -25,3 +25,8 @@ measurement, not zero. CPU percentages use one logical core as 100%. No driver n
 raw telemetry, checkpoint weights, hostnames or account data are stored. No automatic
 upload. GPU evaluation remains separate in LMUHardwareTest; no live GPU fallback
 measurements exist yet. Reports may be absent if the application directory is not writable.
+
+The runtime JSON also records CPU model and DXGI graphics inventory (adapter index,
+name, vendor, dedicated VRAM and shared memory in bytes). The inventory is collected
+once on the report thread. It is not a measurement of current VRAM usage. The standalone
+diagnostic uses the same adapter ordering and records the inventory in its JSON.

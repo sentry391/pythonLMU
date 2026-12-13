@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import uuid
+from autopilot.hardware_inventory import graphics_inventory, cpu_name
 
 
 def utc():
@@ -153,6 +154,10 @@ class PerformanceReport:
                     pass
 
     def _run(self):
+        # Query native hardware only on the writer thread, never the UI.
+        hardware = {"cpu": cpu_name(), "graphics": graphics_inventory()}
+        with self._lock:
+            self._hardware.update(hardware)
         self._save("startup")
         while not self._stop.wait(self.interval):
             self._save("checkpoint")
