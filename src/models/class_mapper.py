@@ -18,6 +18,7 @@ class CarClassOrder(IntEnum):
     LMP3 = 3
     GT3 = 4
     GTE = 5
+    IC = 6
     UNKNOWN = 99
 
 
@@ -30,6 +31,7 @@ CLASS_COLORS = {
     "GT3": "#ffcc00",        # Amarillo/Gold
     "GTE": "#0066cc",        # Azul (IMSA blue)
     "PaceCar": "#ffffff",     # Blanco
+    "IC": "#a8b0ba",
     "UNKNOWN": "#888888",      # Gris
 }
 
@@ -76,6 +78,12 @@ class ClassMapper:
         "gtem": "GTE",
         "gt evo": "GTE",
         
+        # Innovative Car (Garage 56)
+        "ic": "IC",
+        "innovative car": "IC",
+        "garage 56": "IC",
+        "garage56": "IC",
+        
         # Pace Car
         "pacecar": "PaceCar",
         "pace car": "PaceCar",
@@ -120,7 +128,7 @@ class ClassMapper:
         
         # Check if any alias is contained in the raw string
         for alias, canonical in cls._CLASS_ALIASES.items():
-            if alias in lower or lower in alias:
+            if alias != "ic" and lower and (alias in lower or lower in alias):
                 return canonical
         
         return "Unknown"
@@ -184,6 +192,7 @@ class ClassMapper:
             "GT3": "GT3",
             "GTE": "GTE",
             "PaceCar": "Safety Car",
+            "IC": "IC",
             "Unknown": "Unknown",
         }
         return display_map.get(cls.normalize(class_name), "Unknown")
@@ -191,12 +200,12 @@ class ClassMapper:
     @classmethod
     def get_all_canonical(cls) -> list:
         """Get list of all canonical class names."""
-        return ["Hypercar", "LMP2_ELMS", "LMP2", "LMP3", "GT3", "GTE", "PaceCar"]
+        return ["Hypercar", "LMP2_ELMS", "LMP2", "LMP3", "GT3", "GTE", "IC", "PaceCar"]
     
     @classmethod
     def get_sorted_classes(cls) -> list:
         """Get classes sorted by speed order."""
-        return ["Hypercar", "LMP2_ELMS", "LMP2", "LMP3", "GT3", "GTE", "PaceCar"]
+        return ["Hypercar", "LMP2_ELMS", "LMP2", "LMP3", "GT3", "GTE", "IC", "PaceCar"]
     
     @classmethod
     def get_color(cls, class_name: str) -> str:
