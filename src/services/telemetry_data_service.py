@@ -163,7 +163,11 @@ class TelemetryDataService:
             shared_diagnostics().record('detector_input', live_allowed=live,
                 game_phase=game_state.game_phase, game_time=game_state.game_time,
                 drivers=len(game_state.drivers),
-                impacts=sum(bool(d.has_impact) for d in game_state.drivers))
+                impacts=sum(bool(d.has_impact) for d in game_state.drivers),
+                impact_samples=[dict(slot=d.id, impact_et=d.last_impact_et,
+                    impact_magnitude=d.last_impact_magnitude,
+                    dents=list(d.dent_severity), detached=d.has_detached_parts,
+                    speed=d.speed, yaw_rate=d.yaw_rate) for d in game_state.drivers])
         if not live:
             self._detection_suspended = True
             self._standings_snapshot = None

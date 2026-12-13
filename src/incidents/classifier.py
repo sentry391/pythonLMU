@@ -235,9 +235,14 @@ class IncidentClassifier:
                     mag = impact_mag if physical_impact else heuristic_mag
                 else:
                     ignore_reason = "LIGHT_IMPACT_WITHOUT_ADDITIONAL_EVIDENCE"
-            elif has_spin and spin_mag >= C.SPIN_PRIMARY_MIN_MAGNITUDE and real_body_damage:
+            elif real_body_damage and (has_off_track or has_stopped or
+                    (has_spin and spin_mag >= C.SPIN_PRIMARY_MIN_MAGNITUDE)):
+                # Independent physical corroboration when LMU supplies no impact ET.
                 primary = IncidentType.ACCIDENT
-                mag = spin_mag
+                mag = max(spin_mag, 0.7)
+                shared_diagnostics().record('accident_fallback', slot=id_,
+                    game_time=state.game_time, new_dent=new_dent, new_detached=detached_state,
+                    evidence=[e.type.name for e in raw[i:j]])
 
             if primary == IncidentType.UNKNOWN:
                 if ignore_reason is None:

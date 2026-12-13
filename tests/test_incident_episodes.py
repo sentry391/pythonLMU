@@ -140,3 +140,27 @@ def test_multicar_session_reset_discards_pending_events():
     assert tracker.update([impact(100)], 100) == []
     tracker.reset()
     assert tracker.update([], 101) == []
+
+
+def test_offtrack_with_new_body_damage_without_impact():
+    classifier = IncidentClassifier()
+    state = frame(100, 100)
+    classifier.process([], state)
+    state.game_time = 101
+    state.drivers[0].dent_severity[0] = 2
+    event = Incident(driver_id=7, type=IncidentType.OFF_TRACK, game_time=101, magnitude=0.8)
+    result = classifier.process([event], state)
+    assert len(result) == 1
+    assert result[0].type == IncidentType.ACCIDENT
+    assert IncidentType.IMPACT not in result[0].modifiers
+    state.game_time = 102
+    assert classifier.process([event], state) == []
+
+def test_offtrack_without_new_damage_is_not_accident():
+    classifier = IncidentClassifier()
+    state = frame(100, 100)
+    state.drivers[0].dent_severity[0] = 2
+    classifier.process([], state)
+    state.game_time = 101
+    event = Incident(driver_id=7, type=IncidentType.OFF_TRACK, game_time=101, magnitude=0.8)
+    assert classifier.process([event], state) == []
