@@ -262,6 +262,9 @@ class LSTMPredictor:
         
         self._inference_count = 0
         self._avg_inference_time_ms = 0.0
+        self._diagnostic_lock = threading.Lock()
+        self._recent_inference_ms = deque(maxlen=1024)
+        self._inference_errors = 0
         
         logger.info(f"[LSTMPredictor] Initialized (PyTorch: {TORCH_AVAILABLE}, Device: {device})")
     
@@ -306,7 +309,7 @@ class LSTMPredictor:
         if len(history) < self.sequence_length:
             return None
         
-        start_time = time.time()
+        start_time = time.perf_counter()
         sequence = np.array(history[-self.sequence_length:], dtype=np.float32)
         sequence = sequence.reshape(1, self.sequence_length, -1)
         
@@ -342,12 +345,11 @@ class LSTMPredictor:
             elif pred_pace > 0.5: pace_trend = "degrading"
             else: pace_trend = "stable"
             
-            inference_ms = (time.time() - start_time) * 1000
-            self._inference_count += 1
-            self._avg_inference_time_ms = (
-                (self._avg_inference_time_ms * (self._inference_count - 1) + inference_ms) 
-                / self._inference_count
-            )
+            inference_ms = (time.perf_counter() - start_time) * 1000
+            with self._diagnostic_lock:
+                self._inference_count += 1
+                self._avg_inference_time_ms += (inference_ms - self._avg_inference_time_ms) / self._inference_count
+                self._recent_inference_ms.append(inference_ms)
             
             return LSTMPrediction(
                 slot_id=slot_id,
@@ -365,6 +367,8 @@ class LSTMPredictor:
                 confidence=confidence
             )
         except Exception as e:
+            with self._diagnostic_lock:
+                self._inference_errors += 1
             logger.error(f"[LSTMPredictor] Inference error for slot {slot_id}: {e}")
             return None
     
@@ -433,6 +437,21 @@ class LSTMPredictor:
             logger.error(f"[LSTMPredictor] Failed to load model: {e}")
             return False
     
+    def performance_snapshot(self):
+        """Bounded, thread-safe aggregate; no car IDs, features or outputs."""
+        with self._diagnostic_lock:
+            samples = sorted(self._recent_inference_ms)
+            return {
+                "device": str(self.device),
+                "inference_count": self._inference_count,
+                "inference_errors": self._inference_errors,
+                "mean_ms": self._avg_inference_time_ms if self._inference_count else None,
+                "recent_samples": len(samples),
+                "recent_p50_ms": float(np.median(samples)) if samples else None,
+                "recent_p95_ms": samples[int(.95 * (len(samples) - 1))] if samples else None,
+                "recent_max_ms": samples[-1] if samples else None,
+            }
+
     def get_stats(self) -> Dict[str, Any]:
         return {
             'is_available': self.is_available,

@@ -154,6 +154,8 @@ class BroadcastBackend:
         from autopilot.editorial_monitor import EditorialMonitor
         from autopilot.editorial_report import EditorialReportWriter
         self.editorial_writer = EditorialReportWriter()
+        from autopilot.performance_report import PerformanceReport
+        self.performance_report = PerformanceReport(mode="demo" if mock else "live")
         self.editorial_monitor = EditorialMonitor(report_sink=self.editorial_writer.submit)
         self.adaptive_enabled = False
         self.training_recorder = LSTMTrainingRecorder(event_sink=self.adaptive_worker.submit)
@@ -453,6 +455,7 @@ class BroadcastBackend:
             return False
 
     def start(self):
+        self._safe(self.performance_report.start, "PerformanceReport")
         if not self._mock:
             self.editorial_writer.start()
         self._safe(self.client.connect, "Client")
@@ -477,6 +480,10 @@ class BroadcastBackend:
         logger.info("[Backend] Started")
 
     def stop(self):
+        # Capture the last live snapshot before stopping the adaptive worker.
+        self._record_performance()
+        if not self.performance_report.close():
+            logger.warning("[Performance] JSON report writer did not finish")
         if self.camera_observer is not None:
             self.camera_observer.stop()
         self.training_recorder.close()
@@ -681,6 +688,23 @@ class BroadcastBackend:
             result.append(row)
         return result
 
+    def _record_performance(self, adaptive=None):
+        """Copy diagnostics only; never request data from LMU or wait for disk I/O."""
+        try:
+            if not self.performance_report.due():
+                return
+            predictor = getattr(self.driver_autopilot, "_lstm_predictor", None)
+            self.performance_report.observe(
+                lstm=predictor.performance_snapshot() if predictor else None,
+                lstm_enabled=bool(getattr(self.driver_autopilot, "_lstm_enabled", False)),
+                adaptive=adaptive if adaptive is not None else self.adaptive_worker.stats(),
+                rest_ok=self._rest_ok,
+                driver_active=bool(self.driver_autopilot.is_active),
+                camera_active=bool(self.camera_autopilot.is_active),
+            )
+        except Exception as exc:
+            logger.debug(f"[Performance] Diagnostic snapshot skipped: {type(exc).__name__}")
+
     def prepare_state(self):
         self._flush_settings()
         st = UiState()
@@ -736,6 +760,7 @@ class BroadcastBackend:
         st.cap_requested = requested["director_camera_requested"]
         st.training_samples = self.training_recorder.total_samples + self.timed_training_recorder.total_samples
         st.adaptive_stats = self.adaptive_worker.stats()
+        self._record_performance(st.adaptive_stats)
         st.editorial_stats = self.editorial_monitor.stats()
         st.editorial_stats['report_dropped'] = self.editorial_writer.dropped
         st.editorial_stats['report_error'] = self.editorial_writer.error
