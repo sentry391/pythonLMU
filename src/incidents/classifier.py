@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 from incidents import config as C
+from incidents.diagnostics import shared_diagnostics
 from incidents.models import (DriverInfo, DriverStatus, GameState, Incident,
                               IncidentType, Severity, Vector3, length)
 from incidents.score_engine import IncidentScoreEngine
@@ -250,6 +251,9 @@ class IncidentClassifier:
                         ignore_reason = "STOPPED_WITHOUT_IMPACT"
                     else:
                         ignore_reason = "NO_PRIMARY_EVENT"
+                shared_diagnostics().record("classifier_rejected", slot=id_,
+                    game_time=state.game_time, reason=ignore_reason,
+                    impact_magnitude=impact_mag, evidence=[e.type.name for e in raw[i:j]])
                 i = j
                 continue
 
