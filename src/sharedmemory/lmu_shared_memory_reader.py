@@ -1656,7 +1656,8 @@ class LMUSharedMemoryReader:
 
         try:
             with self._data_lock:
-                self._sync()
+                if not self._sync() or not self._has_copied:
+                    return None
                 telemetry = self._read_telemetry_section(self.TELEMETRY_SECTION_OFFSET)
                 scoring, scoring_info = self._read_scoring_section(self.SCORING_SECTION_OFFSET)
             self._last_telemetry = telemetry

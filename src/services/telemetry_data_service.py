@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from sharedmemory.lmu_shared_memory_reader import LMUSharedMemoryReader, MockSharedMemoryReader
 from incidents.incident_detector import IncidentDetector
 from incidents.models import Incident, Severity
+from incidents.diagnostics import shared_diagnostics
 from autopilot.race_monitors import (
     TrackLimitEvent, FuelEvent, TrackLimitsMonitor, FuelMonitor,
 )
@@ -48,6 +49,7 @@ class TelemetryDataService:
         self._live_gate = None
         self._detection_suspended = False
         self._standings_snapshot = None
+        self._last_detection_diagnostic = 0.0
 
         # Race monitors (track limits + fuel strategy)
         self._track_limits_monitor = TrackLimitsMonitor()
@@ -154,7 +156,15 @@ class TelemetryDataService:
         return snapshot[1:]
 
     def _analyze_live_state(self, game_state):
-        if self._live_gate is not None and self._live_gate() is not True:
+        live = self._live_gate is None or self._live_gate() is True
+        now = time.monotonic()
+        if now - self._last_detection_diagnostic >= 5.0:
+            self._last_detection_diagnostic = now
+            shared_diagnostics().record('detector_input', live_allowed=live,
+                game_phase=game_state.game_phase, game_time=game_state.game_time,
+                drivers=len(game_state.drivers),
+                impacts=sum(bool(d.has_impact) for d in game_state.drivers))
+        if not live:
             self._detection_suspended = True
             self._standings_snapshot = None
             return
@@ -190,6 +200,12 @@ class TelemetryDataService:
                     self._analyze_live_state(game_state)
                 else:
                     self._standings_snapshot = None
+                    now = time.monotonic()
+                    if now - self._last_detection_diagnostic >= 5.0:
+                        self._last_detection_diagnostic = now
+                        shared_diagnostics().record('detector_no_state', connected=self._reader.is_connected)
+                    if not self._reader.is_connected:
+                        self._reader.connect()
 
                 await asyncio.sleep(0.1)  # 10 Hz update rate
             except asyncio.CancelledError:
