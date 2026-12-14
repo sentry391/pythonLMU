@@ -144,6 +144,9 @@ class ReplayManager:
         self._diagnostics = shared_diagnostics()
         self._last_defer = None
         self._editorial_shadow_seen = deque(maxlen=256)
+        from incidents.live_activity import LiveActivity
+        self._live_activity = LiveActivity()
+        self._activity_label = "unknown"
         self._last_status = 'unset'
         self._last_status_observed = None
         self._external_status = None
@@ -524,7 +527,17 @@ class ReplayManager:
     def tick(self, delta_time: float, state: GameState) -> None:
         # Never take ownership of an externally initiated replay while idle.
         if not self.is_replay_active() and not self._poll_external_replay():
+            self._live_activity.reset()
+            self._activity_label = "unknown"
             return
+        if self.is_replay_active():
+            self._live_activity.reset()
+            self._activity_label = "unknown"
+        else:
+            activity = self._live_activity.observe(state)
+            if activity != self._activity_label:
+                self._activity_label = activity
+                self._diag("live_activity_shadow", activity=activity, mode="shadow")
         # The replay cursor is not a live clock. Freeze the reference until live.
         if state.game_time > 0.0 and not self.is_replay_active():
             if self._current_game_time > 0 and state.game_time < self._current_game_time - 2.0:
@@ -884,13 +897,16 @@ class ReplayManager:
                     from incidents.replay_editorial import shadow_decision
                     decision = shadow_decision(event.severity_name, protection,
                                                event.severity_estimated)
-                    key = (event.target_generation, event.driver_id, event.game_time, decision)
+                    if decision == "reserve_for_quiet_period" and self._activity_label == "quiet":
+                        decision = "consider_reserved_replay"
+                    key = (event.target_generation, event.driver_id, event.game_time, decision, self._activity_label)
                     if key not in self._editorial_shadow_seen:
                         self._editorial_shadow_seen.append(key)
                         self._diag("editorial_shadow", event, recommendation=decision,
                                    sporting_protection=protection,
                                    severity_estimated=event.severity_estimated,
-                                   mode="shadow", sporting_consequence="unknown")
+                                   mode="shadow", sporting_consequence="unknown",
+                                   live_activity=self._activity_label)
                 if event.max_editorial_age is not None and not event.urgent and protection > 0.0:
                     # No cut during a protected live shot. Expiry still applies.
                     self._defer(event, 'sporting_protection')
