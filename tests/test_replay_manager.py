@@ -685,3 +685,31 @@ def test_native_contacts_do_not_extend_unmatched_or_manual_replay():
         requires_recorded_target=True)
     mgr.queue_incident(other)
     assert other.automatic_duration == 7
+
+
+def test_reciprocal_native_evidence_deduplicates_distinct_targets():
+    from incidents.native_contacts import NativeContact
+    m=ReplayManager()
+    def event(slot,name,priority):
+        return ReplayIncidentEvent(driver_id=slot, driver_name=name, game_time=100,
+            target_generation=1, requires_recorded_target=True, priority=priority)
+    m.queue_incident(event(7,"A",1))
+    m.queue_incident(event(8,"B",5))
+    assert len(m.get_queue())==2
+    group=("pair",7,8)
+    m.record_native_contact(NativeContact("A","B",100),False,7,1,group)
+    assert len(m.get_queue())==2
+    m.record_native_contact(NativeContact("B","A",100.1),True,8,1,group)
+    assert [e.driver_id for e in m.get_queue()]==[8]
+
+def test_reciprocal_native_evidence_prefers_higher_priority_pending_target():
+    from incidents.native_contacts import NativeContact
+    m=ReplayManager()
+    group=("pair",7,8)
+    m.record_native_contact(NativeContact("A","B",100),False,7,1,group)
+    m.record_native_contact(NativeContact("B","A",100.1),True,8,1,group)
+    for slot,name,priority in [(7,"A",1),(8,"B",5)]:
+        m.queue_incident(ReplayIncidentEvent(driver_id=slot,driver_name=name,
+            game_time=100,target_generation=1,requires_recorded_target=True,
+            priority=priority))
+    assert [e.driver_id for e in m.get_queue()]==[8]

@@ -88,7 +88,7 @@ class ImpactDetector(IDetector):
         inc.magnitude = float(magnitude)
         inc.world_pos = current.last_impact_pos
         inc.active = True
-        inc.description = f"[{sev_label}] Impact: {magnitude:.1f}G"
+        inc.description = f"[{sev_label}] Impact: {magnitude:.1f} (SDK)"
 
         history.last_incident_time = inc.game_time
         return inc
@@ -146,7 +146,7 @@ class ContactDetector(IDetector):
             inc.active = True
             inc.world_pos = frame.pos
             inc.involved_drivers.append(other.driver_id)
-            inc.description = f"Car contact with #{other.driver_id}: {mag:.1f}G"
+            inc.description = f"Car contact with #{other.driver_id}: {mag:.1f} (SDK)"
 
             history.last_incident_time = inc.game_time
             return inc

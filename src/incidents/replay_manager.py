@@ -303,6 +303,16 @@ class ReplayManager:
                                           contact.et, group))
             for event in self._queue:
                 self._extend_from_native(event)
+            # Native evidence can arrive after both SHM requests were queued.
+            # Queue order already expresses editorial priority.
+            retained = deque()
+            for event in self._queue:
+                if any(self._same_automatic_accident(other, event)
+                       for other in (*self._recent_automatic, *retained)):
+                    self._diag("discarded", event, reason="native_correlated_duplicate")
+                else:
+                    retained.append(event)
+            self._queue = retained
 
     def _extend_from_native(self, event):
         # Caller holds the queue lock. Never mutate the active replay or manual plans.
@@ -334,14 +344,27 @@ class ReplayManager:
             self._diag("native_replay_extended", event, last_contact_et=last,
                        duration=duration, lead_in=lead)
 
-    @staticmethod
-    def _same_automatic_accident(a, b):
+    def _same_automatic_accident(self, a, b):
         if (not a.requires_recorded_target or not b.requires_recorded_target
                 or a.target_generation is None or a.target_generation != b.target_generation):
             return False
-        return (a.driver_id == b.driver_id and bool(a.driver_name.strip())
-                and a.driver_name.strip().casefold() == b.driver_name.strip().casefold()
-                and abs(a.game_time-b.game_time) <= 5.0)
+        if abs(a.game_time-b.game_time) > 5.0:
+            return False
+        if (a.driver_id == b.driver_id and bool(a.driver_name.strip())
+                and a.driver_name.strip().casefold() == b.driver_name.strip().casefold()):
+            return True
+        if a.driver_id == b.driver_id or not a.driver_name.strip() or not b.driver_name.strip():
+            return False
+        # Require reciprocal, identity-matched native evidence. Time proximity
+        # alone does not establish that different vehicles collided.
+        def groups(event):
+            return {row[4] for row in self._native_contacts
+                    if row[0] == event.target_generation
+                    and row[1] == event.driver_id
+                    and row[2] == event.driver_name.strip().casefold()
+                    and abs(row[3]-event.game_time) <= 1.0
+                    and row[4] == ("pair", *sorted((a.driver_id, b.driver_id)))}
+        return bool(groups(a) & groups(b))
 
     def queue_incident(self, event: ReplayIncidentEvent) -> None:
         if not self._target_allowed(event):
@@ -355,6 +378,12 @@ class ReplayManager:
                 return
             for e in self._queue:
                 if self._same_automatic_accident(e, event):
+                    # Prefer the highest-priority camera target before selection.
+                    # Never replace an already selected replay.
+                    if e.driver_id != event.driver_id and event.priority > e.priority:
+                        self._queue.remove(e)
+                        self._diag('discarded', e, reason='higher_priority_correlated_target')
+                        break
                     self._diag('rejected', event, reason='correlated_duplicate')
                     return
                 if e.driver_id == event.driver_id and \
