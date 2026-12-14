@@ -54,6 +54,10 @@ class TelemetryDataService:
         self._detection_suspended = False
         self._standings_snapshot = None
         self._last_detection_diagnostic = 0.0
+        self._poll_interval = 0.1
+        self._secondary_key = None
+        self._last_secondary_et = None
+        self._last_snapshot_wall = None
 
         # Race monitors (track limits + fuel strategy)
         self._track_limits_monitor = TrackLimitsMonitor()
@@ -64,6 +68,12 @@ class TelemetryDataService:
         # State
         self._last_speed = {}
         self._last_position = {}
+
+    def set_poll_interval_ms(self, milliseconds):
+        """Set before starting the service; preserve slower legacy launchers."""
+        if self._running or milliseconds not in (25, 50, 100, 250):
+            raise ValueError('Unsupported telemetry interval or service already running')
+        self._poll_interval = milliseconds / 1000.0
 
     def set_native_contact_evidence(self, enabled):
         self._native_contact_evidence_enabled = bool(enabled)
@@ -181,6 +191,9 @@ class TelemetryDataService:
             self.contact_evidence.clear()
             self._detection_suspended = True
             self._standings_snapshot = None
+            self._secondary_key = None
+            self._last_secondary_et = None
+            self._last_snapshot_wall = None
             return
         if self._detection_suspended:
             self._incident_detector.reseed()
@@ -189,23 +202,35 @@ class TelemetryDataService:
             self._detection_suspended = False
         if self._native_contact_evidence_enabled:
             self.contact_evidence.observe(game_state)
-        self._standings_snapshot = (time.monotonic(), game_state.game_time, {
+        key = (game_state.session, game_state.track_name, game_state.game_phase)
+        et = game_state.game_time
+        reset = (key != self._secondary_key or self._last_secondary_et is None
+                 or et < self._last_secondary_et or bool(game_state.slot_resets))
+        if reset or self._last_snapshot_wall is None or now - self._last_snapshot_wall >= .25:
+            self._last_snapshot_wall = now
+            self._standings_snapshot = (now, et, {
             d.id: (d.name, d.laps_completed, d.gap_leader, d.gap_next,
                    d.last_lap_time, d.best_lap_time, d.fuel_liters,
                    d.fuel_capacity, d.battery_percent,
                    d.front_tire_compound, d.rear_tire_compound)
-            for d in game_state.drivers
-        })
+                for d in game_state.drivers
+            })
         for inc in self._incident_detector.analyze(game_state):
             self._dispatch_incident(inc, game_state.game_time)
-        self._track_limits_monitor.analyze(game_state)
-        self._fuel_monitor.analyze(game_state)
+        # Keep edge-sensitive track/fuel monitoring at its previous game-time
+        # cadence, and process slot/session changes immediately.
+        if reset or et - self._last_secondary_et + 1e-9 >= .1:
+            self._secondary_key = key
+            self._last_secondary_et = et
+            self._track_limits_monitor.analyze(game_state)
+            self._fuel_monitor.analyze(game_state)
 
     async def _update_loop(self):
         """Main update loop"""
         cpu = TelemetryCpuWindow()
         while self._running:
             try:
+                cycle_wall = time.monotonic()
                 started = time.thread_time()
                 # The full game state already reads telemetry and scoring and
                 # refreshes the reader's caches. The legacy player-only read
@@ -218,6 +243,9 @@ class TelemetryDataService:
                 else:
                     self.contact_evidence.clear()
                     self._standings_snapshot = None
+                    self._secondary_key = None
+                    self._last_secondary_et = None
+                    self._last_snapshot_wall = None
                     now = time.monotonic()
                     if now - self._last_detection_diagnostic >= 5.0:
                         self._last_detection_diagnostic = now
@@ -229,8 +257,10 @@ class TelemetryDataService:
                 report = cpu.report_if_due()
                 if report is not None:
                     shared_diagnostics().record('telemetry_cpu_window',
-                        native_contacts=self._native_contact_evidence_enabled, **report)
-                await asyncio.sleep(0.1)  # 10 Hz update rate
+                        native_contacts=self._native_contact_evidence_enabled,
+                        target_interval_ms=round(self._poll_interval * 1000), **report)
+                # Target start-to-start interval, no catch-up burst on overrun.
+                await asyncio.sleep(max(.005, self._poll_interval - (time.monotonic() - cycle_wall)))
             except asyncio.CancelledError:
                 break
             except Exception as e:

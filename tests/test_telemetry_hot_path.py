@@ -41,7 +41,8 @@ def test_telemetry_loop_reads_full_state_once_and_skips_unused_player_read():
     service._reader.get_game_state.assert_called_once_with()
     service._reader.get_realtime_data.assert_not_called()
     service._analyze_live_state.assert_called_once_with(state)
-    sleep.assert_awaited_once_with(.1)
+    sleep.assert_awaited_once()
+    assert .005 <= sleep.await_args.args[0] <= .1
     service.get_current_telemetry()
     service._reader.get_realtime_data.assert_called_once_with()
 

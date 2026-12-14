@@ -35,6 +35,8 @@ The normal ImGui launch uses the SHM incident classifier without the experimenta
 
 The ImGui dashboard uses a 30 FPS render cap on bindings that support it (10 FPS when idle). The telemetry cycle, director worker intervals and nominal 2 Hz REST polling are unchanged. The on-screen overtake counter reuses the latest scoring prediction count instead of recalculating predictions. Older ImGui bindings retain idle throttling without the active render cap.
 
+The main ImGui launch now targets a 50 ms SHM cycle (20 Hz). `start.bat --telemetry-ms 100` restores the previous nominal cadence for A/B tests; 25 and 250 ms are also available for experiments. General dashboard SHM snapshots are published at most every 250 ms except transitions; track/fuel monitors retain a 100 ms game-time cadence. The full SDK parse still runs on each fast cycle, so CPU improvement is not guaranteed. The JSONL CPU window reports effective Hz and target interval. Autonomous launchers retain their 100 ms default.
+
 ## Lightweight installation (experimental)
 
 For conventional broadcasting without PyTorch/LSTM inference, Qt and graphical report libraries, use a separate Python 3.12 virtual environment:

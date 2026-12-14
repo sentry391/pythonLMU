@@ -283,17 +283,23 @@ class SuddenStopDetector(IDetector):
     def detect(self, driver_id: int, current: DriverInfo, history: CarHistory,
                state: GameState) -> Optional[Incident]:
         if state.game_time - history.last_incident_time < self.min_interval:
+            history.sudden_stop_since = None
             return None
         if current.is_pitting or current.status == DriverStatus.PIT or \
                 current.in_garage_stall or current.pit_state > 0:
+            history.sudden_stop_since = None
             return None
         if history.last_laps > 0 and current.laps_completed > history.last_laps:
+            history.sudden_stop_since = None
             return None
         if history.last_track_pos > 100.0 and current.lap_distance + 100.0 < history.last_track_pos:
+            history.sudden_stop_since = None
             return None
         if state.is_full_course_yellow or state.is_safety_car:
+            history.sudden_stop_since = None
             return None
         if history.last_is_full_course_yellow or history.last_is_safety_car:
+            history.sudden_stop_since = None
             return None
 
         drop_threshold = C.SUDDEN_STOP_DROP_THRESHOLD
@@ -320,12 +326,12 @@ class SuddenStopDetector(IDetector):
 
         drop = history.peak_speed - current.speed
         if drop < drop_threshold or current.speed > stopped_max:
-            if current.speed > peak_reset_speed or current.speed > stopped_max:
-                history.sudden_stop_count = 0
+            history.sudden_stop_since = None
             return None
 
-        history.sudden_stop_count += 1
-        if history.sudden_stop_count < C.SUDDEN_STOP_CONFIRM_FRAMES:
+        if history.sudden_stop_since is None or state.game_time < history.sudden_stop_since:
+            history.sudden_stop_since = state.game_time
+        if state.game_time - history.sudden_stop_since + 1e-9 < C.SUDDEN_STOP_CONFIRM_SECONDS:
             return None
 
         has_crash_evidence = current.has_impact or \
@@ -348,7 +354,7 @@ class SuddenStopDetector(IDetector):
         inc.world_pos = current.world_pos
 
         history.peak_speed = 0.0
-        history.sudden_stop_count = 0
+        history.sudden_stop_since = None
         self._stopped_since[driver_id] = 0.0
         return inc
 

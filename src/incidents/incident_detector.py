@@ -147,7 +147,8 @@ class IncidentDetector:
                 self._history[d.id] = hist
 
             hist.snapshots.append(Snapshot(state.game_time, d.speed, d.position, d.gap_leader))
-            if len(hist.snapshots) > 20:
+            while (len(hist.snapshots) > C.HISTORY_MAX_SAMPLES or
+                   state.game_time - hist.snapshots[0].game_time > C.HISTORY_WINDOW_SECONDS):
                 hist.snapshots.pop(0)
 
             for det in self._detectors:

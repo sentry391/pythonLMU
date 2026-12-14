@@ -102,7 +102,7 @@ class UiState:
 class BroadcastBackend:
     """Qt-free orchestration: services, autopilots and replay wiring."""
 
-    def __init__(self, mock: bool = False, native_contacts: bool = False):
+    def __init__(self, mock: bool = False, native_contacts: bool = False, telemetry_ms: int = 50):
         self._lock = threading.Lock()
         self._incidents_lock = threading.Lock()
 
@@ -112,6 +112,7 @@ class BroadcastBackend:
         if not mock:
             self.race_data.enable_transition_guard()
         self.telemetry = services["telemetry"]
+        self.telemetry.set_poll_interval_ms(telemetry_ms)
         self.pinned_car = services["pinned_car"]
         self.history_tracker = services["history_tracker"]
         self.hybrid_data = services["hybrid_data"]
@@ -1584,6 +1585,8 @@ def main():
     )
     parser.add_argument('--native-contacts', action='store_true',
                         help='Enable experimental REST contact monitoring and evidence collection')
+    parser.add_argument('--telemetry-ms', type=int, choices=(25, 50, 100, 250), default=50,
+                        help='SHM polling interval in milliseconds (default: 50)')
     args = parser.parse_args()
 
     use_mock = args.mock
@@ -1594,7 +1597,8 @@ def main():
     else:
         logger.info("[Backend] Explicit DEMO mode (--mock)")
 
-    backend = BroadcastBackend(mock=use_mock, native_contacts=args.native_contacts)
+    backend = BroadcastBackend(mock=use_mock, native_contacts=args.native_contacts,
+                               telemetry_ms=args.telemetry_ms)
     try:
         backend.start()
         from ui.imgui_dashboard import ImGuiDashboard

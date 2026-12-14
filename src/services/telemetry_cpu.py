@@ -33,6 +33,7 @@ class TelemetryCpuWindow:
         scale = 100.0 / (elapsed * self.logical_cpus)
         result = dict(window_seconds=round(elapsed, 3),
                       logical_cpus=self.logical_cpus, cycles=self.cycles,
+                      effective_hz=round(self.cycles / elapsed, 3),
                       process_cpu_pct=round(proc_cpu * scale, 3),
                       telemetry_thread_cpu_pct=round(thread_cpu * scale, 3),
                       read_cpu_pct=round(self.read_cpu * scale, 3),

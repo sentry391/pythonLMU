@@ -24,7 +24,7 @@ class CarHistory:
     last_laps: int = 0
     last_incident_time: float = -999.0
     last_track_pos: float = 0.0
-    sudden_stop_count: int = 0
+    sudden_stop_since: float | None = None
     peak_speed: float = 0.0
     peak_speed_time: float = 0.0
     stopped_time: float = 0.0
