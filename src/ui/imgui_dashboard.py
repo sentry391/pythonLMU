@@ -12,6 +12,7 @@ from imgui_bundle import imgui, hello_imgui
 from core.camera_system import CAMERA_PRESETS
 from incidents.models import Severity, IncidentType
 from models.class_mapper import ClassMapper
+from ui.manifest_welcome import ManifestWelcome, load_manifest
 
 
 CATEGORY_TABS = ["All Classes", "Hypercar", "LMP2", "LMP3", "LMGT3", "GTE"]
@@ -83,6 +84,9 @@ class ImGuiDashboard:
         self._incident_filter = visual["incident_status_filter"]
         self._show_technical_contacts = False
         self._fav_clear_pressed = False
+        self._manifest = ManifestWelcome(load_manifest())
+        if not self._manifest.content:
+            logger.warning('[ImGui] manifest.md unavailable; welcome skipped')
 
     # ------------------------------------------------------------------ run
     def run(self):
@@ -277,6 +281,8 @@ class ImGuiDashboard:
             imgui.end_menu()
 
         if imgui.begin_menu("Ayuda"):
+            if imgui.menu_item("Manifiesto del proyecto", "", False, bool(self._manifest.content))[0]:
+                self._manifest.open()
             if imgui.menu_item("Acerca de LMU Broadcasting", "", False)[0]:
                 self.b.last_status = "LMU Broadcasting - GUI ImGui"
             imgui.end_menu()
@@ -1189,7 +1195,69 @@ class ImGuiDashboard:
             self._smoke_frames += 1
             if self._smoke_frames >= 30 and self._rp is not None:
                 self._rp.app_shall_exit = True
+        else:
+            self._draw_manifest_welcome()
         # The docked status bar already shows live/replay and focused driver.
+
+    def _draw_manifest_welcome(self):
+        welcome = self._manifest
+        if not welcome.active:
+            return
+        title = "Manifiesto del Proyecto##startup_manifest"
+        if welcome.pending:
+            imgui.open_popup(title)
+            welcome.pending = False
+        viewport = imgui.get_main_viewport()
+        imgui.set_next_window_pos(
+            (viewport.pos.x + viewport.size.x / 2,
+             viewport.pos.y + viewport.size.y / 2),
+            imgui.Cond_.appearing, (0.5, 0.5))
+        imgui.set_next_window_size(
+            (min(980.0, viewport.size.x * 0.92),
+             min(790.0, viewport.size.y * 0.92)), imgui.Cond_.appearing)
+        visible, _ = imgui.begin_popup_modal(title, None, imgui.WindowFlags_.no_saved_settings)
+        if not visible:
+            return
+        try:
+            now = time.monotonic()
+            welcome.displayed(now)
+            imgui.text_colored((0.35, 0.80, 1.0, 1.0), "PythonLMU  |  Bienvenido")
+            imgui.text_disabled("Ñ4D2  ·  Geriatric Ñ  ·  Kalendas  ·  IBER")
+            imgui.separator()
+            child_visible = imgui.begin_child("##manifest_text", (0, -72), True)
+            try:
+                if child_visible:
+                    for line in welcome.content.splitlines():
+                        if line.startswith("#"):
+                            imgui.text_colored((0.35, 0.80, 1.0, 1.0), line.lstrip("# ").strip())
+                        elif line.startswith("**") and line.endswith("**"):
+                            imgui.text_colored((1.0, 0.85, 0.3, 1.0), line[2:-2])
+                        elif line:
+                            imgui.text_wrapped(line)
+                        else:
+                            imgui.spacing()
+                    if (imgui.get_scroll_y() > 0 or
+                            (imgui.is_window_hovered() and imgui.get_io().mouse_wheel != 0)):
+                        welcome.keep_reading()
+            finally:
+                imgui.end_child()
+            remaining = welcome.remaining(now)
+            if remaining is None:
+                imgui.text_disabled("Lectura sin límite de tiempo")
+            else:
+                imgui.text_disabled(f"Continuará automáticamente en {remaining} s. Desplázate para seguir leyendo.")
+            if imgui.button("Continuar al programa"):
+                welcome.close()
+                imgui.close_current_popup()
+            elif remaining is not None:
+                imgui.same_line()
+                if imgui.button("Seguir leyendo"):
+                    welcome.keep_reading()
+                elif welcome.expired(now):
+                    welcome.close()
+                    imgui.close_current_popup()
+        finally:
+            imgui.end_popup()
 
     # ------------------------------------------------------------ helpers
     def _col_sort_val(self, s, col):

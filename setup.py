@@ -10,6 +10,7 @@ setup(
     author="LMU Broadcasting Team",
     packages=find_packages(),
     package_data={'src.narrador_lmu': ['banner.html']},
+    data_files=[('share/lmu-broadcasting', ['manifest.md'])],
     python_requires=">=3.12,<3.13",
     install_requires=[
         "imgui_bundle>=1.92.4",

@@ -19,6 +19,8 @@ Run `install.bat` once after cloning the repository, and again whenever the depe
 
 Then launch `start.bat` for the ImGui dashboard, `start_mock.bat` for DEMO, or `start_autonomous.bat` for autonomous mode. The normal launch scripts do not install or upgrade packages. If the GUI fails, inspect `logs/startup_imgui.log`. Run `start.bat --check` to verify imports without opening the GUI.
 
+At startup, the ImGui dashboard displays the original [project manifesto](manifest.md). The welcome closes after 30 seconds unless you scroll or choose to keep reading; you can also continue immediately. Reopen it from Ayuda > Manifiesto del proyecto.
+
 Manual equivalent:
 
 ```bat
