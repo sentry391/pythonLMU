@@ -4,6 +4,7 @@ from incidents import config as C
 from incidents.models import Category
 from dataclasses import dataclass
 import math
+from models.driver_identity import driver_identity
 import threading
 import time
 
@@ -37,7 +38,7 @@ class ContactEvidence:
             self.clear()
             return
         key = (state.session, state.track_name)
-        rows = {(d.id, d.name.strip().casefold()): Sample(
+        rows = {(d.id, driver_identity(d.name)): Sample(
             et, d.speed, tuple(d.dent_severity), d.has_detached_parts, d.yaw_rate,
             d.position, d.position_class, d.category)
             for d in state.drivers if d.name and not d.is_pitting
@@ -59,7 +60,7 @@ class ContactEvidence:
             frames = list(self._frames)
         if not frames or time.monotonic() - frames[-1][0] > 1.5:
             return {"status": "stale"}
-        key = (slot, name.strip().casefold())
+        key = (slot, driver_identity(name))
         before = [rows[key] for _, t, rows in frames if et-2 <= t < et and key in rows]
         after = [rows[key] for _, t, rows in frames if et <= t <= et+3 and key in rows]
         if not before or not after:

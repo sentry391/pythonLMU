@@ -38,6 +38,7 @@ from sharedmemory.lmu_sdk import (
     SME_UPDATE_SCORING,
     SME_UPDATE_TELEMETRY,
 )
+from models.driver_identity import decode_driver_name
 from incidents import config as C
 from incidents.models import (
     Category,
@@ -1574,7 +1575,7 @@ class LMUSharedMemoryReader:
 
         data = VehicleScoringData()
         data.slot_id = sdk.mID
-        data.driver_name = sdk.mDriverName.split(b'\x00')[0].decode('utf-8', errors='ignore')
+        data.driver_name = decode_driver_name(sdk.mDriverName.split(b'\x00')[0])
         data.vehicle_name = sdk.mVehicleName.split(b'\x00')[0].decode('utf-8', errors='ignore')
         data.vehicle_class = sdk.mVehicleClass.split(b'\x00')[0].decode('utf-8', errors='ignore')
         data.laps_completed = sdk.mTotalLaps

@@ -1,6 +1,7 @@
 """Read-only native LMU contact receiver; no replay or camera commands."""
 from dataclasses import dataclass
 import math
+from models.driver_identity import clean_driver_name, driver_identity
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,7 @@ def parse_contacts(payload):
                 or isinstance(et, bool) or not isinstance(et, (int, float))
                 or not math.isfinite(et) or et < 0):
             return None
-        result.append(NativeContact(player.strip(), other.strip(), float(et)))
+        result.append(NativeContact(clean_driver_name(player), clean_driver_name(other), float(et)))
     return sorted(result, key=lambda c: c.et)
 
 
@@ -75,7 +76,7 @@ def resolve_player(player, standings):
     """Match exact normalized names only; ambiguous names are unresolved."""
     matches = {r.slot_id for r in standings
                if isinstance(r.driver_name, str)
-               and r.driver_name.strip().casefold() == player.strip().casefold()
+               and driver_identity(r.driver_name) == driver_identity(player)
                and not getattr(r, "disconnected", False)}
     return next(iter(matches)) if len(matches) == 1 else None
 

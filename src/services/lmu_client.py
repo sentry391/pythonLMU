@@ -9,6 +9,7 @@ from loguru import logger
 from models.race_car import CarVelocity, CarPosition, AttackMode
 from models.driver_standing import DriverStanding
 from models.session_info import SessionInfo
+from models.driver_identity import clean_driver_name
 
 
 class LmuClient:
@@ -168,7 +169,7 @@ class LmuClient:
                     battery_ok = valid_numeric("batteryPercent", 100.0)
                     standing = DriverStanding(
                         slot_id=entry.get("slotId", entry.get("slotID", 0)),
-                        driver_name=entry.get("driverName", ""),
+                        driver_name=clean_driver_name(entry.get("driverName", "")),
                         car_class=car_class_str,
                         position=entry.get("position", 0),
                         laps_completed=entry.get("lapsCompleted", 0),
