@@ -243,7 +243,8 @@ class AutonomousBroadcastingSystem:
                 LmuClient(self._client.base_url), self._race_data,
                 self._replay_manager.live_detection_allowed,
                 evidence=self._telemetry.contact_evidence,
-                on_contact=self._replay_manager.record_native_contact)
+                on_contact=self._replay_manager.record_native_contact,
+                on_accident=self._on_classified_incident)
         logger.info(f"[System] Auto replay {'ENABLED' if self._autoreplay_enabled else 'DISABLED'}")
 
         # Telemetry impact handler (single accident detection source)

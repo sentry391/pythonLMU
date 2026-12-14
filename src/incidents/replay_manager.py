@@ -118,6 +118,7 @@ class ReplayManager:
         self._active_lead_in = 5.0
         self._queue: Deque[ReplayIncidentEvent] = deque()
         self._native_contacts = deque(maxlen=512)
+        self._recent_automatic = deque(maxlen=128)
 
         self._current_event = ReplayIncidentEvent()
         self._last_manual_event = ReplayIncidentEvent()
@@ -333,6 +334,15 @@ class ReplayManager:
             self._diag("native_replay_extended", event, last_contact_et=last,
                        duration=duration, lead_in=lead)
 
+    @staticmethod
+    def _same_automatic_accident(a, b):
+        if (not a.requires_recorded_target or not b.requires_recorded_target
+                or a.target_generation is None or a.target_generation != b.target_generation):
+            return False
+        return (a.driver_id == b.driver_id and bool(a.driver_name.strip())
+                and a.driver_name.strip().casefold() == b.driver_name.strip().casefold()
+                and abs(a.game_time-b.game_time) <= 5.0)
+
     def queue_incident(self, event: ReplayIncidentEvent) -> None:
         if not self._target_allowed(event):
             return
@@ -340,7 +350,13 @@ class ReplayManager:
             if not self._config.auto_replay_enabled:
                 self._diag('rejected', event, reason='automatic_disabled')
                 return
+            if any(self._same_automatic_accident(e, event) for e in self._recent_automatic):
+                self._diag('rejected', event, reason='recent_automatic_duplicate')
+                return
             for e in self._queue:
+                if self._same_automatic_accident(e, event):
+                    self._diag('rejected', event, reason='correlated_duplicate')
+                    return
                 if e.driver_id == event.driver_id and \
                         abs(e.game_time - event.game_time) < 0.5:
                     self._diag('rejected', event, reason='queued_duplicate')
@@ -641,6 +657,8 @@ class ReplayManager:
             return False
         with self._lock:
             self._current_event = event
+            if event.requires_recorded_target:
+                self._recent_automatic.append(event)
             self._active_duration, self._active_lead_in = self._event_timing(event)
             self._pre_replay_game_time = self._current_game_time
             self._replay_retry_count = 0

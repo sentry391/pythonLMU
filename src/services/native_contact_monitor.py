@@ -5,25 +5,28 @@ from incidents.native_contacts import NativeContactTracker, resolve_player, cont
 from incidents.diagnostics import shared_diagnostics
 
 class NativeContactMonitor:
-    def __init__(self, client, race_data, live_allowed, interval=1.0, on_contact=None, evidence=None):
+    def __init__(self, client, race_data, live_allowed, interval=1.0, on_contact=None, evidence=None, on_accident=None):
         self.client = client
         self.race_data = race_data
         self.live_allowed = live_allowed
         self.interval = interval
         self.on_contact = on_contact
         self.evidence = evidence
+        self.on_accident = on_accident
         self.tracker = NativeContactTracker()
         self.stop_event = threading.Event()
         self.worker = None
         self._last_status = None
         self._pending = []
         self._pending_generation = None
+        self._promoted = {}
 
     def start(self):
         if self.worker is not None and self.worker.is_alive():
             return
         self.tracker.reset()
         self._pending.clear()
+        self._promoted.clear()
         self._pending_generation = None
         self._last_status = None
         self.stop_event.clear()
@@ -85,6 +88,7 @@ class NativeContactMonitor:
         if self._pending_generation != generation:
             self._pending.clear()
             self._pending_generation = generation
+            self._promoted.clear()
         pending = self._pending
         self._pending = []
         for contact, slot, started in pending:
@@ -107,6 +111,18 @@ class NativeContactMonitor:
                 contact_with=contact.contact_with, et=contact.et, slot=slot,
                 generation=generation, physical_evidence=result,
                 consequence=assess_consequences(result), replay_enabled=False)
+            if self.on_accident is not None and not self.stop_event.is_set() and self.live_allowed():
+                from incidents.native_promotion import build_native_accident
+                group = contact_group(contact, rows)
+                incident = build_native_accident(contact, slot, generation, group, result,
+                                                 session.current_event_time)
+                if incident is not None:
+                    previous = self._promoted.get(group)
+                    if previous is None or contact.et - previous > 5:
+                        self._promoted[group] = contact.et
+                        self.on_accident(incident)
+                    elif contact.et > previous:
+                        self._promoted[group] = contact.et
 
     def _run(self):
         while not self.stop_event.is_set():

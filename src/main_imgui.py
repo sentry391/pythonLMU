@@ -150,7 +150,8 @@ class BroadcastBackend:
                 LmuClient(self.client.base_url), self.race_data,
                 self.replay_manager.live_detection_allowed,
                 on_contact=self._on_native_contact,
-                evidence=self.telemetry.contact_evidence)
+                evidence=self.telemetry.contact_evidence,
+                on_accident=self._on_native_accident)
         if not mock:
             from services.narrator_bridge import make_narrator_provider
             self.overlay_server.narrator_provider = make_narrator_provider(
@@ -598,6 +599,23 @@ class BroadcastBackend:
                 native_group=group, native_last_et=contact.et))
             if len(self._incidents) > 50:
                 del self._incidents[:-50]
+
+    def _on_native_accident(self, incident):
+        if self.race_data.control_generation() != incident.replay_generation:
+            return
+        from incidents.incident_fusion import add_incident
+        with self._incidents_lock:
+            if any(not row.native_unverified and row.type == IncidentType.ACCIDENT
+                   and row.replay_generation == incident.replay_generation
+                   and row.driver_id == incident.driver_id
+                   and row.driver_name.casefold() == incident.driver_name.casefold()
+                   and abs(row.game_time-incident.game_time) <= 5
+                   for row in self._incidents):
+                return
+            add_incident(self._incidents, incident)
+            if len(self._incidents) > 50:
+                del self._incidents[:-50]
+        self._queue_replay(incident)
 
     def _on_incident_detected(self, incident):
         try:

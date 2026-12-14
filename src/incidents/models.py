@@ -272,6 +272,7 @@ class Incident:
     native_last_et: float = 0.0
     native_confirmed: bool = False
     native_first_et: float = 0.0
+    native_promoted: bool = False
 
     @property
     def type_str(self) -> str:
