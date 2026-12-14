@@ -47,6 +47,8 @@ class NativeContactMonitor:
     def poll(self):
         frame = self.race_data.get_narrator_snapshot()
         if frame is None or not self.live_allowed():
+            for contact, slot, _ in self._pending:
+                self._evaluation_skipped(contact, slot, self._pending_generation, "live_unavailable")
             self._pending.clear()
             self._status("waiting_live")
             return
@@ -79,13 +81,27 @@ class NativeContactMonitor:
             if self.evidence is not None and slot is not None:
                 if -2.0 <= session.current_event_time-contact.et <= 8.0:
                     self._pending.append((contact, slot, time.monotonic()))
-                    self._pending = self._pending[-256:]
+                    if len(self._pending) > 256:
+                        old, old_slot, _ = self._pending.pop(0)
+                        self._evaluation_skipped(old, old_slot, generation, "queue_capacity")
+                else:
+                    self._evaluation_skipped(contact, slot, generation, "outside_time_window")
+            else:
+                self._evaluation_skipped(contact, slot, generation,
+                    "unresolved_driver" if slot is None else "evidence_unavailable")
             if self.on_contact is not None and not self.stop_event.is_set():
                 self.on_contact(contact, continued, slot, generation,
                                 contact_group(contact, rows))
 
+    def _evaluation_skipped(self, contact, slot, generation, reason):
+        shared_diagnostics().record("native_contact_evaluation_skipped", player=contact.player,
+            contact_with=contact.contact_with, et=contact.et, slot=slot,
+            generation=generation, reason=reason)
+
     def _finish_evidence(self, generation, session, rows):
         if self._pending_generation != generation:
+            for contact, slot, _ in self._pending:
+                self._evaluation_skipped(contact, slot, self._pending_generation, "session_changed")
             self._pending.clear()
             self._pending_generation = generation
             self._promoted.clear()
@@ -93,6 +109,7 @@ class NativeContactMonitor:
         self._pending = []
         for contact, slot, started in pending:
             if resolve_player(contact.player, rows) != slot:
+                self._evaluation_skipped(contact, slot, generation, "identity_changed")
                 continue
             age = time.monotonic() - started
             if age > 10:
@@ -103,10 +120,10 @@ class NativeContactMonitor:
                 self._pending.append((contact, slot, started))
                 continue
             result = self.evidence.assess(slot, contact.player, contact.et)
-            if result.get("status") != "observed" and age < 6:
+            from incidents.contact_evidence import assess_consequences
+            if assess_consequences(result) == "unknown" and age < 6:
                 self._pending.append((contact, slot, started))
                 continue
-            from incidents.contact_evidence import assess_consequences
             shared_diagnostics().record("native_contact_evaluated", player=contact.player,
                 contact_with=contact.contact_with, et=contact.et, slot=slot,
                 generation=generation, physical_evidence=result,

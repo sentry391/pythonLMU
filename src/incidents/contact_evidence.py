@@ -55,7 +55,9 @@ class ContactEvidence:
         before = [rows[key] for _, t, rows in frames if et-2 <= t < et and key in rows]
         after = [rows[key] for _, t, rows in frames if et <= t <= et+3 and key in rows]
         if not before or not after:
-            return {"status": "insufficient"}
+            return {"status": "insufficient", "reason": "missing_before" if not before else "missing_after",
+                    "samples_before": len(before), "samples_after": len(after),
+                    "history_start_et": frames[0][1], "history_end_et": frames[-1][1]}
         baseline = before[-1]
 
         new_dent = any(any(b > a and b >= 2 for a,b in zip(baseline.dents,s.dents))
@@ -66,7 +68,9 @@ class ContactEvidence:
         return {"status": "observed", "new_body_damage": new_dent,
                 "new_detached_parts": detached, "speed_drop": drop,
                 "before_et": baseline.et, "after_et": after[-1].et,
-                "contact_et": et, "samples_after": len(after)}
+                "contact_et": et, "samples_before": len(before), "samples_after": len(after),
+                "history_start_et": frames[0][1], "history_end_et": frames[-1][1],
+                "max_abs_yaw": max((abs(s.yaw) for s in after if math.isfinite(s.yaw)), default=None)}
 
 
 def assess_consequences(evidence):

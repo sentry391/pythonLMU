@@ -29,3 +29,12 @@ def test_time_rewind_clears_previous_samples():
     e.observe(frame(101,30,[2]*8))
     e.observe(frame(98,150,[0]*8))
     assert e.assess(7,"Driver",100)["status"] == "insufficient"
+
+
+def test_missing_history_reports_reason_and_bounds():
+    e=ContactEvidence()
+    e.observe(frame(101,140,[0]*8))
+    result=e.assess(7,"Driver",100)
+    assert result["reason"]=="missing_before"
+    assert result["samples_before"]==0 and result["samples_after"]==1
+    assert result["history_start_et"]==101
