@@ -121,6 +121,7 @@ class ReplayManager:
         self._active_lead_in = 5.0
         self._queue: Deque[ReplayIncidentEvent] = deque()
         self._native_contacts = deque(maxlen=512)
+        self._session_generation = None
         self._recent_automatic = deque(maxlen=128)
 
         self._current_event = ReplayIncidentEvent()
@@ -312,6 +313,8 @@ class ReplayManager:
                 or not math.isfinite(contact.et) or not contact.player.strip()):
             return
         with self._lock:
+            if self._session_generation is not None and generation < self._session_generation:
+                return
             self._native_contacts.append((generation, slot, contact.player.strip().casefold(),
                                           contact.et, group))
             for event in self._queue:
@@ -383,6 +386,10 @@ class ReplayManager:
         if not self._target_allowed(event):
             return
         with self._lock:
+            if (self._session_generation is not None and event.target_generation is not None
+                    and event.target_generation < self._session_generation):
+                self._diag('rejected', event, reason='target_session_changed')
+                return
             if not self._config.auto_replay_enabled:
                 self._diag('rejected', event, reason='automatic_disabled')
                 return
@@ -419,6 +426,39 @@ class ReplayManager:
             self._diag('queued', event)
             while len(self._queue) > self._config.max_queue_size:
                 self._diag('discarded', self._queue.pop(), reason='queue_capacity')
+
+    def synchronize_session(self, generation):
+        """Discard previous timeline state; preserve already received new events."""
+        if generation is None or generation == self._session_generation:
+            return False
+        previous = self._session_generation
+        with self._lock:
+            self._session_generation = generation
+            retained = deque()
+            for event in self._queue:
+                if event.target_generation == generation:
+                    retained.append(event)
+                else:
+                    self._diag("discarded", event, reason="session_changed")
+            self._queue = retained
+            self._native_contacts = deque((c for c in self._native_contacts
+                                           if c[0] == generation), maxlen=512)
+            self._recent_automatic.clear()
+            self._editorial_shadow_seen.clear()
+            self._last_manual_event = ReplayIncidentEvent()
+            self._last_defer = None
+            self._current_game_time = 0.0
+            self._pre_replay_game_time = 0.0
+            self._live_activity.reset()
+            self._activity_label = "unknown"
+        self._diag("replay_session_reset", previous_generation=previous,
+                   generation=generation)
+        if self.is_replay_active():
+            self._return_to_live()
+        else:
+            self._cooldown_timer = 0.0
+            self._set_state(ReplayState.IDLE)
+        return True
 
     def clear_queue(self) -> None:
         with self._lock:

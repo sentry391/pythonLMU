@@ -189,6 +189,7 @@ class BroadcastBackend:
             self.cameras = []
 
         self._incidents = []
+        self._incident_generation = None
         self._mock = mock
         self._ws_client = None
         self._rest_ok = False
@@ -609,6 +610,8 @@ class BroadcastBackend:
             return
         self.replay_manager.record_native_contact(contact, continued, slot, generation, group)
         with self._incidents_lock:
+            if self.race_data.control_generation() != generation:
+                return
             if continued and extend_contact(self._incidents, contact, generation, group):
                 return
             add_incident(self._incidents, Incident(
@@ -638,6 +641,8 @@ class BroadcastBackend:
             return
         from incidents.incident_fusion import add_incident
         with self._incidents_lock:
+            if self.race_data.control_generation() != incident.replay_generation:
+                return
             if any(not row.native_unverified and row.type == IncidentType.ACCIDENT
                    and row.replay_generation == incident.replay_generation
                    and row.driver_id == incident.driver_id
@@ -657,6 +662,9 @@ class BroadcastBackend:
                 capture_incident_target(self.race_data, incident)
             from incidents.incident_fusion import add_incident
             with self._incidents_lock:
+                if not self._mock and (incident.replay_generation is None or
+                        incident.replay_generation != self.race_data.control_generation()):
+                    return
                 add_incident(self._incidents, incident)
                 from incidents.incident_fusion import trim_incident_history
                 trim_incident_history(self._incidents)
@@ -787,6 +795,7 @@ class BroadcastBackend:
         if st.session is not None:
             session_time = float(getattr(st.session, "current_event_time", 0.0) or 0.0)
         st.session_time = session_time
+        self._synchronize_incident_session()
         self._tick_replay_manager(session_time)
         self._apply_pending_runtime()
 
@@ -865,7 +874,8 @@ class BroadcastBackend:
             st.replay_queue = []
 
         with self._incidents_lock:
-            st.incidents = list(self._incidents)
+            st.incidents = [row for row in self._incidents
+                            if self._mock or row.replay_generation == self._incident_generation]
         st.pinned = self.pinned_car.get_pinned_info()
         st.focused_slot = self.client.last_focused_slot_id or 0
         st.focused_driver = self.focused_driver_name
@@ -946,6 +956,18 @@ class BroadcastBackend:
         except Exception:
             pass
         return stats
+
+    def _synchronize_incident_session(self):
+        if self._mock:
+            return
+        generation = self.race_data.control_generation()
+        if generation is None or generation == self._incident_generation:
+            return
+        with self._incidents_lock:
+            self._incidents[:] = [row for row in self._incidents
+                                  if row.replay_generation == generation]
+            self._incident_generation = generation
+        self.replay_manager.synchronize_session(generation)
 
     def _tick_replay_manager(self, game_time):
         cfg = self.replay_manager.get_config()
@@ -1440,6 +1462,10 @@ class BroadcastBackend:
 
     def replay_incident(self, incident):
         if incident is None:
+            return
+        if not self._mock and (incident.replay_generation is None or
+                              incident.replay_generation != self.race_data.control_generation()):
+            self.last_status = "Replay no disponible: sesion anterior"
             return
         if getattr(incident, "native_unverified", False):
             from incidents.replay_target import native_manual_replay_reason

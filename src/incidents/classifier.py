@@ -256,8 +256,13 @@ class IncidentClassifier:
                 else:
                     ignore_reason = "IMPACT_WITHOUT_SIGNIFICANT_CONSEQUENCES"
                     impacts = [e for e in raw[i:j] if e.type == IncidentType.IMPACT]
+                    impacts = [e for e in impacts
+                               if 0 <= state.game_time-e.game_time <= C.IMPACT_FRESH_SECONDS
+                               and (self._last_emit.get(id_) is None
+                                    or self._last_emit[id_].impact_et is None
+                                    or e.game_time > self._last_emit[id_].impact_et + C.IMPACT_HYSTERESIS_SECONDS)]
                     if impacts:
-                        self._pending_impacts[id_] = (state.game_time, impacts)
+                        self._pending_impacts[id_] = (max(e.game_time for e in impacts), impacts)
             elif real_body_damage and (has_off_track or has_stopped or
                     (has_spin and spin_mag >= C.SPIN_PRIMARY_MIN_MAGNITUDE)):
                 # Independent physical corroboration when LMU supplies no impact ET.
