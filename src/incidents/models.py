@@ -266,6 +266,8 @@ class Incident:
     driver_name: str = ""
     offset_seconds: float = 0.0
     replay_generation: Optional[int] = None
+    # Native contact evidence is not a classified accident or replay target.
+    native_unverified: bool = False
 
     @property
     def type_str(self) -> str:

@@ -1049,10 +1049,12 @@ class ImGuiDashboard:
         filtered = []
         for inc in reversed(st.incidents):
             sev = int(getattr(inc, "severity", 0) or 0)
-            if not (0 <= sev < 4) or not self._sev_mask[sev]:
+            if not getattr(inc, "native_unverified", False) and (not (0 <= sev < 4) or not self._sev_mask[sev]):
                 continue
             if self._incident_filter == 1 and not getattr(inc, "active", False):
                 continue
+            if self._incident_filter == 2 and getattr(inc, "native_unverified", False):
+                continue  # Native clock is not yet validated.
             if self._incident_filter == 2 and (session_time - float(getattr(inc, "game_time", 0) or 0)) > 30.0:
                 continue
             filtered.append(inc)
@@ -1087,7 +1089,10 @@ class ImGuiDashboard:
             imgui.table_set_column_index(0)
             imgui.text(self._fmt_time(float(getattr(inc, "game_time", 0) or 0)))
             imgui.table_set_column_index(1)
-            imgui.text_colored(sev_color, type_label)
+            if getattr(inc, "native_unverified", False):
+                imgui.text_disabled("LMU CONTACT")
+            else:
+                imgui.text_colored(sev_color, type_label)
             imgui.table_set_column_index(2)
             imgui.text(str(number))
             imgui.table_set_column_index(3)
@@ -1101,7 +1106,9 @@ class ImGuiDashboard:
             imgui.text_colored(status_color, "Active" if active else "Closed")
             imgui.table_set_column_index(6)
             imgui.push_id(f"rep{idx}")
-            if imgui.small_button("REPLAY"):
+            if getattr(inc, "native_unverified", False):
+                imgui.text_disabled("Unverified")
+            elif imgui.small_button("REPLAY"):
                 self.b.replay_incident(inc)
             imgui.pop_id()
 

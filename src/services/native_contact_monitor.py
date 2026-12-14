@@ -5,11 +5,12 @@ from incidents.native_contacts import NativeContactTracker, resolve_player
 from incidents.diagnostics import shared_diagnostics
 
 class NativeContactMonitor:
-    def __init__(self, client, race_data, live_allowed, interval=1.0):
+    def __init__(self, client, race_data, live_allowed, interval=1.0, on_contact=None):
         self.client = client
         self.race_data = race_data
         self.live_allowed = live_allowed
         self.interval = interval
+        self.on_contact = on_contact
         self.tracker = NativeContactTracker()
         self.stop_event = threading.Event()
         self.worker = None
@@ -62,6 +63,8 @@ class NativeContactMonitor:
                 live_time=session.current_event_time,
                 time_delta=session.current_event_time-contact.et,
                 replay_enabled=False)
+            if self.on_contact is not None and not self.stop_event.is_set():
+                self.on_contact(contact, continued, slot, generation)
 
     def _run(self):
         while not self.stop_event.is_set():

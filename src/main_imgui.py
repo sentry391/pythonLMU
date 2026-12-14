@@ -148,7 +148,8 @@ class BroadcastBackend:
             from services.lmu_client import LmuClient
             self.native_contact_monitor = NativeContactMonitor(
                 LmuClient(self.client.base_url), self.race_data,
-                self.replay_manager.live_detection_allowed)
+                self.replay_manager.live_detection_allowed,
+                on_contact=self._on_native_contact)
         if not mock:
             from services.narrator_bridge import make_narrator_provider
             self.overlay_server.narrator_provider = make_narrator_provider(
@@ -578,6 +579,26 @@ class BroadcastBackend:
             self.last_impact_text = status
             self.last_status = status
 
+    def _on_native_contact(self, contact, continued, slot, generation):
+        """Show native evidence without assigning severity or enabling replay."""
+        from incidents.models import Incident
+        if self.race_data.control_generation() != generation:
+            return
+        with self._incidents_lock:
+            if continued:
+                for incident in reversed(self._incidents):
+                    if (incident.native_unverified and incident.driver_name == contact.player
+                            and incident.replay_generation == generation):
+                        incident.description = "LMU: multiple contacts (severity unverified)"
+                        return
+            self._incidents.append(Incident(
+                type=IncidentType.IMPACT, driver_id=slot if slot is not None else -1,
+                driver_name=contact.player, game_time=contact.et,
+                description=f"LMU: {contact.contact_with} (severity unverified)",
+                active=False, replay_generation=generation, native_unverified=True))
+            if len(self._incidents) > 50:
+                del self._incidents[:-50]
+
     def _on_incident_detected(self, incident):
         try:
             if not getattr(self, '_mock', False):
@@ -963,7 +984,7 @@ class BroadcastBackend:
                         "description": getattr(i, "description", ""),
                         "magnitude": getattr(i, "magnitude", 0.0),
                     }
-                    for i in incidents
+                    for i in incidents if not getattr(i, "native_unverified", False)
                 ])
         except Exception as e:
             logger.warning(f"[Backend] Overlay push error: {e}")
@@ -1367,6 +1388,9 @@ class BroadcastBackend:
 
     def replay_incident(self, incident):
         if incident is None:
+            return
+        if getattr(incident, "native_unverified", False):
+            self.last_status = "Native contact: replay clock not verified"
             return
         slot = getattr(incident, "driver_id", -1)
         ts = float(getattr(incident, "game_time", 0.0) or 0.0)
