@@ -12,6 +12,7 @@ modes that rely on the existing REST replay path.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from collections import deque
@@ -116,6 +117,7 @@ class ReplayManager:
         self._active_duration = 10.0
         self._active_lead_in = 5.0
         self._queue: Deque[ReplayIncidentEvent] = deque()
+        self._native_contacts = deque(maxlen=512)
 
         self._current_event = ReplayIncidentEvent()
         self._last_manual_event = ReplayIncidentEvent()
@@ -290,6 +292,47 @@ class ReplayManager:
         return names.get(self._state, "Unknown")
 
     # -- Public control ---------------------------------------------------------
+    def record_native_contact(self, contact, continued, slot, generation, group):
+        """Enrich pending physical accidents; never enqueue a contact on its own."""
+        if (generation is None or slot is None or slot < 0
+                or not math.isfinite(contact.et) or not contact.player.strip()):
+            return
+        with self._lock:
+            self._native_contacts.append((generation, slot, contact.player.strip().casefold(),
+                                          contact.et, group))
+            for event in self._queue:
+                self._extend_from_native(event)
+
+    def _extend_from_native(self, event):
+        # Caller holds the queue lock. Never mutate the active replay or manual plans.
+        if (not self._config.adaptive_timing or not event.requires_recorded_target
+                or event.target_generation is None or event.automatic_duration is None
+                or not event.driver_name.strip() or not math.isfinite(event.game_time)):
+            return
+        rows = sorted((row for row in self._native_contacts
+                       if row[0] == event.target_generation
+                       and abs(row[3]-event.game_time) <= 16.0), key=lambda row: row[3])
+        seeds = [row for row in rows if row[1] == event.driver_id
+                 and row[2] == event.driver_name.strip().casefold()
+                 and abs(row[3]-event.game_time) <= 1.0]
+        if not seeds:
+            return
+        seed = min(seeds, key=lambda row: abs(row[3]-event.game_time))
+        last = seed[3]
+        for row in rows:
+            if row[4] != seed[4] or row[3] < last:
+                continue
+            if row[3] - last > 5.0 or row[3] - event.game_time > 15.0:
+                break
+            last = row[3]
+        lead = event.automatic_lead_in or 0.0
+        target = max(0.0, event.game_time-lead)
+        duration = min(25.0, max(0.0, last+5.0-target))
+        if duration > event.automatic_duration:
+            event.automatic_duration = duration
+            self._diag("native_replay_extended", event, last_contact_et=last,
+                       duration=duration, lead_in=lead)
+
     def queue_incident(self, event: ReplayIncidentEvent) -> None:
         if not self._target_allowed(event):
             return
@@ -307,6 +350,7 @@ class ReplayManager:
                 self._diag('rejected', event, reason='active_duplicate')
                 return
 
+            self._extend_from_native(event)
             # Insert keeping the queue sorted by priority (highest first).
             idx = 0
             for e in self._queue:

@@ -649,3 +649,39 @@ def test_transient_focus_failure_recovers():
     _run(mgr, ctrl, 5.0, game_time=120)
     assert len(attempts) >= 2
     assert mgr.is_playing_replay()
+
+
+def test_native_contacts_extend_only_correlated_pending_physical_replay():
+    from incidents.native_contacts import NativeContact
+    mgr = ReplayManager()
+    group = ("single", "driver", "immovable")
+    event = ReplayIncidentEvent(driver_id=58, driver_name="Driver", game_time=7867.8,
+        target_generation=3, requires_recorded_target=True, automatic_duration=10,
+        automatic_lead_in=4)
+    mgr.record_native_contact(NativeContact("Driver","Immovable",7867.88),False,58,3,group)
+    assert not mgr.get_queue()
+    mgr.queue_incident(event)
+    mgr.record_native_contact(NativeContact("Driver","Immovable",7872.82),True,58,3,group)
+    assert abs(event.automatic_duration - 14.02) < 1e-6
+    mgr.record_native_contact(NativeContact("Driver","Immovable",7876),True,58,4,group)
+    assert abs(event.automatic_duration - 14.02) < 1e-6
+    mgr.record_native_contact(NativeContact("Other","Immovable",7876),True,61,3,
+                              ("single","other","immovable"))
+    assert abs(event.automatic_duration - 14.02) < 1e-6
+
+
+def test_native_contacts_do_not_extend_unmatched_or_manual_replay():
+    from incidents.native_contacts import NativeContact
+    mgr = ReplayManager()
+    group = ("single","driver","immovable")
+    mgr.record_native_contact(NativeContact("Driver","Immovable",100),False,7,1,group)
+    mgr.record_native_contact(NativeContact("Driver","Immovable",104),True,7,1,group)
+    manual = ReplayIncidentEvent(driver_id=7, driver_name="Driver", game_time=100,
+        automatic_duration=7, automatic_lead_in=3, target_generation=1)
+    mgr.queue_incident(manual)
+    assert manual.automatic_duration == 7
+    other = ReplayIncidentEvent(driver_id=8, driver_name="Other", game_time=100,
+        automatic_duration=7, automatic_lead_in=3, target_generation=1,
+        requires_recorded_target=True)
+    mgr.queue_incident(other)
+    assert other.automatic_duration == 7

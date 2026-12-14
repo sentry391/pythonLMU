@@ -585,6 +585,7 @@ class BroadcastBackend:
         from incidents.models import Incident
         if self.race_data.control_generation() != generation:
             return
+        self.replay_manager.record_native_contact(contact, continued, slot, generation, group)
         with self._incidents_lock:
             if continued:
                 for incident in reversed(self._incidents):
