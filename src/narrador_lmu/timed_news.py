@@ -1,0 +1,110 @@
+"""Conservative observations of completed timed laps, not forecasts."""
+import math
+
+
+def valid_time(value):
+    return type(value) in (int, float) and math.isfinite(value) and 0 < value < 86400
+
+
+def lap_count(value):
+    return type(value) in (int, float) and math.isfinite(value) and 0 <= value < 100000 and int(value) == value
+
+
+def fmt_lap(value):
+    ms = round(value * 1000)
+    minutes, rest = divmod(ms, 60000)
+    seconds, millis = divmod(rest, 1000)
+    return f'{minutes}:{seconds:02d},{millis:03d}'
+
+
+class TimedNews:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.key = self.clock = self.current = self.since = None
+        self.previous = {}
+        self.pending = []
+
+    def observe(self, session, groups, enabled):
+        now = session['currentEventTime']
+        key = (session['session'], session['trackName'], session.get('startEventTime'))
+        if (not enabled or self.key != key or self.clock is None or now < self.clock or now-self.clock > 10):
+            self.reset()
+        if not enabled:
+            return None
+        self.key = key
+        boards = {}
+        for cls, cars in groups.items():
+            rows = {}
+            for car in cars:
+                ident = (car['slot'], car['name'])
+                best, last, lap = (car.get(k) for k in ('bestLapTime','lastLapTime','lapsCompleted'))
+                # Explicit zero is an unclassified car. Missing/invalid times
+                # are unknown and must not establish a category record.
+                known = valid_time(best) or (type(best) in (int,float) and best == 0)
+                eligible = (lap_count(lap) and not any(car.get(k) for k in ('pitting','inGarageStall','disconnected','suspended','underYellow'))
+                            and str(car.get('pitState') or '').strip().casefold() in ('','none','0'))
+                rows[ident] = (best if known else None, lap if lap_count(lap) else None,
+                               last if valid_time(last) else None, eligible, car)
+            boards[cls] = rows
+
+        def resolve(event):
+            cls, ident, best, lap, kind, old_best, old_rank, roster = event
+            rows = boards.get(cls,{})
+            if frozenset(rows) != roster or ident not in rows:
+                return None
+            current, current_lap, last, eligible, car = rows[ident]
+            if current != best or current_lap != lap or not eligible or last is None or abs(last-best) > .005:
+                return None
+            valid = [r[0] for r in rows.values() if valid_time(r[0])]
+            rank = 1+sum(v < best for v in valid)
+            complete = all(r[0] is not None for r in rows.values())
+            unique = sum(v == best for v in valid)==1
+            # A class record or provisional position must still be true now.
+            if kind == 'class_best' and not (complete and unique and rank == 1 and car['rank']==1):
+                kind = 'personal' if old_best else 'first'
+            if kind == 'grid_gain' and not (complete and unique and rank < old_rank and car['rank']==rank):
+                kind = 'personal'
+            return dict(subject=car,kind=kind,best=best,old_best=old_best,old_rank=old_rank)
+
+        if self.current and (now-self.since>=12 or not resolve(self.current)):
+            self.current = self.since = None
+        if now == self.clock:
+            self.pending = [e for e in self.pending if resolve(e)]
+            return resolve(self.current) if self.current else None
+        confirmed = [e for e in self.pending if resolve(e)]
+        pending = []
+        for cls, rows in boards.items():
+            old = self.previous.get(cls,{})
+            if frozenset(rows)!=frozenset(old):
+                continue
+            old_times = [r[0] for r in old.values() if valid_time(r[0])]
+            new_times = [r[0] for r in rows.values() if valid_time(r[0])]
+            complete = all(r[0] is not None for r in rows.values()) and all(r[0] is not None for r in old.values())
+            for ident,(best,lap,last,eligible,car) in rows.items():
+                previous,previous_lap,_,was_eligible,_ = old[ident]
+                if (not valid_time(best) or previous is None or not eligible or not was_eligible
+                        or previous_lap is None or lap != previous_lap+1 or last is None or abs(last-best)>.005):
+                    continue
+                if previous != 0 and previous-best < .001:
+                    continue
+                old_rank = 1+sum(t<previous for t in old_times) if previous else None
+                rank = 1+sum(t<best for t in new_times)
+                kind = 'personal' if previous else 'first'
+                if complete and old_times and min(old_times)-best>=.001 and rank==1 and new_times.count(best)==1 and car['rank']==1:
+                    kind='class_best'
+                elif (key[0].upper().startswith('QUAL') and complete and old_rank is not None
+                      and old_times.count(previous)==1 and new_times.count(best)==1 and rank<old_rank and car['rank']==rank):
+                    kind='grid_gain'
+                pending.append((cls,ident,best,lap,kind,previous,old_rank,frozenset(rows)))
+        self.previous = {cls:{ident:row[:4]+(None,) for ident,row in rows.items()} for cls,rows in boards.items()}
+        self.pending = pending
+        self.clock = now
+        if confirmed:
+            priority={'class_best':0,'grid_gain':1,'personal':2,'first':3}
+            chosen=min(confirmed,key=lambda e:(priority[resolve(e)['kind']], e[0], e[1]))
+            # Keep current valid news, unless a higher-priority event arrives.
+            if self.current is None or priority[resolve(chosen)['kind']] < priority[resolve(self.current)['kind']]:
+                self.current,self.since=chosen,now
+        return resolve(self.current) if self.current else None

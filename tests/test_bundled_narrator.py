@@ -1,0 +1,56 @@
+"""Run the actual bundled narrator through the main program lifecycle."""
+import json
+import time
+from urllib.request import build_opener, ProxyHandler
+from services.embedded_narrator_service import EmbeddedNarratorService
+from narrador_lmu import narrador
+
+
+def test_bundled_narrator_serves_overlay_and_can_restart(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    server = narrador.ThreadingHTTPServer
+    monkeypatch.setattr(narrador, "ThreadingHTTPServer",
+                        lambda addr, handler: server((addr[0], 0), handler))
+    def no_network(*args, **kwargs):
+        raise AssertionError("Integrated narrator must use the in-process provider")
+    monkeypatch.setattr(narrador, "read_bridge", no_network)
+    monkeypatch.setattr(narrador, "fetch", no_network)
+    current = dict(schema="narrador.lmu.v1", instance="test", status="live",
+                   generation=1, age_s=0, session=narrador.DEMO_SESSION,
+                   standings=narrador.DEMO_CARS)
+    service = EmbeddedNarratorService()
+    opener = build_opener(ProxyHandler({}))
+    def wait_state(url, expected):
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            with opener.open(url + "/api/state", timeout=2) as response:
+                data = json.load(response)
+            if data["status"] == expected:
+                return data
+            time.sleep(.05)
+        raise AssertionError("Narrator did not reach " + expected)
+    try:
+        assert service.request_enabled(lambda: dict(current), True)
+        service._worker.join(5)
+        assert service.snapshot() == ("active", "")
+        url = "http://127.0.0.1:" + str(service.runtime.server.server_port)
+        with opener.open(url + "/overlay", timeout=2) as response:
+            assert b"NarradorLMU" in response.read()
+        live = wait_state(url, "live")
+        assert live["source"] == "embedded"
+        assert live["name"] == "María García"
+        current.update(status="replay", replay=dict(kind="incident", driver_name="Driver",
+                       severity="SEVERE", event_time=100, age_s=0))
+        replay = wait_state(url, "replay")
+        assert replay["replay_driver"] == "Driver"
+        assert "ve" not in replay
+        current["status"] = "live"
+        assert wait_state(url, "live")["name"] == "María García"
+        assert service.request_enabled(None, False)
+        service._worker.join(5)
+        assert service.snapshot() == ("inactive", "")
+        assert service.request_enabled(lambda: dict(current), True)
+        service._worker.join(5)
+        assert service.snapshot() == ("active", "")
+    finally:
+        service.stop()

@@ -1,0 +1,71 @@
+"""Optional in-process runtime. One narrator per Python process."""
+import threading
+from . import narrador
+
+
+_owner_lock = threading.Lock()
+
+
+class EmbeddedNarrator:
+    def __init__(self, provider, settings_path=None):
+        if not callable(provider):
+            raise TypeError('provider must be callable')
+        self.provider = provider
+        self.settings_path = settings_path
+        self.server = None
+        self._stop = None
+        self._threads = []
+        self._old_settings = None
+
+    def start(self):
+        if self.server is not None:
+            return
+        if not _owner_lock.acquire(blocking=False):
+            raise RuntimeError('Narrator already running in this process')
+        try:
+            self.server = narrador.ThreadingHTTPServer(('127.0.0.1', 8765), narrador.Handler)
+            self.server.source_mode = 'embedded'
+            self._old_settings = narrador.SETTINGS
+            if self.settings_path is not None:
+                from pathlib import Path
+                narrador.SETTINGS = Path(self.settings_path)
+            with narrador.LOCK:
+                narrador.STATE, narrador.STAMP = {'status': 'waiting'}, 0.0
+            self._stop = threading.Event()
+            self._threads = [threading.Thread(target=self.server.serve_forever,
+                                               name='narrator-http', daemon=True),
+                             threading.Thread(target=narrador.poll,
+                                              args=(False, self._stop),
+                                              kwargs={'provider': self.provider},
+                                              name='narrator-news', daemon=True)]
+            for thread in self._threads:
+                thread.start()
+        except Exception:
+            if self._stop is not None:
+                self._stop.set()
+            if self.server is not None:
+                if self._threads and self._threads[0].is_alive():
+                    self.server.shutdown()
+                self.server.server_close()
+            if self._old_settings is not None:
+                narrador.SETTINGS = self._old_settings
+            self.server = None
+            _owner_lock.release()
+            raise
+
+    def stop(self):
+        if self.server is None:
+            return
+        self._stop.set()
+        self.server.shutdown()
+        self.server.server_close()
+        for thread in self._threads:
+            thread.join(timeout=5)
+        if any(thread.is_alive() for thread in self._threads):
+            raise RuntimeError('Narrator worker has not stopped; retry stop before restart')
+        with narrador.LOCK:
+            narrador.STATE, narrador.STAMP = {'status': 'waiting'}, 0.0
+        narrador.SETTINGS = self._old_settings
+        self.server = None
+        self._threads = []
+        _owner_lock.release()

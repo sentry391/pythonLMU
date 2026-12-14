@@ -1,0 +1,506 @@
+"""NarradorLMU: local, read-only browser-source prototype. Python standard library."""
+import argparse
+import json
+import math
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from collections import deque
+from .position_news import PositionNews
+from .timed_news import TimedNews, fmt_lap
+from .energy_news import EnergyNews
+from .secondary_news import SecondaryNews
+from .sporting_memory import SportingMemory
+from .pace_news import PaceNews
+from .pit_news import PitNews
+from .bridge import read_bridge, decode_snapshot
+from .incident_news import IncidentNews
+from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
+
+ROOT = Path(__file__).resolve().parent
+DEFAULTS = dict(height=25, width=97, transparency=20, bottom=2, position='bottom', font=100, secondary=True)
+SETTINGS = ROOT / 'settings.json'
+LOCK = threading.Lock()
+
+
+def number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def positive_int(v):
+    return number(v) and v > 0 and int(v) == v
+
+
+def clean(v):
+    return ' '.join(v.split())[:100] if isinstance(v, str) else ''
+
+
+def settings(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    out = DEFAULTS.copy()
+    for key, lo, hi in [('height', 12, 35), ('width', 65, 100), ('transparency', 0, 100), ('bottom', 0, 15), ('font', 80, 125)]:
+        value = raw.get(key)
+        if number(value):
+            out[key] = max(lo, min(hi, int(value)))
+    if raw.get('position') in ('top', 'bottom'):
+        out['position'] = raw['position']
+    if type(raw.get('secondary')) is bool:
+        out['secondary'] = raw['secondary']
+    return out
+
+
+def read_settings():
+    try:
+        return settings(json.loads(SETTINGS.read_text(encoding='utf-8')))
+    except (OSError, ValueError):
+        return DEFAULTS.copy()
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+OPENER = build_opener(ProxyHandler({}), NoRedirect())
+
+
+def fetch(path):
+    with OPENER.open('http://127.0.0.1:6397/rest/watch/' + path, timeout=3) as response:
+        body = response.read(2_000_001)
+        if len(body) > 2_000_000:
+            raise ValueError('Respuesta excesiva')
+        return json.loads(body)
+
+
+def fmt_gap(gap):
+    return f'{gap:.2f}'.replace('.', ',') + ' s'
+
+
+def fmt_time(v):
+    if not number(v) or v < 0:
+        return '—'
+    n = int(v)
+    return f'{n//3600:02d}:{n//60%60:02d}:{n%60:02d}'
+
+
+def build_story(session, standings, director=None):
+    if not isinstance(session, dict) or not isinstance(standings, list):
+        raise ValueError('Datos no válidos')
+    mode = clean(session.get('session'))
+    track = clean(session.get('trackName'))
+    if not mode or not track or not number(session.get('currentEventTime')):
+        raise ValueError('Sesión incompleta')
+    cars = []
+    for r in standings:
+        if not isinstance(r, dict):
+            continue
+        name, cls = clean(r.get('driverName')), clean(r.get('carClass'))
+        slot = r.get('slotId', r.get('slotID'))
+        if name and cls and positive_int(r.get('position')) and positive_int(slot):
+            cars.append(dict(r, name=name, cls=cls, slot=slot))
+    if not cars or len({c['slot'] for c in cars}) != len(cars):
+        raise ValueError('Clasificación ausente o incoherente')
+    groups = {}
+    for c in sorted(cars, key=lambda x:x['position']):
+        group = groups.setdefault(c['cls'], [])
+        group.append(c)
+        c['rank'] = len(group)
+    race = mode.upper().startswith('RACE')
+    timed = mode.upper().startswith(('PRACTICE', 'QUAL', 'WARMUP'))
+    context = 'CARRERA' if race else 'CLASIFICACIÓN' if mode.upper().startswith('QUAL') else 'ENTRENAMIENTOS' if timed else mode
+    active = lambda c: not (c.get('pitting') or c.get('inGarageStall') or c.get('disconnected') or c.get('suspended')) and clean(c.get('finishStatus')).casefold() not in ('dnf','dq','dsq','retired','finished')
+    focused = [c for c in cars if c.get('focus') is True or c.get('hasFocus') is True]
+    focus = focused[0] if len(focused)==1 else None
+    pairs = []
+    green = (race and session.get('gamePhase') == 5
+             and str(session.get('yellowFlagState', '')).strip().casefold() in ('', 'none', '0'))
+    if green:
+        for group in groups.values():
+            for a,b in zip(group,group[1:]):
+                if not active(a) or not active(b) or not number(a.get('lapsCompleted')) or a['lapsCompleted'] < 0 or int(a['lapsCompleted']) != a['lapsCompleted'] or a['lapsCompleted'] != b.get('lapsCompleted') or a.get('underYellow') or b.get('underYellow'):
+                    continue
+                if b['position'] == a['position']+1 and b.get('lapsBehindNext') == 0:
+                    gap = b.get('timeBehindNext')
+                elif a.get('lapsBehindLeader') == b.get('lapsBehindLeader') == 0:
+                    ta,tb = a.get('timeBehindLeader'), b.get('timeBehindLeader')
+                    gap = tb-ta if number(ta) and number(tb) and tb>0 and (ta>0 or a['position']==1) else None
+                else:
+                    gap=None
+                if number(gap) and 0<gap<=3.0:
+                    pairs.append((gap,a,b))
+    selected = director.choose(session, pairs, green) if director else next(((g,a,b,False) for g,a,b in sorted(pairs,key=lambda p:p[0]) if g<=1.2),None)
+    position_event = director.positions.observe(session, groups, green, active) if director else None
+    timed_event = director.timed.observe(session, groups, timed and session.get('gamePhase') == 5
+        and str(session.get('yellowFlagState', '')).strip().casefold() in ('', 'none', '0')) if director else None
+    energy_event = director.energy.observe(session, groups, green, active,
+        higher_priority=bool(position_event or timed_event)) if director else None
+    excluded = set()
+    if timed_event:
+        subject = timed_event['subject']
+        kind = timed_event['kind']
+        metric = fmt_lap(timed_event['best'])
+        detail = 'Vuelta completada'
+        name, cls = subject['name'], subject['cls']
+        old = timed_event['old_best']
+        if kind == 'class_best':
+            title = 'MEJOR VUELTA DE CATEGORÍA'
+            story = f'{name} marca el mejor tiempo de {cls}: {metric}.'
+        elif kind == 'grid_gain':
+            title = 'MEJORA EN CLASIFICACIÓN'
+            story = f'{name} pasa de P{timed_event["old_rank"]} a P{subject["rank"]} de {cls} con {metric}.'
+        elif kind == 'personal':
+            title = 'MEJOR VUELTA PERSONAL'
+            gain = fmt_gap(old-timed_event['best']) if old-timed_event['best'] >= .01 else f'{(old-timed_event["best"])*1000:.0f} ms'
+            story = f'{name} mejora su mejor tiempo en {gain}: {metric} ({cls}).'
+        else:
+            title = 'PRIMER TIEMPO REGISTRADO'
+            story = f'{name} registra su primer tiempo en {cls}: {metric}.'
+    elif position_event:
+        subject, rival = position_event
+        excluded.add(rival['slot'])
+        rank = subject["rank"]
+        title = "CAMBIO DE LIDERATO" if rank == 1 else "CAMBIO DE POSICIÓN"
+        story = (f'{subject["name"]} pasa a liderar {subject["cls"]}, por delante de {rival["name"]} (P2).'
+                 if rank == 1 else f'{subject["name"]} ocupa ahora la P{rank} de {subject["cls"]}, por delante de {rival["name"]} (P{rank+1}).')
+        metric, detail = f"P{rank}", "Nueva posición de categoría"
+    elif energy_event:
+        subject = energy_event['subject']
+        metric = f'{subject["veFraction"]*100:.0f}%'
+        detail = 'Energía virtual restante'
+        title = 'ESTRATEGIA ENERGÉTICA'
+        remaining = f'{energy_event["remaining"]:.1f}'.replace('.', ',')
+        story = (f'{subject["name"]} (P{subject["rank"]} de {subject["cls"]}) dispone de {metric} de VE; '
+                 f'autonomía estimada: {remaining} vueltas al consumo reciente.')
+    elif selected:
+        gap,a,b,closing=selected
+        if director:
+            director.class_last_shown[a["cls"]] = session["currentEventTime"]
+        excluded.add(a['slot'])
+        title='LUCHA POR EL LIDERATO' if a['rank']==1 else f'LUCHA POR LA POSICIÓN {a["rank"]}'
+        if closing:
+            title='RECORTA DISTANCIAS'
+            story=f'{b["name"]} (P{b["rank"]}) recorta distancias con {a["name"]} (P{a["rank"]}); ahora está a {fmt_gap(gap)}.'
+        else:
+            story=f'{b["name"]} (P{b["rank"]}) rueda a {fmt_gap(gap)} de {a["name"]} (P{a["rank"]}).'
+        subject=b
+        metric=fmt_gap(gap)
+        detail=f'Diferencia con {a["name"]}'
+    else:
+        subject=focus or min(cars,key=lambda c:c['position'])
+        title='SITUACIÓN DE CARRERA' if race else 'TIEMPOS DE SESIÓN' if timed else 'INFORMACIÓN DE SESIÓN'
+        best=subject.get('bestLapTime')
+        if timed and number(best) and best>0:
+            metric=fmt_lap(best)
+            detail='Mejor vuelta'
+            story=f'{subject["name"]} ocupa la P{subject["rank"]} de {subject["cls"]}. Su mejor vuelta es {metric}.'
+        else:
+            metric=f'P{subject["rank"]}'
+            detail='Posición de categoría'
+            story=f'{subject["name"]} ocupa la P{subject["rank"]} de {subject["cls"]}, P{subject["position"]} de la general.'
+    excluded.add(subject['slot'])
+    memory = director.memory.observe(session, groups, green) if director else {}
+    pace = director.pace.observe(session, groups, green, active) if director else []
+    pits = director.pits.observe(session, groups, green, active) if director else []
+    secondary=(director.secondary.choose(session, groups, subject, excluded, active, race, timed, memory, pace, pits, director.memory.summaries(groups, active) if green else (), primary_title=title)
+               if director else None)
+    ve=subject.get('veFraction')
+    return dict(secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=f'{ve*100:.0f}%' if number(ve) and 0<=ve<=1 else '—',focus=focus['name'] if focus else '',status='live')
+
+
+
+def build_incident_story(base, incident, car):
+    name = clean(incident['driverName'])
+    estimated = incident['severityEstimated']
+    severity = {'LIGHT':'Leve','MODERATE':'Moderado','SEVERE':'Grave','CRITICAL':'Muy grave'}[incident['severity']]
+    story = (f'Se ha registrado un contacto de {name} con nuevos daños físicos.' if estimated
+             else f'Se ha registrado un accidente de {name}. Clasificación del detector: {severity.lower()}.')
+    return dict(base, title='INCIDENTE REGISTRADO', story=story, name=name,
+                category=clean(car.get('carClass')), vehicle=clean(car.get('vehicleName')),
+                rank='—', ve='—', metric='Daños' if estimated else severity,
+                detail='Gravedad estimada' if estimated else 'Clasificación del detector',
+                secondary=None, incident_id=incident['eventId'])
+
+
+def build_replay_story(replay, demo=False):
+    """Never combine a historical incident with live standings or live VE."""
+    kind = replay.get('kind')
+    name = clean(replay.get('driver_name')) if kind == 'incident' else ''
+    event_time = replay.get('event_time') if kind == 'incident' else None
+    severity = {'LIGHT':'Leve','MODERATE':'Moderado','SEVERE':'Grave','CRITICAL':'Muy grave'}.get(str(replay.get('severity')), '') if kind == 'incident' else ''
+    estimated = replay.get('severity_estimated') is True
+    title = 'INCIDENTE REGISTRADO' if kind == 'incident' else 'IMÁGENES EN REPETICIÓN'
+    story = (f'Repetición del incidente registrado de {name}.' if name else
+             'Repetición de un incidente registrado.' if kind == 'incident' else
+             'La retransmisión muestra imágenes anteriores de la sesión.')
+    return dict(status='demo_replay' if demo else 'replay', session='REPETICIÓN',
+                name=name or 'Repetición', title=title, story=story,
+                replay_kind=kind, replay_driver=name,
+                replay_context=('Contacto con daños · gravedad estimada' if estimated and kind == 'incident' else
+                                'Accidente · ' + severity if severity else
+                                'Incidente registrado' if kind == 'incident' else ''),
+                metric=fmt_time(event_time) if number(event_time) and event_time > 0 else '',
+                detail='Tiempo del incidente en sesión' if number(event_time) and event_time > 0 else '')
+
+
+class StoryDirector:
+    """Observational gap trends and bounded rotation. No simulator commands."""
+    def __init__(self):
+        self.positions = PositionNews()
+        self.timed = TimedNews()
+        self.energy = EnergyNews()
+        self.secondary = SecondaryNews()
+        self.memory = SportingMemory()
+        self.pace = PaceNews()
+        self.pits = PitNews()
+        self.reset()
+
+    def reset(self):
+        self.timed.reset()
+        self.energy.reset()
+        self.secondary.reset()
+        self.memory.reset()
+        self.pace.reset()
+        self.pits.reset()
+        self.positions.reset()
+        self.reset_trends()
+
+    def reset_trends(self):
+        self.session = None
+        self.clock = None
+        self.history = {}
+        self.last_shown = {}
+        self.class_last_shown = {}
+        self.current = None
+        self.since = None
+
+    @staticmethod
+    def pair_key(a, b):
+        # Driver swaps and slot reuse are not continuous observations.
+        return (a['cls'], a['slot'], a['name'], b['slot'], b['name'])
+
+    def choose(self, session, pairs, green):
+        now = session['currentEventTime']
+        key = (session['session'], session['trackName'], session.get('startEventTime'))
+        if (not green or self.session != key or self.clock is None
+                or now < self.clock or now-self.clock > 10):
+            self.reset_trends()
+        if not green:
+            return None
+        self.session = key
+        advancing = self.clock is None or now > self.clock
+        self.clock = now
+        candidates = {}
+        present = set()
+        for gap, a, b in pairs:
+            k = self.pair_key(a,b)
+            present.add(k)
+            hist = self.history.setdefault(k, deque(maxlen=8))
+            if advancing:
+                hist.append((now,gap))
+            while hist and now-hist[0][0] > 18:
+                hist.popleft()
+            closing = (advancing and len(hist)>=3 and hist[-1][0]-hist[0][0]>=6
+                       and hist[0][1]-gap>=.25
+                       and all(y[1]<=x[1]+.05 for x,y in zip(hist,list(hist)[1:])))
+            if gap<=1.2 or closing:
+                candidates[k]=(gap,a,b,closing)
+        self.history = {k:v for k,v in self.history.items() if k in present}
+        self.last_shown = {k:v for k,v in self.last_shown.items() if now-v<=120}
+        self.class_last_shown = {k:v for k,v in self.class_last_shown.items() if now-v<=120}
+        if not candidates:
+            self.current = self.since = None
+            return None
+        if self.current in candidates and now-self.since<12:
+            return candidates[self.current]
+        # Rotate only among still valid stories. Do not invent novelty.
+        alternatives = [k for k in candidates if k!=self.current and now-self.last_shown.get(k,-1e9)>=24]
+        if not alternatives and self.current in candidates:
+            return candidates[self.current]
+        pool = alternatives or list(candidates)
+        chosen = min(pool,key=lambda k:(not candidates[k][3],
+            self.class_last_shown.get(k[0],-1e9), candidates[k][1]["rank"] != 1,
+            candidates[k][0],k))
+        if chosen!=self.current:
+            if self.current is not None:
+                self.last_shown[self.current]=now
+            self.current,self.since=chosen,now
+        return candidates[chosen]
+
+DEMO_SESSION=dict(session='RACE1',trackName='Le Mans',currentEventTime=5078,gamePhase=5)
+DEMO_CARS=[dict(slotId=1,driverName='Daniel Martín',carClass='GT3',position=1,lapsCompleted=24,timeBehindLeader=0,vehicleName='Porsche 911 GT3 R',veFraction=.43,carNumber='46'),dict(slotId=2,driverName='María García',carClass='GT3',position=2,lapsCompleted=24,timeBehindLeader=.42,timeBehindNext=.42,lapsBehindNext=0,vehicleName='Ferrari 296 GT3',veFraction=.38,carNumber='46',focus=True)]
+STATE={ 'status':'waiting' }
+STAMP=0.0
+
+
+def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
+    global STATE,STAMP
+    director=StoryDirector()
+    started=time.monotonic()
+    bridge_identity = None
+    incident_news = IncidentNews()
+    while not stop.is_set():
+        try:
+            if demo:
+                elapsed=time.monotonic()-started
+                gap=max(.35,1.1-.045*elapsed)
+                cars=[DEMO_CARS[0],dict(DEMO_CARS[1],timeBehindLeader=gap,timeBehindNext=gap)]
+                if elapsed >= 27:
+                    cars=[dict(cars[1], position=1, timeBehindLeader=0, timeBehindNext=0),
+                          dict(cars[0], position=2, timeBehindLeader=.45, timeBehindNext=.45, lapsBehindNext=0)]
+                session = dict(DEMO_SESSION,currentEventTime=5078+elapsed)
+                if demo_session == 'energy':
+                    # Accelerated illustrative lap boundaries, not real lap times.
+                    step = min(3, int(elapsed // 9))
+                    cars = [dict(DEMO_CARS[0], veFraction=.70, lapsCompleted=24+step),
+                            dict(DEMO_CARS[1], veFraction=.48-.10*step, lapsCompleted=24+step,
+                                 timeBehindNext=8.0, timeBehindLeader=8.0)]
+                elif demo_session not in ('race', 'replay', 'memory', 'pace', 'strategy'):
+                    session['session'] = 'QUALIFY1' if demo_session == 'qualifying' else 'PRACTICE1'
+                    cars = [dict(DEMO_CARS[0],bestLapTime=230.1,lastLapTime=230.1),
+                            dict(DEMO_CARS[1],bestLapTime=231.2,lastLapTime=231.2)]
+                    if elapsed >= 9:
+                        cars[1].update(bestLapTime=230.5,lastLapTime=230.5,lapsCompleted=25)
+                    if elapsed >= 30:
+                        cars[0].update(position=2)
+                        cars[1].update(position=1,bestLapTime=229.9,lastLapTime=229.9,lapsCompleted=26)
+                # Additional fictitious category for the secondary panel.
+                extra = dict(slotId=3,driverName='Thomas Laurent',carClass='Hypercar',position=3,
+                             lapsCompleted=24,timeBehindLeader=8.5,veFraction=.12,
+                             vehicleName='Hypercar de demostración',bestLapTime=209.4,lastLapTime=210.1)
+                cars.append(extra)
+                if demo_session == 'memory':
+                    # Stable three-car category, with a confirmed net gain after 12 s.
+                    cars[-1] = dict(extra, veFraction=.50, position=5)
+                    cars += [dict(slotId=4, driverName='Elena Ruiz', carClass='Hypercar',
+                                  position=3, lapsCompleted=24, veFraction=.60),
+                             dict(slotId=5, driverName='Alex Morgan', carClass='Hypercar',
+                                  position=4, lapsCompleted=24, veFraction=.55)]
+                    if elapsed >= 12:
+                        cars[-3]['position'], cars[-2]['position'], cars[-1]['position'] = 3, 4, 5
+                if demo_session == 'strategy':
+                    # Fictional visit and accelerated post-exit laps.
+                    session['currentEventTime'] = 5078 + elapsed * 2
+                    in_pit = 9 <= elapsed < 21
+                    step = max(0, int((elapsed-21)//12))
+                    cars[-1] = dict(extra, pitting=in_pit, inGarageStall=False,
+                                    lapsCompleted=24+step,
+                                    veFraction=.12 if elapsed < 21 else max(.35,.85-step*.10))
+                if demo_session == 'pace':
+                    # Accelerated fictional 24-second lap intervals; not actual LMU lap times.
+                    session['currentEventTime'] = 5078 + elapsed * 2
+                    step = int(elapsed // 12)
+                    cars[-1] = dict(extra, veFraction=.70, lapsCompleted=24+step,
+                                    lastLapTime=24.6, timeBehindLeader=5.0,
+                                    lapsBehindLeader=0)
+                    cars.append(dict(slotId=4, driverName='Elena Ruiz', carClass='Hypercar',
+                                     position=4, lapsCompleted=24+step, lastLapTime=24.0,
+                                     veFraction=.60, timeBehindNext=max(1.0,8.0-.12*elapsed),
+                                     lapsBehindNext=0))
+                if demo_session == 'replay' and 9 <= elapsed < 24:
+                    director.reset()
+                    event = (dict(kind='incident', driver_name='María García', event_time=5085, severity='SEVERE')
+                             if elapsed < 18 else dict(kind='manual'))
+                    data=build_replay_story(event, demo=True)
+                else:
+                    data=build_story(session, cars, director)
+                    data['status']='demo'
+            elif provider is not None or bridge_port is not None:
+                identity, session, cars = (decode_snapshot(provider()) if provider is not None else read_bridge(bridge_port))
+                if identity != bridge_identity:
+                    director.reset()
+                    bridge_identity = identity
+                if session is None:
+                    director.reset()
+                    incident_news.replay(identity[0], cars)
+                    data = build_replay_story(cars)
+                else:
+                    data = build_story(session, cars, director)
+                    event = incident_news.choose(identity, session, cars)
+                    if event:
+                        data = build_incident_story(data, *event)
+            else:
+                data=build_story(fetch('sessioninfo'),fetch('standings'),director)
+            with LOCK:
+                STATE,STAMP=data,time.monotonic()
+        except (OSError,ValueError,TypeError,KeyError,RuntimeError) as e:
+            director.reset()
+            if provider is not None or bridge_port is not None:
+                # Explicit bridge mode: never silently switch to direct REST or
+                # continue displaying a live story during a known replay.
+                bridge_identity = None
+                incident_news.suspend()
+                with LOCK:
+                    STATE,STAMP={'status':'waiting'},0.0
+            print('Fuente: lectura no disponible:', type(e).__name__, flush=True)
+        stop.wait(3.0)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        path=self.path.split('?')[0]
+        if path in ('/','/overlay'):
+            self.send_body(200,'text/html; charset=utf-8',(ROOT/'banner.html').read_bytes())
+        elif path=='/api/state':
+            with LOCK:
+                data=STATE.copy()
+                age=time.monotonic()-STAMP
+                if STAMP and age>12:
+                    data={'status':'waiting'}
+                elif STAMP and age>6:
+                    if data.get('status') in ('replay', 'demo_replay'):
+                        data={'status':'waiting'}
+                    else:
+                        data['status']='stale'
+                        data.pop('secondary',None)
+                data['settings']=read_settings()
+                data['source']=getattr(self.server, 'source_mode', 'unknown')
+            self.send_body(200,'application/json',json.dumps(data,ensure_ascii=False).encode())
+        else:
+            self.send_body(404,'text/plain',b'Not found')
+    def do_POST(self):
+        if self.path!='/api/settings' or self.headers.get('Origin') not in ('http://127.0.0.1:8765','http://localhost:8765'):
+            self.send_body(403,'text/plain',b'Forbidden');return
+        try:
+            n=int(self.headers.get('Content-Length','0'))
+            if not 0<n<=4096: raise ValueError('length')
+            data=settings(json.loads(self.rfile.read(n)))
+            with LOCK:
+                tmp=SETTINGS.with_suffix('.tmp')
+                tmp.write_text(json.dumps(data,indent=2),encoding='utf-8')
+                tmp.replace(SETTINGS)
+            self.send_body(200,'application/json',json.dumps(data).encode())
+        except (OSError,ValueError):
+            self.send_body(400,'text/plain',b'Cannot save settings')
+    def send_body(self,code,content_type,body):
+        self.send_response(code)
+        self.send_header('Content-Type',content_type)
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Content-Length',str(len(body)))
+        self.end_headers();self.wfile.write(body)
+    def log_message(self,*args): pass
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--live',action='store_true',help='Leer LMU en puerto 6397; por defecto demostración')
+    source.add_argument('--bridge', action='store_true', help='Leer solo la interfaz local de PythonLMU')
+    parser.add_argument('--bridge-port', type=int, default=8081)
+    parser.add_argument('--demo-session',choices=('race','practice','qualifying','energy','replay','memory','pace','strategy'),default='race')
+    args=parser.parse_args()
+    if not 1 <= args.bridge_port <= 65535:
+        parser.error('Puerto de PythonLMU incorrecto')
+    server=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+    server.source_mode = 'bridge' if args.bridge else 'direct' if args.live else 'demo'
+    stop=threading.Event()
+    thread=threading.Thread(target=poll,args=(not (args.live or args.bridge),stop,args.demo_session,args.bridge_port if args.bridge else None),daemon=True)
+    thread.start()
+    print('NarradorLMU 0.18 — '+('PythonLMU local' if args.bridge else 'LMU real' if args.live else 'DEMO ficticia'))
+    print('Configuración: http://127.0.0.1:8765/')
+    print('OBS: http://127.0.0.1:8765/overlay')
+    try:server.serve_forever()
+    except KeyboardInterrupt:pass
+    finally:stop.set();server.server_close();thread.join(timeout=7)
+
+if __name__=='__main__':main()
