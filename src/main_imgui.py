@@ -142,6 +142,8 @@ class BroadcastBackend:
         self.replay_manager.set_controller(LmuReplayController(self.client, self.camera_system))
         self.replay_manager.set_autopilots(self.driver_autopilot, self.camera_autopilot)
         self.telemetry.set_live_gate(self.replay_manager.live_detection_allowed)
+        from services.embedded_narrator_service import EmbeddedNarratorService
+        self.embedded_narrator = EmbeddedNarratorService()
         self.native_contact_monitor = None
         if not mock:
             from services.native_contact_monitor import NativeContactMonitor
@@ -483,6 +485,9 @@ class BroadcastBackend:
         self.telemetry.add_fuel_low_handler(self._on_fuel_low_detected)
 
         self._safe(self.overlay_server.start, "OverlayServer")
+        if not self._mock:
+            self._safe(lambda: self.embedded_narrator.start(self.overlay_server.narrator_provider),
+                       "EmbeddedNarrator")
 
         if not self._mock:
             self._init_websocket()
@@ -490,6 +495,10 @@ class BroadcastBackend:
         logger.info("[Backend] Started")
 
     def stop(self):
+        try:
+            self.embedded_narrator.stop()
+        except Exception as exc:
+            logger.warning(f"[Narrator] Stop failed: {exc}")
         if self.native_contact_monitor is not None:
             self.native_contact_monitor.stop()
         if self.camera_observer is not None:
