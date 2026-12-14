@@ -149,7 +149,8 @@ class BroadcastBackend:
             self.native_contact_monitor = NativeContactMonitor(
                 LmuClient(self.client.base_url), self.race_data,
                 self.replay_manager.live_detection_allowed,
-                on_contact=self._on_native_contact)
+                on_contact=self._on_native_contact,
+                evidence=self.telemetry.contact_evidence)
         if not mock:
             from services.narrator_bridge import make_narrator_provider
             self.overlay_server.narrator_provider = make_narrator_provider(

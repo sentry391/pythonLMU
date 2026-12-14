@@ -241,7 +241,8 @@ class AutonomousBroadcastingSystem:
             from services.native_contact_monitor import NativeContactMonitor
             self._native_contact_monitor = NativeContactMonitor(
                 LmuClient(self._client.base_url), self._race_data,
-                self._replay_manager.live_detection_allowed)
+                self._replay_manager.live_detection_allowed,
+                evidence=self._telemetry.contact_evidence)
         logger.info(f"[System] Auto replay {'ENABLED' if self._autoreplay_enabled else 'DISABLED'}")
 
         # Telemetry impact handler (single accident detection source)

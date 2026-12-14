@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from sharedmemory.lmu_shared_memory_reader import LMUSharedMemoryReader, MockSharedMemoryReader
 from incidents.incident_detector import IncidentDetector
+from incidents.contact_evidence import ContactEvidence
 from incidents.models import Incident, Severity
 from incidents.diagnostics import shared_diagnostics
 from autopilot.race_monitors import (
@@ -46,6 +47,7 @@ class TelemetryDataService:
 
         # Incident engine (port of the C++ broadcast incident pipeline)
         self._incident_detector = IncidentDetector()
+        self.contact_evidence = ContactEvidence()
         self._live_gate = None
         self._detection_suspended = False
         self._standings_snapshot = None
@@ -169,6 +171,7 @@ class TelemetryDataService:
                     dents=list(d.dent_severity), detached=d.has_detached_parts,
                     speed=d.speed, yaw_rate=d.yaw_rate) for d in game_state.drivers])
         if not live:
+            self.contact_evidence.clear()
             self._detection_suspended = True
             self._standings_snapshot = None
             return
@@ -177,6 +180,7 @@ class TelemetryDataService:
             self._track_limits_monitor.reset()
             self._fuel_monitor.reset()
             self._detection_suspended = False
+        self.contact_evidence.observe(game_state)
         self._standings_snapshot = (time.monotonic(), game_state.game_time, {
             d.id: (d.name, d.laps_completed, d.gap_leader, d.gap_next,
                    d.last_lap_time, d.best_lap_time, d.fuel_liters,
@@ -203,6 +207,7 @@ class TelemetryDataService:
                 if game_state is not None:
                     self._analyze_live_state(game_state)
                 else:
+                    self.contact_evidence.clear()
                     self._standings_snapshot = None
                     now = time.monotonic()
                     if now - self._last_detection_diagnostic >= 5.0:
