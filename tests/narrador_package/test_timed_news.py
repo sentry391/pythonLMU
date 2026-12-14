@@ -1,0 +1,86 @@
+import unittest
+from narrador_lmu.narrador import build_story, StoryDirector, DEMO_SESSION, DEMO_CARS
+from narrador_lmu.timed_news import fmt_lap
+
+
+def board(best=231.2, lap=24, rank=2, **changes):
+    a,b = [dict(c) for c in DEMO_CARS]
+    a.update(bestLapTime=230.1,lastLapTime=230.1,position=2 if rank==1 else 1)
+    b.update(bestLapTime=best,lastLapTime=best,lapsCompleted=lap,position=rank)
+    b.update(changes)
+    return [a,b]
+
+
+def read(d,t,cars=None,**session):
+    return build_story(dict(DEMO_SESSION,**{'session':'QUALIFY1','currentEventTime':t,**session}),board() if cars is None else cars,d)
+
+
+class TimedTests(unittest.TestCase):
+    def test_existing_best_not_news(self):
+        d=StoryDirector()
+        for t in (10,13,16):
+            self.assertEqual(read(d,t)['title'],'TIEMPOS DE SESIÓN')
+
+    def test_personal_confirmed_and_expiry(self):
+        d=StoryDirector();read(d,10)
+        self.assertEqual(read(d,13,board(230.5,25))['title'],'TIEMPOS DE SESIÓN')
+        news=read(d,16,board(230.5,25))
+        self.assertEqual(news['title'],'MEJOR VUELTA PERSONAL')
+        self.assertIn('María García',news['story'])
+        self.assertIn('0,70 s',news['story'])
+        self.assertEqual(news['metric'],'3:50,500')
+        self.assertEqual(read(d,25,board(230.5,25))['title'],'MEJOR VUELTA PERSONAL')
+        self.assertEqual(read(d,28,board(230.5,25))['title'],'TIEMPOS DE SESIÓN')
+
+    def test_class_best(self):
+        d=StoryDirector();read(d,10);read(d,13,board(229.9,25,1))
+        news=read(d,16,board(229.9,25,1))
+        self.assertEqual(news['title'],'MEJOR VUELTA DE CATEGORÍA')
+        self.assertEqual(news['rank'],'P1')
+        self.assertIn('GT3',news['story'])
+
+    def test_first_lap(self):
+        d=StoryDirector();read(d,10,board(0,0));read(d,13,board(231.2,1))
+        self.assertEqual(read(d,16,board(231.2,1))['title'],'PRIMER TIEMPO REGISTRADO')
+
+    def test_invalid_or_unconfirmed_time(self):
+        for changed in (board(230.5,24),board(230.5,26),board(230.5,25,lastLapTime=231.1),board(230.5,25,pitting=True),board(230.5,25,underYellow=True),board(230.5,25,driverName='Otro')):
+            d=StoryDirector();read(d,10);read(d,13,changed)
+            self.assertEqual(read(d,16,changed)['title'],'TIEMPOS DE SESIÓN')
+
+    def test_frozen_clock(self):
+        d=StoryDirector();read(d,10);read(d,13,board(230.5,25))
+        self.assertEqual(read(d,13,board(230.5,25))['title'],'TIEMPOS DE SESIÓN')
+
+    def test_reset_after_discontinuity(self):
+        for t,session in ((40,{}),(5,{}),(16,{'trackName':'Otro'}),(16,{'yellowFlagState':'FCY'}),(16,{'session':'PRACTICE1'})):
+            d=StoryDirector();read(d,10);read(d,13,board(230.5,25))
+            self.assertEqual(read(d,t,board(230.5,25),**session)['title'],'TIEMPOS DE SESIÓN')
+
+    def test_invalid_rival_time_no_record(self):
+        d=StoryDirector();read(d,10);cars=board(229.9,25,1);cars[0]['bestLapTime']=None
+        read(d,13,cars)
+        self.assertEqual(read(d,16,cars)['title'],'MEJOR VUELTA PERSONAL')
+
+    def test_class_best_not_across_categories(self):
+        d=StoryDirector();old=board();old[0]['carClass']='Hypercar'
+        read(d,10,old)
+        new=board(230.5,25);new[0]['carClass']='Hypercar'
+        read(d,13,new)
+        self.assertEqual(read(d,16,new)['title'],'MEJOR VUELTA DE CATEGORÍA')
+
+    def test_grid_gain_not_race(self):
+        def three(changed):
+            cars=board(230.5 if changed else 232,25 if changed else 24,2 if changed else 3)
+            cars.append(dict(DEMO_CARS[0],slotId=8,driverName='Ana Ruiz',position=3 if changed else 2,bestLapTime=231,lastLapTime=231))
+            return cars
+        for mode,expected in [('QUALIFY1','MEJORA EN CLASIFICACIÓN'),('PRACTICE1','MEJOR VUELTA PERSONAL')]:
+            d=StoryDirector();read(d,10,three(False),session=mode);read(d,13,three(True),session=mode)
+            result=read(d,16,three(True),session=mode)
+            self.assertEqual(result['title'],expected)
+            if mode.startswith('QUAL'): self.assertIn('P3 a P2',result['story'])
+
+    def test_rounding(self):
+        self.assertEqual(fmt_lap(119.9999),'2:00,000')
+
+if __name__=='__main__':unittest.main()

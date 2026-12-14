@@ -1,0 +1,71 @@
+import unittest
+from narrador_lmu.narrador import build_story, build_replay_story, StoryDirector, DEMO_SESSION, DEMO_CARS, settings
+from narrador_lmu.secondary_news import class_gap
+
+
+def extra(**kw):
+    return dict(dict(slotId=3,driverName='Thomas Laurent',carClass='Hypercar',position=3,lapsCompleted=24,veFraction=.12),**kw)
+
+
+def frame(d, t=10, cars=None, **kw):
+    return build_story(dict(DEMO_SESSION,currentEventTime=t,**kw),cars if cars is not None else [*DEMO_CARS,extra()],d)
+
+
+class SecondaryTests(unittest.TestCase):
+    def test_complementary_energy(self):
+        data=frame(StoryDirector())
+        self.assertEqual(data['name'],'María García')
+        self.assertEqual(data['secondary']['name'],'Thomas Laurent')
+        self.assertEqual(data['secondary']['metric'],'12 %')
+        self.assertIn('sin estimar',data['secondary']['detail'])
+
+    def test_primary_rival_excluded(self):
+        data=frame(StoryDirector(),cars=list(DEMO_CARS))
+        self.assertIsNone(data['secondary'])
+
+    def test_invalid_energy_not_used(self):
+        for v in (None,True,-1,1.1,float('nan')):
+            self.assertNotEqual(frame(StoryDirector(),cars=[*DEMO_CARS,extra(veFraction=v)])['secondary']['title'],'ENERGÍA VIRTUAL')
+
+    def test_no_disconnected_or_suspended(self):
+        for k in ('disconnected','suspended','underYellow'):
+            self.assertIsNone(frame(StoryDirector(),cars=[*DEMO_CARS,extra(**{k:True})])['secondary'])
+
+    def test_current_pit_not_predicted(self):
+        self.assertEqual(frame(StoryDirector(),cars=[*DEMO_CARS,extra(pitting=True)])['secondary']['metric'],'BOXES')
+        self.assertIsNone(frame(StoryDirector(),cars=[*DEMO_CARS,extra(pitting=True,inGarageStall=True)])['secondary'])
+
+    def test_rotation_and_reset(self):
+        d=StoryDirector()
+        first=frame(d)['secondary']['title']
+        for t in (13,16,19):
+            self.assertEqual(frame(d,t)['secondary']['title'],first)
+        self.assertNotEqual(frame(d,22)['secondary']['title'],first)
+        d.reset()
+        self.assertEqual(frame(d,25)['secondary']['title'],first)
+
+    def test_invalidated_subject_removed_immediately(self):
+        d=StoryDirector(); frame(d)
+        self.assertIsNone(frame(d,13,cars=[*DEMO_CARS,extra(disconnected=True)])['secondary'])
+
+    def test_yellow_and_replay(self):
+        self.assertIsNone(frame(StoryDirector(),yellowFlagState='FCY')['secondary'])
+        self.assertNotIn('secondary',build_replay_story(dict(kind='manual')))
+
+    def test_timed_session(self):
+        data=frame(StoryDirector(),cars=[*DEMO_CARS,extra(bestLapTime=209.4)],session='QUALIFY1')
+        self.assertEqual(data['secondary']['title'],'MEJOR TIEMPO DE CATEGORÍA')
+        self.assertEqual(data['secondary']['metric'],'3:29,400')
+
+    def test_gap_requires_compatible_lap_and_valid_data(self):
+        a=dict(position=3,lapsCompleted=10)
+        b=dict(position=4,lapsCompleted=10,lapsBehindNext=0,timeBehindNext=8.4)
+        self.assertEqual(class_gap(a,b),8.4)
+        self.assertIsNone(class_gap(a,dict(b,lapsCompleted=9)))
+        self.assertIsNone(class_gap(a,dict(b,timeBehindNext=0)))
+        self.assertIsNone(class_gap(a,dict(b,position=5)))
+
+    def test_settings_backwards_compatible(self):
+        self.assertIs(settings({})['secondary'],True)
+        self.assertIs(settings({'secondary':False})['secondary'],False)
+        self.assertIs(settings({'secondary':'false'})['secondary'],True)
