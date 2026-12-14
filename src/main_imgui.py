@@ -142,6 +142,13 @@ class BroadcastBackend:
         self.replay_manager.set_controller(LmuReplayController(self.client, self.camera_system))
         self.replay_manager.set_autopilots(self.driver_autopilot, self.camera_autopilot)
         self.telemetry.set_live_gate(self.replay_manager.live_detection_allowed)
+        self.native_contact_monitor = None
+        if not mock:
+            from services.native_contact_monitor import NativeContactMonitor
+            from services.lmu_client import LmuClient
+            self.native_contact_monitor = NativeContactMonitor(
+                LmuClient(self.client.base_url), self.race_data,
+                self.replay_manager.live_detection_allowed)
         if not mock:
             from services.narrator_bridge import make_narrator_provider
             self.overlay_server.narrator_provider = make_narrator_provider(
@@ -458,6 +465,8 @@ class BroadcastBackend:
         self._safe(self.client.connect, "Client")
         self._safe(self.race_data.start, "RaceData")
         self._safe(self.telemetry.start, "Telemetry")
+        if self.native_contact_monitor is not None:
+            self._safe(self.native_contact_monitor.start, "NativeContacts")
         if self.camera_observer is not None:
             self._safe(self.camera_observer.start, "CameraObserver")
 
@@ -477,6 +486,8 @@ class BroadcastBackend:
         logger.info("[Backend] Started")
 
     def stop(self):
+        if self.native_contact_monitor is not None:
+            self.native_contact_monitor.stop()
         if self.camera_observer is not None:
             self.camera_observer.stop()
         self.training_recorder.close()

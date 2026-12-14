@@ -19,6 +19,7 @@ class NativeContactMonitor:
         if self.worker is not None and self.worker.is_alive():
             return
         self.tracker.reset()
+        self._last_status = None
         self.stop_event.clear()
         self.worker = threading.Thread(target=self._run, daemon=True,
                                        name="native-contact-monitor")

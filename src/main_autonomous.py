@@ -236,6 +236,12 @@ class AutonomousBroadcastingSystem:
         self._replay_manager.set_autopilots(self._driver_autopilot, self._camera_autopilot)
         self._replay_manager.get_config().auto_replay_enabled = self._autoreplay_enabled
         self._telemetry.set_live_gate(self._replay_manager.live_detection_allowed)
+        self._native_contact_monitor = None
+        if not self._mock:
+            from services.native_contact_monitor import NativeContactMonitor
+            self._native_contact_monitor = NativeContactMonitor(
+                LmuClient(self._client.base_url), self._race_data,
+                self._replay_manager.live_detection_allowed)
         logger.info(f"[System] Auto replay {'ENABLED' if self._autoreplay_enabled else 'DISABLED'}")
 
         # Telemetry impact handler (single accident detection source)
@@ -265,6 +271,9 @@ class AutonomousBroadcastingSystem:
         
         self._running = True
         
+        if self._native_contact_monitor is not None:
+            self._native_contact_monitor.start()
+
         # Start autopilots
         self._driver_autopilot.start()
         self._camera_autopilot.start()
@@ -316,6 +325,8 @@ class AutonomousBroadcastingSystem:
         
         # Stop services
         logger.info("[System] Stopping services...")
+        if self._native_contact_monitor is not None:
+            self._native_contact_monitor.stop()
         self._race_data.stop()
         self._telemetry.stop()
         
