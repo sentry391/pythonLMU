@@ -102,7 +102,7 @@ class UiState:
 class BroadcastBackend:
     """Qt-free orchestration: services, autopilots and replay wiring."""
 
-    def __init__(self, mock: bool = False):
+    def __init__(self, mock: bool = False, native_contacts: bool = False):
         self._lock = threading.Lock()
         self._incidents_lock = threading.Lock()
 
@@ -145,7 +145,8 @@ class BroadcastBackend:
         from services.embedded_narrator_service import EmbeddedNarratorService
         self.embedded_narrator = EmbeddedNarratorService()
         self.native_contact_monitor = None
-        if not mock:
+        self.telemetry.set_native_contact_evidence(bool(native_contacts and not mock))
+        if not mock and native_contacts:
             from services.native_contact_monitor import NativeContactMonitor
             from services.lmu_client import LmuClient
             self.native_contact_monitor = NativeContactMonitor(
@@ -1579,6 +1580,8 @@ def main():
         "--mock", action="store_true",
         help="Run with demo data (no LMU needed)",
     )
+    parser.add_argument('--native-contacts', action='store_true',
+                        help='Enable experimental REST contact monitoring and evidence collection')
     args = parser.parse_args()
 
     use_mock = args.mock
@@ -1589,7 +1592,7 @@ def main():
     else:
         logger.info("[Backend] Explicit DEMO mode (--mock)")
 
-    backend = BroadcastBackend(mock=use_mock)
+    backend = BroadcastBackend(mock=use_mock, native_contacts=args.native_contacts)
     try:
         backend.start()
         from ui.imgui_dashboard import ImGuiDashboard

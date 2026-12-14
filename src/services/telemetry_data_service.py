@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from sharedmemory.lmu_shared_memory_reader import LMUSharedMemoryReader, MockSharedMemoryReader
 from incidents.incident_detector import IncidentDetector
 from incidents.contact_evidence import ContactEvidence
+from services.telemetry_cpu import TelemetryCpuWindow
 from incidents.models import Incident, Severity
 from incidents.diagnostics import shared_diagnostics
 from autopilot.race_monitors import (
@@ -48,6 +49,7 @@ class TelemetryDataService:
         # Incident engine (port of the C++ broadcast incident pipeline)
         self._incident_detector = IncidentDetector()
         self.contact_evidence = ContactEvidence()
+        self._native_contact_evidence_enabled = False
         self._live_gate = None
         self._detection_suspended = False
         self._standings_snapshot = None
@@ -62,6 +64,11 @@ class TelemetryDataService:
         # State
         self._last_speed = {}
         self._last_position = {}
+
+    def set_native_contact_evidence(self, enabled):
+        self._native_contact_evidence_enabled = bool(enabled)
+        if not enabled:
+            self.contact_evidence.clear()
 
     @property
     def is_shared_memory_connected(self) -> bool:
@@ -180,7 +187,8 @@ class TelemetryDataService:
             self._track_limits_monitor.reset()
             self._fuel_monitor.reset()
             self._detection_suspended = False
-        self.contact_evidence.observe(game_state)
+        if self._native_contact_evidence_enabled:
+            self.contact_evidence.observe(game_state)
         self._standings_snapshot = (time.monotonic(), game_state.game_time, {
             d.id: (d.name, d.laps_completed, d.gap_leader, d.gap_next,
                    d.last_lap_time, d.best_lap_time, d.fuel_liters,
@@ -195,8 +203,10 @@ class TelemetryDataService:
 
     async def _update_loop(self):
         """Main update loop"""
+        cpu = TelemetryCpuWindow()
         while self._running:
             try:
+                started = time.thread_time()
                 rt_data = self._reader.get_realtime_data()
                 if rt_data:
                     self._process_telemetry(rt_data)
@@ -204,6 +214,7 @@ class TelemetryDataService:
                 # Run the incident engine on the full game state. It replaces
                 # the legacy raw check_impacts() heuristic.
                 game_state = self._reader.get_game_state()
+                read_finished = time.thread_time()
                 if game_state is not None:
                     self._analyze_live_state(game_state)
                 else:
@@ -216,6 +227,11 @@ class TelemetryDataService:
                     if not self._reader.is_connected:
                         self._reader.connect()
 
+                cpu.add_cycle(read_finished - started, time.thread_time() - read_finished)
+                report = cpu.report_if_due()
+                if report is not None:
+                    shared_diagnostics().record('telemetry_cpu_window',
+                        native_contacts=self._native_contact_evidence_enabled, **report)
                 await asyncio.sleep(0.1)  # 10 Hz update rate
             except asyncio.CancelledError:
                 break
