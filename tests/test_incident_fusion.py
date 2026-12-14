@@ -39,3 +39,12 @@ def test_ambiguous_match_is_not_merged():
     rows=[physical(),physical()]
     assert not add_incident(rows,native())
     assert len(rows)==3
+
+
+def test_display_recency_expires_without_mutating_incident():
+    from incidents.incident_fusion import display_active
+    inc = physical()
+    assert display_active(inc, 7870)
+    assert not display_active(inc, 7890)
+    assert not display_active(inc, 7800)
+    assert inc.active

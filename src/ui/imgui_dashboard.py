@@ -1027,7 +1027,7 @@ class ImGuiDashboard:
         imgui.same_line()
         imgui.text("  ")
         imgui.same_line()
-        status_labels = ["Todos", "Activos", "Recientes 30s"]
+        status_labels = ["Todos", "Recientes activos", "Recientes 30s"]
         if imgui.begin_combo("##status_filter", status_labels[self._incident_filter]):
             for idx, sl in enumerate(status_labels):
                 if imgui.selectable(f"{sl}##sf{idx}", self._incident_filter == idx)[0]:
@@ -1042,7 +1042,7 @@ class ImGuiDashboard:
             elif not st.sm_ok:
                 imgui.text_disabled("Shared memory desconectada: sin telemetria")
             else:
-                imgui.text_disabled("Esperando fase verde (solo durante carrera)")
+                imgui.text_disabled("Esperando contactos o telemetria de sesion en fase verde")
             return
 
         session_time = st.session_time
@@ -1051,7 +1051,8 @@ class ImGuiDashboard:
             sev = int(getattr(inc, "severity", 0) or 0)
             if not getattr(inc, "native_unverified", False) and (not (0 <= sev < 4) or not self._sev_mask[sev]):
                 continue
-            if self._incident_filter == 1 and not getattr(inc, "active", False):
+            from incidents.incident_fusion import display_active
+            if self._incident_filter == 1 and not display_active(inc, session_time):
                 continue
             if self._incident_filter == 2 and getattr(inc, "native_unverified", False):
                 continue  # Native clock is not yet validated.
@@ -1062,13 +1063,13 @@ class ImGuiDashboard:
         flags = imgui.TableFlags_.row_bg | imgui.TableFlags_.borders_outer_v | imgui.TableFlags_.resizable
         if not imgui.begin_table("##inc_table", 7, flags):
             return
-        imgui.table_setup_column("Time")
-        imgui.table_setup_column("Type")
-        imgui.table_setup_column("#")
-        imgui.table_setup_column("Driver")
+        imgui.table_setup_column("Time", imgui.TableColumnFlags_.width_fixed, 78)
+        imgui.table_setup_column("Type", imgui.TableColumnFlags_.width_fixed, 105)
+        imgui.table_setup_column("#", imgui.TableColumnFlags_.width_fixed, 35)
+        imgui.table_setup_column("Driver", imgui.TableColumnFlags_.width_fixed, 145)
         imgui.table_setup_column("Description", imgui.TableColumnFlags_.width_stretch)
-        imgui.table_setup_column("Status")
-        imgui.table_setup_column("")
+        imgui.table_setup_column("Status", imgui.TableColumnFlags_.width_fixed, 65)
+        imgui.table_setup_column("", imgui.TableColumnFlags_.width_fixed, 80)
         imgui.table_headers_row()
 
         for idx, inc in enumerate(filtered):
@@ -1099,13 +1100,15 @@ class ImGuiDashboard:
             imgui.text(driver)
             imgui.table_set_column_index(4)
             desc = getattr(inc, "description", "") or ""
-            if getattr(inc, "native_confirmed", False):
+            if getattr(inc, "native_promoted", False):
+                desc = "[REST+damage] " + desc
+            elif getattr(inc, "native_confirmed", False):
                 desc = "[REST+SHM] " + desc
-            imgui.text(desc[:80])
+            imgui.text_wrapped(desc)
             imgui.table_set_column_index(5)
-            active = getattr(inc, "active", False)
+            active = display_active(inc, session_time)
             status_color = (0.30, 0.95, 0.50, 1.0) if active else (0.55, 0.60, 0.68, 1.0)
-            imgui.text_colored(status_color, "Active" if active else "Closed")
+            imgui.text_colored(status_color, "Recent" if active else "Recorded")
             imgui.table_set_column_index(6)
             imgui.push_id(f"rep{idx}")
             if getattr(inc, "native_unverified", False):

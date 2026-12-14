@@ -57,3 +57,11 @@ def extend_contact(rows, contact, generation, group):
             rows[i] = replace(row, native_last_et=contact.et, description=description)
             return True
     return False
+
+
+def display_active(incident, session_time):
+    """Display recency, not a claim that the vehicle is still crashing."""
+    if not incident.active or not math.isfinite(session_time):
+        return False
+    last = max(incident.game_time, incident.native_last_et)
+    return math.isfinite(last) and 0 <= session_time-last <= 10.0
