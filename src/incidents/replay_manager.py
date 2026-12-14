@@ -598,7 +598,7 @@ class ReplayManager:
                     if not self._ctrl("focus_driver", self._current_event.driver_id):
                         self._replay_retry_count += 1
                         if self._replay_retry_count >= MAX_REPLAY_RETRIES:
-                            self._diag("focus_verification_failed", stage="startup", observed_slot=focused)
+                            self._diag("focus_verification_failed", stage="focus_command", observed_slot=None)
                             self._abort_startup()
                         else:
                             self._timer = 0.0
@@ -628,6 +628,7 @@ class ReplayManager:
                     if focused != requested:
                         self._replay_retry_count += 1
                         if self._replay_retry_count >= MAX_REPLAY_RETRIES:
+                            self._diag("focus_verification_failed", stage="startup", observed_slot=focused)
                             self._abort_startup()
                         else:
                             self._set_state(ReplayState.FOCUSING)
