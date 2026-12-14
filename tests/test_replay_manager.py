@@ -713,3 +713,19 @@ def test_reciprocal_native_evidence_prefers_higher_priority_pending_target():
             game_time=100,target_generation=1,requires_recorded_target=True,
             priority=priority))
     assert [e.driver_id for e in m.get_queue()]==[8]
+
+
+def test_narrator_native_automatic_replay_with_zero_id():
+    import time
+    from incidents.models import Incident, IncidentType
+    mgr = ReplayManager()
+    inc = Incident(type=IncidentType.ACCIDENT, driver_id=7, driver_name="Driver",
+                   game_time=100, severity=Severity.MODERATE, native_promoted=True)
+    mgr._current_event = ReplayIncidentEvent.from_incident(inc, "Driver")
+    mgr._state = ReplayState.PLAYING
+    mgr._last_status = True
+    mgr._last_status_observed = time.monotonic()
+    result = mgr.narrator_replay_snapshot()
+    assert result["kind"] == "incident"
+    assert result["driver_name"] == "Driver"
+    assert result["severity"] == "MODERATE" and result["severity_estimated"]

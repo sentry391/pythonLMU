@@ -53,6 +53,8 @@ class ReplayIncidentEvent:
     involved_drivers: tuple = ()
     target_generation: Optional[int] = None
     requires_recorded_target: bool = False
+    severity_estimated: bool = False
+    automatic_incident: bool = False
 
     @classmethod
     def from_incident(cls, incident, driver_name=''):
@@ -76,7 +78,8 @@ class ReplayIncidentEvent:
                    incident_id=incident.id, severity_name=incident.severity.name,
                    involved_drivers=tuple(incident.involved_drivers),
                    target_generation=getattr(incident, 'replay_generation', None),
-                   requires_recorded_target=True)
+                   requires_recorded_target=True, automatic_incident=True,
+                   severity_estimated=getattr(incident, 'native_promoted', False))
 
 
 # Callbacks invoked by the state machine to control the actual game.
@@ -207,9 +210,13 @@ class ReplayManager:
         state = self._state
         if state == ReplayState.PLAYING:
             event = self._current_event
-            payload = {"kind": "incident" if event.incident_id > 0 else "manual",
-                       "driver_name": event.driver_name if event.incident_id > 0 else "",
-                       "event_time": event.game_time if event.incident_id > 0 else None}
+            incident = event.automatic_incident or event.incident_id > 0
+            payload = {"kind": "incident" if incident else "manual",
+                       "driver_name": event.driver_name if incident else "",
+                       "event_time": event.game_time if incident else None}
+            if incident and event.severity_name in ("LIGHT", "MODERATE", "SEVERE", "CRITICAL"):
+                payload["severity"] = event.severity_name
+                payload["severity_estimated"] = event.severity_estimated
             if self._state != state or self._current_event is not event:
                 return None
         elif state in (ReplayState.IDLE, ReplayState.COOLDOWN) and self._external_status is True:
