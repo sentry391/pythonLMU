@@ -37,3 +37,19 @@ def test_ambiguous_names_not_resolved():
     b = SimpleNamespace(driver_name="Damian Krueger", slot_id=3)
     assert resolve_player("Damian Krueger", [a]) == 2
     assert resolve_player("Damian Krueger", [a,b]) is None
+
+
+def test_reciprocal_contacts_group_only_same_pair():
+    tracker = NativeContactTracker()
+    rows = [SimpleNamespace(driver_name=n, slot_id=i) for i,n in enumerate(
+        ["Tim Kehlmann", "Manfrede Winkler", "Other"])]
+    tracker.ingest([], "race", rows)
+    data = [{"player":a,"contactWith":b,"et":t} for a,b,t in [
+        ("Tim Kehlmann","Manfrede Winkler",7373.95),
+        ("Manfrede Winkler","Tim Kehlmann",7374.81),
+        ("Tim Kehlmann","Manfrede Winkler",7374.91),
+        ("Manfrede Winkler","Tim Kehlmann",7377.33),
+        ("Tim Kehlmann","Other",7377.4),
+        ("Tim Kehlmann","Manfrede Winkler",7427.46)]]
+    assert [continued for _,continued in tracker.ingest(data,"race",rows)] == [
+        False, True, True, True, False, False]

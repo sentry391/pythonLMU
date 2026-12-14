@@ -579,7 +579,7 @@ class BroadcastBackend:
             self.last_impact_text = status
             self.last_status = status
 
-    def _on_native_contact(self, contact, continued, slot, generation):
+    def _on_native_contact(self, contact, continued, slot, generation, group):
         """Show native evidence without assigning severity or enabling replay."""
         from incidents.models import Incident
         if self.race_data.control_generation() != generation:
@@ -587,15 +587,17 @@ class BroadcastBackend:
         with self._incidents_lock:
             if continued:
                 for incident in reversed(self._incidents):
-                    if (incident.native_unverified and incident.driver_name == contact.player
+                    if (incident.native_unverified and incident.native_group == group
                             and incident.replay_generation == generation):
-                        incident.description = "LMU: multiple contacts (severity unverified)"
+                        incident.native_last_et = max(incident.native_last_et, contact.et)
+                        incident.description = f"LMU: {contact.player} / {contact.contact_with} (multiple contacts; unverified)"
                         return
             self._incidents.append(Incident(
                 type=IncidentType.IMPACT, driver_id=slot if slot is not None else -1,
                 driver_name=contact.player, game_time=contact.et,
                 description=f"LMU: {contact.contact_with} (severity unverified)",
-                active=False, replay_generation=generation, native_unverified=True))
+                active=False, replay_generation=generation, native_unverified=True,
+                native_group=group, native_last_et=contact.et))
             if len(self._incidents) > 50:
                 del self._incidents[:-50]
 

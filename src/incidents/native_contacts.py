@@ -47,7 +47,7 @@ class NativeContactTracker:
         self._last = {}
         self._ready = False
 
-    def ingest(self, payload, session_key):
+    def ingest(self, payload, session_key, standings=()):
         contacts = parse_contacts(payload)
         if contacts is None or session_key is None:
             return []
@@ -62,10 +62,11 @@ class NativeContactTracker:
             if c.key in self._seen:
                 continue
             self._seen.add(c.key)
-            previous = self._last.get(c.player)
+            group = contact_group(c, standings)
+            previous = self._last.get(group)
             continuation = previous is not None and 0 <= c.et - previous.et <= self.gap_seconds
             if previous is None or c.et >= previous.et:
-                self._last[c.player] = c
+                self._last[group] = c
             updates.append((c, continuation))
         return updates
 
@@ -77,3 +78,12 @@ def resolve_player(player, standings):
                and r.driver_name.strip().casefold() == player.strip().casefold()
                and not getattr(r, "disconnected", False)}
     return next(iter(matches)) if len(matches) == 1 else None
+
+
+def contact_group(contact, standings):
+    """Reciprocal named contacts share a key only with uniquely resolved cars."""
+    player = resolve_player(contact.player, standings)
+    other = resolve_player(contact.contact_with, standings)
+    if player is not None and other is not None and player != other:
+        return ("pair", *sorted((player, other)))
+    return ("single", contact.player.casefold(), contact.contact_with.casefold())

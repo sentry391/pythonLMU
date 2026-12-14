@@ -1,7 +1,7 @@
 """Isolated native contact diagnostics; never commands the simulator."""
 import threading
 import time
-from incidents.native_contacts import NativeContactTracker, resolve_player
+from incidents.native_contacts import NativeContactTracker, resolve_player, contact_group
 from incidents.diagnostics import shared_diagnostics
 
 class NativeContactMonitor:
@@ -55,7 +55,7 @@ class NativeContactMonitor:
         self._status("available", count=len(contacts), generation=generation)
         _, _, session, rows = current
         key = (generation, session.session, session.track_name)
-        for contact, continued in self.tracker.ingest(payload, key):
+        for contact, continued in self.tracker.ingest(payload, key, rows):
             slot = resolve_player(contact.player, rows)
             shared_diagnostics().record("native_contact_observed", player=contact.player,
                 contact_with=contact.contact_with, et=contact.et, slot=slot,
@@ -64,7 +64,8 @@ class NativeContactMonitor:
                 time_delta=session.current_event_time-contact.et,
                 replay_enabled=False)
             if self.on_contact is not None and not self.stop_event.is_set():
-                self.on_contact(contact, continued, slot, generation)
+                self.on_contact(contact, continued, slot, generation,
+                                contact_group(contact, rows))
 
     def _run(self):
         while not self.stop_event.is_set():

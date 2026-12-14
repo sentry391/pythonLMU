@@ -268,6 +268,8 @@ class Incident:
     replay_generation: Optional[int] = None
     # Native contact evidence is not a classified accident or replay target.
     native_unverified: bool = False
+    native_group: tuple = ()
+    native_last_et: float = 0.0
 
     @property
     def type_str(self) -> str:
