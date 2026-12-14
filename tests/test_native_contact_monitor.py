@@ -58,3 +58,48 @@ def test_delayed_evaluation_waits_for_post_contact_window():
         assert len(calls)==1
         assert calls[0].kwargs["consequence"]=="physical_damage"
         assert not calls[0].kwargs["replay_enabled"]
+
+
+def test_pair_evaluates_both_participants_without_promoting_other():
+    client, race, evidence, display, promote = Mock(), Mock(), Mock(), Mock(), Mock()
+    session = SimpleNamespace(session="RACE", track_name="Spa", current_event_time=100.0)
+    race.get_narrator_snapshot.return_value = (1, 0.1, session, [
+        SimpleNamespace(driver_name="Driver", slot_id=7),
+        SimpleNamespace(driver_name="Other", slot_id=8)])
+    monitor = NativeContactMonitor(client, race, lambda: True, evidence=evidence,
+                                   on_evaluation=display, on_accident=promote)
+    evidence.assess.side_effect = lambda slot, name, et: {
+        "status":"observed", "contact_et":et, "before_et":et-.2,
+        "after_et":et+2.8, "new_body_damage":slot==8}
+    client.get_native_incidents.return_value = []
+    monitor.poll()
+    client.get_native_incidents.return_value = [
+        {"player":"Driver","contactWith":"Other","et":100.0}]
+    monitor.poll()
+    session.current_event_time=103.0
+    with patch("services.native_contact_monitor.shared_diagnostics") as diagnostics:
+        monitor.poll()
+        records=[c for c in diagnostics.return_value.record.call_args_list
+                 if c.args == ("native_contact_evaluated",)]
+        assert len(records)==1
+        assert records[0].kwargs["other_slot"]==8
+        assert records[0].kwargs["other_consequence"]=="physical_damage"
+    assert [c.args[-1] for c in display.call_args_list] == [
+        "no_strong_evidence", "physical_damage"]
+    promote.assert_not_called()
+
+
+def test_skipped_contact_notifies_display_after_contact_is_created():
+    client, race, evidence, callbacks = Mock(), Mock(), Mock(), Mock()
+    session = SimpleNamespace(session="RACE", track_name="Spa", current_event_time=100.0)
+    race.get_narrator_snapshot.return_value = (1, 0.1, session, [
+        SimpleNamespace(driver_name="Driver", slot_id=7)])
+    monitor = NativeContactMonitor(client, race, lambda: True, evidence=evidence,
+                                   on_contact=callbacks.contact, on_evaluation=callbacks.evaluation)
+    client.get_native_incidents.return_value=[]
+    monitor.poll()
+    client.get_native_incidents.return_value=[
+        {"player":"Driver","contactWith":"Immovable","et":80.0}]
+    monitor.poll()
+    assert [c[0] for c in callbacks.mock_calls] == ["contact", "evaluation"]
+    assert callbacks.evaluation.call_args.args[-1]=="unknown"

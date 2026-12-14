@@ -48,8 +48,8 @@ class NativeContactMonitor:
     def poll(self):
         frame = self.race_data.get_narrator_snapshot()
         if frame is None or not self.live_allowed():
-            for contact, slot, _ in self._pending:
-                self._evaluation_skipped(contact, slot, self._pending_generation, "live_unavailable")
+            for contact, slot, _, group in self._pending:
+                self._evaluation_skipped(contact, slot, self._pending_generation, "live_unavailable", group)
             self._pending.clear()
             self._status("waiting_live")
             return
@@ -79,62 +79,76 @@ class NativeContactMonitor:
                 replay_enabled=False,
                 physical_evidence=self.evidence.assess(slot, contact.player, contact.et)
                 if self.evidence is not None else None)
+            group = contact_group(contact, rows)
+            if self.on_contact is not None and not self.stop_event.is_set():
+                self.on_contact(contact, continued, slot, generation, group)
             if self.evidence is not None and slot is not None:
                 if -2.0 <= session.current_event_time-contact.et <= 8.0:
-                    self._pending.append((contact, slot, time.monotonic()))
+                    self._pending.append((contact, slot, time.monotonic(), contact_group(contact, rows)))
                     if len(self._pending) > 256:
-                        old, old_slot, _ = self._pending.pop(0)
-                        self._evaluation_skipped(old, old_slot, generation, "queue_capacity")
+                        old, old_slot, _, old_group = self._pending.pop(0)
+                        self._evaluation_skipped(old, old_slot, generation, "queue_capacity", old_group)
                 else:
-                    self._evaluation_skipped(contact, slot, generation, "outside_time_window")
+                    self._evaluation_skipped(contact, slot, generation, "outside_time_window", group)
             else:
                 self._evaluation_skipped(contact, slot, generation,
-                    "unresolved_driver" if slot is None else "evidence_unavailable")
-            if self.on_contact is not None and not self.stop_event.is_set():
-                self.on_contact(contact, continued, slot, generation,
-                                contact_group(contact, rows))
+                    "unresolved_driver" if slot is None else "evidence_unavailable", group)
 
-    def _evaluation_skipped(self, contact, slot, generation, reason):
+    def _evaluation_skipped(self, contact, slot, generation, reason, group):
         shared_diagnostics().record("native_contact_evaluation_skipped", player=contact.player,
             contact_with=contact.contact_with, et=contact.et, slot=slot,
             generation=generation, reason=reason)
+        if self.on_evaluation is not None and not self.stop_event.is_set():
+            self.on_evaluation(contact, generation, group, "unknown")
 
     def _finish_evidence(self, generation, session, rows):
         if self._pending_generation != generation:
-            for contact, slot, _ in self._pending:
-                self._evaluation_skipped(contact, slot, self._pending_generation, "session_changed")
+            for contact, slot, _, group in self._pending:
+                self._evaluation_skipped(contact, slot, self._pending_generation, "session_changed", group)
             self._pending.clear()
             self._pending_generation = generation
             self._promoted.clear()
         pending = self._pending
         self._pending = []
-        for contact, slot, started in pending:
+        for contact, slot, started, group in pending:
             if resolve_player(contact.player, rows) != slot:
-                self._evaluation_skipped(contact, slot, generation, "identity_changed")
+                self._evaluation_skipped(contact, slot, generation, "identity_changed", group)
                 continue
             age = time.monotonic() - started
             if age > 10:
                 shared_diagnostics().record("native_contact_evaluated", player=contact.player,
                     et=contact.et, slot=slot, generation=generation, status="expired")
+                self._evaluation_skipped(contact, slot, generation, "expired", group)
                 continue
             if session.current_event_time < contact.et + 3.0:
-                self._pending.append((contact, slot, started))
+                self._pending.append((contact, slot, started, group))
                 continue
             result = self.evidence.assess(slot, contact.player, contact.et)
             from incidents.contact_evidence import assess_consequences
-            if assess_consequences(result) == "unknown" and age < 6:
-                self._pending.append((contact, slot, started))
+            # Reuse the same contact timestamp for the other named participant,
+            # but only if both identities still resolve to the original pair.
+            other_slot = resolve_player(contact.contact_with, rows)
+            other_result = None
+            if (group[0] == "pair" and other_slot is not None and other_slot != slot
+                    and contact_group(contact, rows) == group):
+                other_result = self.evidence.assess(other_slot, contact.contact_with, contact.et)
+            other_consequence = assess_consequences(other_result) if other_result is not None else None
+            if (assess_consequences(result) == "unknown" or other_consequence == "unknown") and age < 6:
+                self._pending.append((contact, slot, started, group))
                 continue
             consequence = assess_consequences(result)
             shared_diagnostics().record("native_contact_evaluated", player=contact.player,
                 contact_with=contact.contact_with, et=contact.et, slot=slot,
                 generation=generation, physical_evidence=result,
-                consequence=consequence, replay_enabled=False)
+                consequence=consequence, replay_enabled=False,
+                other_slot=other_slot if other_result is not None else None,
+                other_physical_evidence=other_result, other_consequence=other_consequence)
             if self.on_evaluation is not None and not self.stop_event.is_set():
-                self.on_evaluation(contact, generation, contact_group(contact, rows), consequence)
+                self.on_evaluation(contact, generation, group, consequence)
+                if other_consequence is not None:
+                    self.on_evaluation(contact, generation, group, other_consequence)
             if self.on_accident is not None and not self.stop_event.is_set() and self.live_allowed():
                 from incidents.native_promotion import build_native_accident
-                group = contact_group(contact, rows)
                 incident = build_native_accident(contact, slot, generation, group, result,
                                                  session.current_event_time)
                 if incident is not None:
