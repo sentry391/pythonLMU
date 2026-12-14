@@ -141,7 +141,10 @@ class IncidentDetector:
                 for det in self._detectors:
                     det.reset_driver(d.id)
                 continue
-            hist = self._history.setdefault(d.id, CarHistory())
+            hist = self._history.get(d.id)
+            if hist is None:
+                hist = CarHistory()
+                self._history[d.id] = hist
 
             hist.snapshots.append(Snapshot(state.game_time, d.speed, d.position, d.gap_leader))
             if len(hist.snapshots) > 20:

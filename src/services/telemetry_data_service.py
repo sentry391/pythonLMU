@@ -207,12 +207,10 @@ class TelemetryDataService:
         while self._running:
             try:
                 started = time.thread_time()
-                rt_data = self._reader.get_realtime_data()
-                if rt_data:
-                    self._process_telemetry(rt_data)
-
-                # Run the incident engine on the full game state. It replaces
-                # the legacy raw check_impacts() heuristic.
+                # The full game state already reads telemetry and scoring and
+                # refreshes the reader's caches. The legacy player-only read
+                # fed an empty hook and could reparse all telemetry on cache miss.
+                # Explicit get_current_telemetry() remains available to callers.
                 game_state = self._reader.get_game_state()
                 read_finished = time.thread_time()
                 if game_state is not None:

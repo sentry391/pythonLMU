@@ -1689,10 +1689,11 @@ class LMUSharedMemoryReader:
             if d is not None:
                 drivers.append(d)
 
-        # Class positions and slot resets
+        # Sort each category once, not once per driver. Preserve stable
+        # input order for tied and unclassified positions.
+        self._assign_class_positions(drivers)
         resets = []
         for d in drivers:
-            d.position_class = self._class_position(d, drivers)
             identity = self._slot_identity.get(d.id)
             if identity is not None and identity != d.name:
                 resets.append(d.id)
@@ -1869,6 +1870,16 @@ class LMUSharedMemoryReader:
         if "GTE" in upper or "LMGTE" in upper:
             return Category.LMGTE
         return Category.UNKNOWN
+
+    @staticmethod
+    def _assign_class_positions(drivers: List[DriverInfo]) -> None:
+        groups = {}
+        for driver in drivers:
+            groups.setdefault(driver.category, []).append(driver)
+        for group in groups.values():
+            group.sort(key=lambda x: (x.position <= 0, x.position))
+            for rank, driver in enumerate(group, 1):
+                driver.position_class = rank
 
     @staticmethod
     def _class_position(d: DriverInfo, drivers: List[DriverInfo]) -> int:
