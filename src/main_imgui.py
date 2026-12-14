@@ -617,15 +617,16 @@ class BroadcastBackend:
                 description=f"LMU: {contact.contact_with} (severity unverified)",
                 active=False, replay_generation=generation, native_unverified=True,
                 native_group=group, native_last_et=contact.et))
-            if len(self._incidents) > 50:
-                del self._incidents[:-50]
+            from incidents.incident_fusion import trim_incident_history
+            trim_incident_history(self._incidents)
 
     def _on_native_evaluation(self, contact, generation, group, consequence):
-        from incidents.incident_fusion import apply_contact_evaluation
+        from incidents.incident_fusion import apply_contact_evaluation, trim_incident_history
         if self.race_data.control_generation() != generation:
             return
         with self._incidents_lock:
             apply_contact_evaluation(self._incidents, contact, generation, group, consequence)
+            trim_incident_history(self._incidents)
 
     def _narrator_incident_snapshot(self):
         from copy import deepcopy
@@ -645,8 +646,8 @@ class BroadcastBackend:
                    for row in self._incidents):
                 return
             add_incident(self._incidents, incident)
-            if len(self._incidents) > 50:
-                del self._incidents[:-50]
+            from incidents.incident_fusion import trim_incident_history
+            trim_incident_history(self._incidents)
         self._queue_replay(incident)
 
     def _on_incident_detected(self, incident):
@@ -657,8 +658,8 @@ class BroadcastBackend:
             from incidents.incident_fusion import add_incident
             with self._incidents_lock:
                 add_incident(self._incidents, incident)
-                if len(self._incidents) > 50:
-                    del self._incidents[:-50]
+                from incidents.incident_fusion import trim_incident_history
+                trim_incident_history(self._incidents)
             # Queue the replay first, then build the status text (best-effort) so
             # a formatting failure can never swallow the accident.
             inc_type = getattr(incident, "type", IncidentType.UNKNOWN)
@@ -1463,11 +1464,14 @@ class BroadcastBackend:
                             if accepted else "Replay no disponible; comprueba el estado")
 
     def force_replay_last(self):
+        from incidents.incident_fusion import editorial_candidate
         with self._incidents_lock:
-            if self._incidents:
-                self.replay_incident(self._incidents[-1])
-            else:
-                self.last_status = "No hay incidentes para reproducir"
+            incident = next((row for row in reversed(self._incidents)
+                             if editorial_candidate(row)), None)
+        if incident is not None:
+            self.replay_incident(incident)
+        else:
+            self.last_status = "No hay incidentes relevantes para reproducir"
 
     def clear_incidents(self):
         with self._incidents_lock:

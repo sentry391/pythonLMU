@@ -81,6 +81,7 @@ class ImGuiDashboard:
         self._tyre_slot = 0
         self._sev_mask = visual["incident_severity_filter"]
         self._incident_filter = visual["incident_status_filter"]
+        self._show_technical_contacts = False
         self._fav_clear_pressed = False
 
     # ------------------------------------------------------------------ run
@@ -1069,9 +1070,18 @@ class ImGuiDashboard:
                 imgui.text_disabled("Esperando contactos o telemetria de sesion en fase verde")
             return
 
+        from incidents.incident_fusion import editorial_candidate
+        hidden = sum(not editorial_candidate(inc) for inc in st.incidents)
+        changed, show = imgui.checkbox("Mostrar contactos tecnicos", self._show_technical_contacts)
+        if changed:
+            self._show_technical_contacts = show
+        if not self._show_technical_contacts:
+            imgui.text_disabled(f"Contactos tecnicos ocultos: {hidden}")
         session_time = st.session_time
         filtered = []
         for inc in reversed(st.incidents):
+            if not self._show_technical_contacts and not editorial_candidate(inc):
+                continue
             sev = int(getattr(inc, "severity", 0) or 0)
             if not getattr(inc, "native_unverified", False) and (not (0 <= sev < 4) or not self._sev_mask[sev]):
                 continue
@@ -1084,6 +1094,9 @@ class ImGuiDashboard:
                 continue
             filtered.append(inc)
 
+        if not filtered:
+            imgui.text_disabled("No hay incidentes relevantes para este filtro")
+            return
         flags = imgui.TableFlags_.row_bg | imgui.TableFlags_.borders_outer_v | imgui.TableFlags_.resizable
         if not imgui.begin_table("##inc_table", 7, flags):
             return

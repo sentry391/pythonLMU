@@ -95,3 +95,27 @@ def contact_evaluation_label(incident):
             "no_strong_evidence": "Evaluated", "large_speed_loss": "Speed loss",
             "speed_loss_with_spin": "Spin candidate",
             "physical_damage": "Damage observed"}.get(incident.native_evaluation, "Unverified")
+
+
+def editorial_candidate(incident):
+    """Display candidates only. A raw contact is not a broadcast incident."""
+    if incident.native_unverified:
+        return incident.native_evaluation in ("physical_damage", "speed_loss_with_spin")
+    return True
+
+
+def trim_incident_history(rows, editorial_limit=50, technical_limit=150):
+    """Independent quotas: minor contacts cannot evict useful incidents."""
+    editorial = technical = 0
+    kept = []
+    for row in reversed(rows):
+        if editorial_candidate(row):
+            if editorial >= editorial_limit:
+                continue
+            editorial += 1
+        else:
+            if technical >= technical_limit:
+                continue
+            technical += 1
+        kept.append(row)
+    rows[:] = reversed(kept)
