@@ -598,6 +598,7 @@ class ReplayManager:
                     if not self._ctrl("focus_driver", self._current_event.driver_id):
                         self._replay_retry_count += 1
                         if self._replay_retry_count >= MAX_REPLAY_RETRIES:
+                            self._diag("focus_verification_failed", stage="startup", observed_slot=focused)
                             self._abort_startup()
                         else:
                             self._timer = 0.0
@@ -624,7 +625,7 @@ class ReplayManager:
                 if requested >= 0:
                     self._diag("focus_verification", requested_slot=requested,
                                observed_slot=focused, stage="startup")
-                    if focused is not None and focused != requested:
+                    if focused != requested:
                         self._replay_retry_count += 1
                         if self._replay_retry_count >= MAX_REPLAY_RETRIES:
                             self._abort_startup()
@@ -651,12 +652,17 @@ class ReplayManager:
                     focused = self._read_replay_focus()
                     if focused == self._current_event.driver_id:
                         self._replay_retry_count = 0
-                    if focused is not None and focused != self._current_event.driver_id:
+                    if focused != self._current_event.driver_id:
                         self._diag("focus_verification", requested_slot=self._current_event.driver_id,
                                    observed_slot=focused, stage="playing")
                         self._replay_retry_count += 1
                         if self._replay_retry_count >= MAX_REPLAY_RETRIES:
+                            self._diag("focus_verification_failed", stage="playing", observed_slot=focused)
                             self._return_to_live()
+                            return
+                        # Unknown focus may be a transient REST failure. Do not
+                        # issue camera commands blindly; bound the verification retries.
+                        if focused is None:
                             return
                         if not self._ctrl("focus_driver", self._current_event.driver_id):
                             self._return_to_live()

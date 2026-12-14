@@ -36,6 +36,9 @@ class FakeController(ReplayController):
         self.cameras.append((camera_id, driver_id))
         return True
 
+    def get_focused_driver(self):
+        return self.focus[-1] if self.focus else None
+
 
 class FakeAutopilot:
     def __init__(self):
@@ -729,3 +732,31 @@ def test_narrator_native_automatic_replay_with_zero_id():
     assert result["kind"] == "incident"
     assert result["driver_name"] == "Driver"
     assert result["severity"] == "MODERATE" and result["severity_estimated"]
+
+
+def test_unknown_startup_focus_aborts_and_restores_live():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    ctrl.get_focused_driver = lambda: None
+    dap = FakeAutopilot()
+    mgr.set_controller(ctrl)
+    mgr.set_autopilots(dap)
+    mgr.trigger_manual_replay(10, driver_id=3)
+    _run(mgr, ctrl, 6)
+    assert len(ctrl.focus) == MAX_REPLAY_RETRIES
+    assert mgr.get_state() == ReplayState.COOLDOWN
+    assert not ctrl.replay_active and dap.active
+
+
+def test_unknown_playing_focus_aborts_without_blind_camera_commands():
+    mgr = ReplayManager()
+    ctrl = FakeController()
+    mgr.set_controller(ctrl)
+    mgr.trigger_manual_replay(20, driver_id=3)
+    _run(mgr, ctrl, 2)
+    assert mgr.is_playing_replay()
+    ctrl.get_focused_driver = lambda: None
+    _run(mgr, ctrl, 8)
+    assert mgr.get_state() == ReplayState.COOLDOWN
+    assert len(ctrl.focus) == len(ctrl.cameras) == 1
+    assert not ctrl.replay_active
