@@ -897,6 +897,30 @@ class ImGuiDashboard:
             self.b.set_overlay_position("pos_y", v)
         imgui.separator()
         imgui.text_disabled("El indicador DIRECTO/REPETICION se muestra en la cabecera.")
+        imgui.separator()
+        self._panel_narrator()
+
+    def _panel_narrator(self):
+        imgui.text_colored((0.35, 0.80, 1.0, 1.0), "NarradorLMU")
+        status, error = self.b.narrator_status()
+        labels = {"active": "Activo", "inactive": "Desactivado",
+                  "starting": "Iniciando...", "stopping": "Deteniendo...",
+                  "error": "Error"}
+        imgui.text("Estado: " + labels.get(status, status))
+        if status in ("starting", "stopping"):
+            imgui.text_disabled("Transicion en curso")
+        elif status == "active":
+            if imgui.button("Desactivar narrador"):
+                self.b.set_narrator_enabled(False)
+        elif status == "error":
+            if imgui.button("Restablecer narrador"):
+                self.b.set_narrator_enabled(False)
+        else:
+            if imgui.button("Activar narrador"):
+                self.b.set_narrator_enabled(True)
+        if error:
+            imgui.text_wrapped(error)
+        imgui.text("OBS: http://127.0.0.1:8765/overlay")
 
     def _panel_feedback(self):
         self._refresh()

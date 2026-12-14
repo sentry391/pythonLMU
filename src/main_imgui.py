@@ -540,6 +540,15 @@ class BroadcastBackend:
             pass
         logger.info("[Backend] Stopped")
 
+    def narrator_status(self):
+        return self.embedded_narrator.snapshot()
+
+    def set_narrator_enabled(self, enabled):
+        if self._mock:
+            return False
+        return self.embedded_narrator.request_enabled(
+            self.overlay_server.narrator_provider, bool(enabled))
+
     def _init_websocket(self):
         if not WEBSOCKET_AVAILABLE:
             return
