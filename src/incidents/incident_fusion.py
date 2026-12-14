@@ -65,3 +65,33 @@ def display_active(incident, session_time):
         return False
     last = max(incident.game_time, incident.native_last_et)
     return math.isfinite(last) and 0 <= session_time-last <= 10.0
+
+
+# Strongest observed consequence wins within a grouped contact episode.
+_EVALUATION_RANK = {"pending": 0, "unknown": 1, "no_strong_evidence": 2,
+                    "large_speed_loss": 3, "speed_loss_with_spin": 4,
+                    "physical_damage": 5}
+
+
+def apply_contact_evaluation(rows, contact, generation, group, consequence):
+    """Update display metadata only, never promote a replay target."""
+    if consequence not in _EVALUATION_RANK or not group or generation is None:
+        return False
+    matches = [i for i, row in enumerate(rows)
+               if row.native_unverified and row.replay_generation == generation
+               and row.native_group == group
+               and row.game_time <= contact.et <= row.native_last_et]
+    if len(matches) != 1:
+        return False
+    i = matches[0]
+    row = rows[i]
+    if _EVALUATION_RANK[consequence] >= _EVALUATION_RANK.get(row.native_evaluation, 0):
+        rows[i] = replace(row, native_evaluation=consequence)
+    return True
+
+
+def contact_evaluation_label(incident):
+    return {"pending": "Pending", "unknown": "Unverified",
+            "no_strong_evidence": "Evaluated", "large_speed_loss": "Speed loss",
+            "speed_loss_with_spin": "Spin candidate",
+            "physical_damage": "Damage observed"}.get(incident.native_evaluation, "Unverified")

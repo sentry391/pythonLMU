@@ -5,7 +5,7 @@ from incidents.native_contacts import NativeContactTracker, resolve_player, cont
 from incidents.diagnostics import shared_diagnostics
 
 class NativeContactMonitor:
-    def __init__(self, client, race_data, live_allowed, interval=1.0, on_contact=None, evidence=None, on_accident=None):
+    def __init__(self, client, race_data, live_allowed, interval=1.0, on_contact=None, evidence=None, on_accident=None, on_evaluation=None):
         self.client = client
         self.race_data = race_data
         self.live_allowed = live_allowed
@@ -13,6 +13,7 @@ class NativeContactMonitor:
         self.on_contact = on_contact
         self.evidence = evidence
         self.on_accident = on_accident
+        self.on_evaluation = on_evaluation
         self.tracker = NativeContactTracker()
         self.stop_event = threading.Event()
         self.worker = None
@@ -124,10 +125,13 @@ class NativeContactMonitor:
             if assess_consequences(result) == "unknown" and age < 6:
                 self._pending.append((contact, slot, started))
                 continue
+            consequence = assess_consequences(result)
             shared_diagnostics().record("native_contact_evaluated", player=contact.player,
                 contact_with=contact.contact_with, et=contact.et, slot=slot,
                 generation=generation, physical_evidence=result,
-                consequence=assess_consequences(result), replay_enabled=False)
+                consequence=consequence, replay_enabled=False)
+            if self.on_evaluation is not None and not self.stop_event.is_set():
+                self.on_evaluation(contact, generation, contact_group(contact, rows), consequence)
             if self.on_accident is not None and not self.stop_event.is_set() and self.live_allowed():
                 from incidents.native_promotion import build_native_accident
                 group = contact_group(contact, rows)

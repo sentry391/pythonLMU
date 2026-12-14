@@ -153,7 +153,8 @@ class BroadcastBackend:
                 self.replay_manager.live_detection_allowed,
                 on_contact=self._on_native_contact,
                 evidence=self.telemetry.contact_evidence,
-                on_accident=self._on_native_accident)
+                on_accident=self._on_native_accident,
+                on_evaluation=self._on_native_evaluation)
         if not mock:
             from services.narrator_bridge import make_narrator_provider
             self.overlay_server.narrator_provider = make_narrator_provider(
@@ -618,6 +619,13 @@ class BroadcastBackend:
                 native_group=group, native_last_et=contact.et))
             if len(self._incidents) > 50:
                 del self._incidents[:-50]
+
+    def _on_native_evaluation(self, contact, generation, group, consequence):
+        from incidents.incident_fusion import apply_contact_evaluation
+        if self.race_data.control_generation() != generation:
+            return
+        with self._incidents_lock:
+            apply_contact_evaluation(self._incidents, contact, generation, group, consequence)
 
     def _narrator_incident_snapshot(self):
         from copy import deepcopy

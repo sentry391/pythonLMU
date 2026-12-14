@@ -1128,6 +1128,8 @@ class ImGuiDashboard:
                 desc = "[REST+damage] " + desc
             elif getattr(inc, "native_confirmed", False):
                 desc = "[REST+SHM] " + desc
+            if inc.native_unverified and inc.native_evaluation == "speed_loss_with_spin":
+                desc += " [Speed loss + spin; candidate only]"
             imgui.text_wrapped(desc)
             imgui.table_set_column_index(5)
             active = display_active(inc, session_time)
@@ -1136,7 +1138,8 @@ class ImGuiDashboard:
             imgui.table_set_column_index(6)
             imgui.push_id(f"rep{idx}")
             if getattr(inc, "native_unverified", False):
-                imgui.text_disabled("Unverified")
+                from incidents.incident_fusion import contact_evaluation_label
+                imgui.text_wrapped(contact_evaluation_label(inc))
             elif imgui.small_button("REPLAY"):
                 self.b.replay_incident(inc)
             imgui.pop_id()
