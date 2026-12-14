@@ -10,9 +10,9 @@ from sharedmemory.lmu_shared_memory_reader import LMUSharedMemoryReader
 def test_class_positions_match_reference_including_ties_and_unclassified():
     rows = [
         DriverInfo(id=1, category=Category.HYPERCAR, position=5),
-        DriverInfo(id=2, category=Category.GT3, position=0),
+        DriverInfo(id=2, category=Category.LMGT3, position=0),
         DriverInfo(id=3, category=Category.HYPERCAR, position=1),
-        DriverInfo(id=4, category=Category.GT3, position=2),
+        DriverInfo(id=4, category=Category.LMGT3, position=2),
         DriverInfo(id=5, category=Category.HYPERCAR, position=5),
         DriverInfo(id=6, category=Category.UNKNOWN, position=0),
         DriverInfo(id=7, category=Category.HYPERCAR, position=0),
