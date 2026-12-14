@@ -60,6 +60,20 @@ class LmuClient:
         if previous is not None:
             logger.info(f"[LMUClient] {endpoint} recovered (additional failures: {previous[1]})")
 
+    def get_native_incidents(self):
+        """Return the unfiltered native contact list, or None on failure."""
+        try:
+            response = self._session.get(
+                f"{self.base_url}/rest/watch/getIncidentsList/0", timeout=2,
+                allow_redirects=False)
+            if response.status_code == 200:
+                payload = response.json()
+                if isinstance(payload, list):
+                    return payload
+        except Exception as exc:
+            logger.debug(f"[LMUClient] Native incidents unavailable: {exc}")
+        return None
+
     def get_session_info(self) -> Optional[SessionInfo]:
         """Get current session information"""
         try:
