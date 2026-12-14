@@ -3,7 +3,7 @@ import math
 import uuid
 
 
-def make_narrator_provider(race_data, live_allowed, replay_snapshot=None):
+def make_narrator_provider(race_data, live_allowed, replay_snapshot=None, incident_snapshot=None):
     instance = uuid.uuid4().hex
 
     def snapshot():
@@ -38,6 +38,9 @@ def make_narrator_provider(race_data, live_allowed, replay_snapshot=None):
                     and not isinstance(v, bool) and math.isfinite(v) and 0 <= v <= 1):
                 car["veFraction"] = v
             cars.append(car)
+        incidents = []
+        if incident_snapshot is not None:
+            incidents = narrator_incidents(incident_snapshot(), generation, session.current_event_time)
         if not live_allowed() or race_data.control_generation() != generation:
             return dict(result, status="not_live")
         return dict(result, status="live", generation=generation, age_s=age,
@@ -46,6 +49,35 @@ def make_narrator_provider(race_data, live_allowed, replay_snapshot=None):
                                  startEventTime=session.start_event_time,
                                  gamePhase=session.game_phase,
                                  yellowFlagState=session.yellow_flag_state),
-                    standings=cars)
+                    standings=cars, **({"incidents": incidents} if incident_snapshot is not None else {}))
 
     return snapshot
+
+
+def narrator_incidents(rows, generation, live_time):
+    """Expose recent classified accidents only; no guesses about impact units."""
+    from incidents.models import IncidentType
+    import hashlib
+    if not math.isfinite(live_time):
+        return []
+    result = []
+    for inc in rows:
+        if (inc.type != IncidentType.ACCIDENT or inc.native_unverified
+                or inc.replay_generation != generation or inc.driver_id < 0
+                or not inc.driver_name.strip() or not math.isfinite(inc.game_time)
+                or not 0 <= live_time-inc.game_time <= 30):
+            continue
+        identity = f"{generation}:{inc.driver_id}:{inc.driver_name.casefold()}:{inc.game_time:.6f}"
+        item = dict(eventId=hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24],
+                    slotId=inc.driver_id, driverName=inc.driver_name,
+                    eventTime=inc.game_time, severity=inc.severity.name,
+                    severityEstimated=inc.native_promoted,
+                    source="REST+damage" if inc.native_promoted else
+                           "REST+SHM" if inc.native_confirmed else "SHM",
+                    involvedSlots=list(inc.involved_drivers))
+        if not inc.native_promoted and math.isfinite(inc.magnitude) and inc.magnitude > 0:
+            # Only a genuine impact modifier justifies reporting raw SDK magnitude.
+            if IncidentType.IMPACT in inc.modifiers:
+                item["impactMagnitudeRaw"] = inc.magnitude
+        result.append(item)
+    return sorted(result, key=lambda x:x["eventTime"])[-20:]

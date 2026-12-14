@@ -156,7 +156,8 @@ class BroadcastBackend:
             from services.narrator_bridge import make_narrator_provider
             self.overlay_server.narrator_provider = make_narrator_provider(
                 self.race_data, self.replay_manager.narrator_live_allowed,
-                self.replay_manager.narrator_replay_snapshot)
+                self.replay_manager.narrator_replay_snapshot,
+                incident_snapshot=self._narrator_incident_snapshot)
         from autopilot.lstm_training_recorder import LSTMTrainingRecorder
         from autopilot.adaptive_worker import AdaptiveWorker
         self.adaptive_worker = AdaptiveWorker()
@@ -599,6 +600,11 @@ class BroadcastBackend:
                 native_group=group, native_last_et=contact.et))
             if len(self._incidents) > 50:
                 del self._incidents[:-50]
+
+    def _narrator_incident_snapshot(self):
+        from copy import deepcopy
+        with self._incidents_lock:
+            return deepcopy(self._incidents)
 
     def _on_native_accident(self, incident):
         if self.race_data.control_generation() != incident.replay_generation:
