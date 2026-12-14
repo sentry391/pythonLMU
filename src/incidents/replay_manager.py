@@ -147,6 +147,8 @@ class ReplayManager:
         from incidents.live_activity import LiveActivity
         self._live_activity = LiveActivity()
         self._activity_label = "unknown"
+        from incidents.replay_timeline import ReplayTimeline
+        self._timeline = ReplayTimeline()
         self._last_status = 'unset'
         self._last_status_observed = None
         self._external_status = None
@@ -589,6 +591,8 @@ class ReplayManager:
 
                 if self._controller is None or \
                         self._ctrl("set_replay_time", target_time):
+                    self._timeline.seek(target_time)
+                    self._diag("replay_seek_accepted", **self._timeline.fields())
                     self._replay_retry_count = 0
                     self._set_state(ReplayState.FOCUSING)
                 else:
@@ -653,6 +657,9 @@ class ReplayManager:
 
         elif self._state == ReplayState.PLAYING:
             self._timer += delta_time
+            if self._timeline.sample_due():
+                self._diag("replay_clock_sample", rest_session_et=state.game_time,
+                           **self._timeline.fields())
 
             # Keep the shot stable; repair focus only if the simulator reports
             # that it has actually changed. Never reissue camera commands blindly.
@@ -701,6 +708,11 @@ class ReplayManager:
             return
         old_state = self._state
         self._state = new_state
+        if new_state == ReplayState.PLAYING:
+            self._timeline.start_playing()
+            self._diag("replay_playback_started", **self._timeline.fields())
+        elif old_state == ReplayState.PLAYING:
+            self._diag("replay_playback_ended", **self._timeline.fields())
         self._diag('state_changed', previous=old_state.name, next_state=new_state.name)
         self._timer = 0.0
         if new_state in (ReplayState.PLAYING, ReplayState.RETURNING_TO_LIVE,
@@ -724,7 +736,9 @@ class ReplayManager:
             self._camera_refresh_timer = 0.0
             self._replay_verify_timer = 0.0
         self._last_defer = None
-        self._diag('replay_selected', duration=self._active_duration, lead_in=self._active_lead_in)
+        self._timeline.begin(event.game_time)
+        self._diag('replay_selected', duration=self._active_duration, lead_in=self._active_lead_in,
+                   **self._timeline.fields())
         self._set_state(ReplayState.ENTERING_REPLAY)
         try:
             self._pause_autopilots()
