@@ -1099,6 +1099,8 @@ class ImGuiDashboard:
             imgui.text(driver)
             imgui.table_set_column_index(4)
             desc = getattr(inc, "description", "") or ""
+            if getattr(inc, "native_confirmed", False):
+                desc = "[REST+SHM] " + desc
             imgui.text(desc[:80])
             imgui.table_set_column_index(5)
             active = getattr(inc, "active", False)

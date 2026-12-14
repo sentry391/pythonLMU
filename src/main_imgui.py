@@ -583,18 +583,14 @@ class BroadcastBackend:
     def _on_native_contact(self, contact, continued, slot, generation, group):
         """Show native evidence without assigning severity or enabling replay."""
         from incidents.models import Incident
+        from incidents.incident_fusion import add_incident, extend_contact
         if self.race_data.control_generation() != generation:
             return
         self.replay_manager.record_native_contact(contact, continued, slot, generation, group)
         with self._incidents_lock:
-            if continued:
-                for incident in reversed(self._incidents):
-                    if (incident.native_unverified and incident.native_group == group
-                            and incident.replay_generation == generation):
-                        incident.native_last_et = max(incident.native_last_et, contact.et)
-                        incident.description = f"LMU: {contact.player} / {contact.contact_with} (multiple contacts; unverified)"
-                        return
-            self._incidents.append(Incident(
+            if continued and extend_contact(self._incidents, contact, generation, group):
+                return
+            add_incident(self._incidents, Incident(
                 type=IncidentType.IMPACT, driver_id=slot if slot is not None else -1,
                 driver_name=contact.player, game_time=contact.et,
                 description=f"LMU: {contact.contact_with} (severity unverified)",
@@ -608,8 +604,9 @@ class BroadcastBackend:
             if not getattr(self, '_mock', False):
                 from incidents.replay_target import capture_incident_target
                 capture_incident_target(self.race_data, incident)
+            from incidents.incident_fusion import add_incident
             with self._incidents_lock:
-                self._incidents.append(incident)
+                add_incident(self._incidents, incident)
                 if len(self._incidents) > 50:
                     del self._incidents[:-50]
             # Queue the replay first, then build the status text (best-effort) so
