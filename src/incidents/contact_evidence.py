@@ -1,5 +1,6 @@
 """Bounded live physical evidence around native contact timestamps."""
 from collections import deque
+from incidents import config as C
 from dataclasses import dataclass
 import math
 import threading
@@ -18,7 +19,7 @@ class Sample:
 class ContactEvidence:
     def __init__(self):
         self._lock = threading.Lock()
-        self._frames = deque(maxlen=150)
+        self._frames = deque(maxlen=600)
         self._key = None
 
     def clear(self):
@@ -43,6 +44,8 @@ class ContactEvidence:
             if self._frames and et == self._frames[-1][1]:
                 return
             self._frames.append((time.monotonic(), et, rows))
+            while self._frames and et - self._frames[0][1] > 15.0:
+                self._frames.popleft()
 
     def assess(self, slot, name, et):
         if slot is None or not name or not math.isfinite(et):
@@ -70,7 +73,13 @@ class ContactEvidence:
                 "before_et": baseline.et, "after_et": after[-1].et,
                 "contact_et": et, "samples_before": len(before), "samples_after": len(after),
                 "history_start_et": frames[0][1], "history_end_et": frames[-1][1],
-                "max_abs_yaw": max((abs(s.yaw) for s in after if math.isfinite(s.yaw)), default=None)}
+                "max_abs_yaw": max((abs(s.yaw) for s in after if math.isfinite(s.yaw)), default=None),
+                "baseline_abs_yaw": abs(baseline.yaw) if math.isfinite(baseline.yaw) else None,
+                "spin_samples_after": sum(math.isfinite(s.yaw) and abs(s.yaw) >= C.SPIN_YAW_RATE_SEMI
+                                          for s in after if s.et <= et+1.5),
+                "early_speed_drop": max((baseline.speed-s.speed for s in after
+                    if s.et <= et+1.5 and math.isfinite(s.speed)), default=None)
+                    if math.isfinite(baseline.speed) else None}
 
 
 def assess_consequences(evidence):
@@ -90,5 +99,11 @@ def assess_consequences(evidence):
     if evidence.get("new_body_damage"):
         return "physical_damage"
     if evidence.get("speed_drop") is not None and evidence["speed_drop"] >= 80:
+        if (evidence.get("baseline_abs_yaw") is not None
+                and evidence["baseline_abs_yaw"] < C.SPIN_YAW_RATE_CORRECTION
+                and evidence.get("spin_samples_after", 0) >= 2
+                and evidence.get("early_speed_drop") is not None
+                and evidence["early_speed_drop"] >= 80):
+            return "speed_loss_with_spin"
         return "large_speed_loss"
     return "no_strong_evidence"

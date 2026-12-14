@@ -38,3 +38,25 @@ def test_missing_history_reports_reason_and_bounds():
     assert result["reason"]=="missing_before"
     assert result["samples_before"]==0 and result["samples_after"]==1
     assert result["history_start_et"]==101
+
+
+def test_contact_speed_loss_with_spin_is_distinct_from_braking():
+    from incidents.contact_evidence import assess_consequences
+    from incidents import config as C
+    e = ContactEvidence()
+    e.observe(frame(99.9, 170, [0]*8))
+    for t in (100.3, 100.6, 102.5):
+        f = frame(t, 60, [0]*8)
+        f.drivers[0].yaw_rate = C.SPIN_YAW_RATE_SEMI
+        e.observe(f)
+    result = e.assess(7, "Driver", 100)
+    assert assess_consequences(result) == "speed_loss_with_spin"
+    assert assess_consequences(dict(result, spin_samples_after=0)) == "large_speed_loss"
+    assert assess_consequences(dict(result, baseline_abs_yaw=C.SPIN_YAW_RATE_SEMI)) == "large_speed_loss"
+
+
+def test_history_retained_by_session_time_not_only_frame_count():
+    e = ContactEvidence()
+    for i in range(400):
+        e.observe(frame(100+i/40, 120, [0]*8))
+    assert e.assess(7, "Driver", 103)["status"] == "observed"
