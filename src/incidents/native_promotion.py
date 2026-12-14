@@ -17,3 +17,26 @@ def build_native_accident(contact, slot, generation, group, evidence, live_time)
                     active=False, replay_generation=generation,
                     native_confirmed=True, native_promoted=True, native_group=group,
                     native_first_et=contact.et, native_last_et=contact.et)
+
+
+def preferred_contact_target(participants):
+    """Shadow selection only: rank observed consequences, not collision force.
+
+    Participants are (slot, name, evidence). Unknown and minor contacts
+    cannot be proposed as replay candidates. Ties use a stable slot order.
+    """
+    ranks = {"physical_damage": 3, "speed_loss_with_spin": 2, "large_speed_loss": 1}
+    candidates = []
+    for slot, name, evidence in participants:
+        if slot is None or slot < 0 or not name.strip() or evidence is None:
+            continue
+        consequence = assess_consequences(evidence)
+        if consequence not in ranks:
+            continue
+        speed = evidence.get("speed_drop")
+        speed = speed if isinstance(speed, (int, float)) and math.isfinite(speed) else 0
+        score = (ranks[consequence], bool(evidence.get("new_detached_parts")),
+                 bool(evidence.get("new_body_damage")), speed, -slot)
+        candidates.append((score, dict(slot=slot, driver_name=name, consequence=consequence,
+                                      eligible_by_damage=consequence == "physical_damage")))
+    return max(candidates, key=lambda x: x[0])[1] if candidates else None

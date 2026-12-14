@@ -137,12 +137,18 @@ class NativeContactMonitor:
                 self._pending.append((contact, slot, started, group))
                 continue
             consequence = assess_consequences(result)
+            from incidents.native_promotion import preferred_contact_target
+            preferred = preferred_contact_target([
+                (slot, contact.player, result),
+                (other_slot, contact.contact_with, other_result),
+            ])
             shared_diagnostics().record("native_contact_evaluated", player=contact.player,
                 contact_with=contact.contact_with, et=contact.et, slot=slot,
                 generation=generation, physical_evidence=result,
                 consequence=consequence, replay_enabled=False,
                 other_slot=other_slot if other_result is not None else None,
-                other_physical_evidence=other_result, other_consequence=other_consequence)
+                other_physical_evidence=other_result, other_consequence=other_consequence,
+                preferred_target=preferred, selection_mode="shadow")
             if self.on_evaluation is not None and not self.stop_event.is_set():
                 self.on_evaluation(contact, generation, group, consequence)
                 if other_consequence is not None:
