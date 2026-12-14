@@ -1140,6 +1140,8 @@ class ImGuiDashboard:
             if getattr(inc, "native_unverified", False):
                 from incidents.incident_fusion import contact_evaluation_label
                 imgui.text_wrapped(contact_evaluation_label(inc))
+                if inc.driver_id >= 0 and imgui.small_button("REVIEW"):
+                    self.b.replay_incident(inc)
             elif imgui.small_button("REPLAY"):
                 self.b.replay_incident(inc)
             imgui.pop_id()

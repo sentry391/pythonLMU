@@ -56,3 +56,33 @@ def make_replay_target_validator(race_data):
         event.target_generation = generation
         return None
     return validate
+
+
+def native_manual_replay_reason(incident, frame, max_depth, lead_in):
+    """Manual review is independent of severity; verify identity and time bounds.
+
+    Native timestamps are still experimental, so this is not proof of cursor
+    alignment. Never silently clamp an expired contact to different footage.
+    """
+    import math
+    if frame is None:
+        return "target_data_unready"
+    generation, _, session, rows = frame
+    if incident.replay_generation is None or incident.replay_generation != generation:
+        return "target_session_changed"
+    name = named_driver(incident.driver_name)
+    matches = [r for r in rows if r.slot_id == incident.driver_id]
+    if incident.driver_id < 0 or len(matches) != 1 or not name:
+        return "target_not_recorded"
+    row = matches[0]
+    if row.disconnected or row.suspended or named_driver(row.driver_name) != name:
+        return "target_identity_changed"
+    et = incident.game_time
+    live = session.current_event_time
+    if not all(math.isfinite(x) for x in (et, live, max_depth, lead_in)):
+        return "invalid_clock"
+    if et <= 0 or live < et:
+        return "contact_not_reached"
+    if max(0.0, et-max(0.0, lead_in)) < max(0.0, live-max_depth):
+        return "outside_history"
+    return None

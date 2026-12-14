@@ -1441,8 +1441,19 @@ class BroadcastBackend:
         if incident is None:
             return
         if getattr(incident, "native_unverified", False):
-            self.last_status = "Native contact: replay clock not verified"
-            return
+            from incidents.replay_target import native_manual_replay_reason
+            cfg = self.replay_manager.get_config()
+            reason = native_manual_replay_reason(
+                incident, self.race_data.get_narrator_snapshot(),
+                cfg.max_replay_depth, cfg.offset_seconds)
+            from incidents.diagnostics import shared_diagnostics
+            shared_diagnostics().record("native_manual_review_requested",
+                slot=incident.driver_id, event_time=incident.game_time,
+                generation=incident.replay_generation, reason=reason,
+                clock_verified=False)
+            if reason:
+                self.last_status = "Replay contacto no disponible: " + reason
+                return
         slot = getattr(incident, "driver_id", -1)
         ts = float(getattr(incident, "game_time", 0.0) or 0.0)
         accepted = self.replay_manager.trigger_incident_replay(
