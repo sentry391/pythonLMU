@@ -42,3 +42,21 @@ def test_rate_limit_isolated_between_services():
         assert not first._handler._is_rate_limited("127.0.0.1")
     assert first._handler._is_rate_limited("127.0.0.1")
     assert not second._handler._is_rate_limited("127.0.0.1")
+
+
+def test_unchanged_overlay_does_not_copy_data_again():
+    from unittest.mock import patch
+    from copy import deepcopy
+    service = OverlayServerService()
+    for update, data in [
+        (service.update_standings, [{"slot_id": 1}]),
+        (service.update_session, {"elapsed": 10}),
+        (service.update_focused_car, {"slot_id": 1}),
+        (service.update_events, [{"description": "Accident"}]),
+    ]:
+        with patch("services.overlay_server_service.deepcopy", wraps=deepcopy) as copy_data:
+            update(data)
+            update(data)
+            assert copy_data.call_count == 1
+    service.update_events([])
+    assert service._events_data == []

@@ -412,6 +412,10 @@ class OvertakePredictor:
         self._previous_predictions = predictions
         return predictions
     
+    def get_last_prediction_count(self) -> int:
+        """Display-only count; never add a gap sample or emit an event."""
+        return len(self._previous_predictions)
+
     def get_imminent_overtakes(self) -> List[OvertakePrediction]:
         """Get all imminent overtakes from last prediction"""
         return [p for p in self._previous_predictions if p.is_imminent]

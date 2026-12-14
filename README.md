@@ -33,6 +33,8 @@ py -3.12 -m venv .venv
 
 The normal ImGui launch uses the SHM incident classifier without the experimental REST native-contact monitor or its per-car evidence history. The detector and automatic replay of classified accidents remain enabled according to existing settings. To compare the experimental path, run `start.bat --native-contacts` (restart required). Keep the same narrator, autopilot, LSTM and session settings for both comparisons. Every 30 seconds the existing replay diagnostics JSONL records `telemetry_cpu_window`: process and telemetry-thread CPU percentages normalized to logical CPU count, with read and analysis contributions. No new dependency or extra sampling thread is required. Native REST-only contacts and damage promotions are unavailable in the default path.
 
+The ImGui dashboard uses a 30 FPS render cap on bindings that support it (10 FPS when idle). The telemetry cycle, director worker intervals and nominal 2 Hz REST polling are unchanged. The on-screen overtake counter reuses the latest scoring prediction count instead of recalculating predictions. Older ImGui bindings retain idle throttling without the active render cap.
+
 ## Lightweight installation (experimental)
 
 For conventional broadcasting without PyTorch/LSTM inference, Qt and graphical report libraries, use a separate Python 3.12 virtual environment:

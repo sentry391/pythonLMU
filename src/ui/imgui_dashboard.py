@@ -61,6 +61,19 @@ WEIGHT_UI_LABELS = [
 KNOWN_CLASSES = ["Hypercar", "LMP2", "LMP3", "GT3", "GTE"]
 
 
+def configure_dashboard_fps(runner_params):
+    """Limit rendering independently of telemetry and director worker clocks."""
+    idling = runner_params.fps_idling
+    idling.enable_idling = True
+    idling.fps_idle = 10.0
+    # fps_max was added in newer HelloImGui versions. Older supported
+    # bindings still benefit from idling without a hard active-frame cap.
+    if hasattr(idling, "fps_max"):
+        idling.fps_max = 30.0
+        return True
+    return False
+
+
 class ImGuiDashboard:
     """Dear ImGui control dashboard for the broadcasting system."""
 
@@ -91,6 +104,8 @@ class ImGuiDashboard:
     # ------------------------------------------------------------------ run
     def run(self):
         rp = hello_imgui.RunnerParams()
+        capped = configure_dashboard_fps(rp)
+        logger.info('[ImGui] Render cap: {} (idle 10 FPS)', '30 FPS' if capped else 'binding lacks fps_max')
         rp.app_window_params.window_title = "LMU Broadcasting"
         rp.app_window_params.window_geometry.size = (1280, 840)
         rp.app_window_params.restore_previous_geometry = True
@@ -123,7 +138,7 @@ class ImGuiDashboard:
 
     # ------------------------------------------------------------- refresh
     def _refresh(self):
-        now = time.time()
+        now = time.monotonic()
         if now - self._last_refresh >= 0.5:
             self._last_refresh = now
             self.b.prepare_state()

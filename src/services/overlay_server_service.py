@@ -315,10 +315,10 @@ class OverlayServerService:
     
     def update_standings(self, data: dict):
         """Update standings data and invalidate cache"""
-        data = deepcopy(data)
         with self._handler._cache_lock:
             if self._standings_data == data:
                 return
+            data = deepcopy(data)
             self._standings_data = data
             if self._server is not None:
                 self._server.standings_data = data
@@ -326,10 +326,10 @@ class OverlayServerService:
     
     def update_session(self, data: dict):
         """Update session data and invalidate cache"""
-        data = deepcopy(data)
         with self._handler._cache_lock:
             if self._session_data == data:
                 return
+            data = deepcopy(data)
             self._session_data = data
             if self._server is not None:
                 self._server.session_data = data
@@ -337,10 +337,10 @@ class OverlayServerService:
     
     def update_focused_car(self, data: dict):
         """Update focused car data and invalidate cache"""
-        data = deepcopy(data)
         with self._handler._cache_lock:
             if self._focused_car_data == data:
                 return
+            data = deepcopy(data)
             self._focused_car_data = data
             if self._server is not None:
                 self._server.focused_car_data = data
@@ -348,10 +348,10 @@ class OverlayServerService:
     
     def update_events(self, data: list):
         """Update events data and invalidate cache"""
-        data = deepcopy(data)
         with self._handler._cache_lock:
             if self._events_data == data:
                 return
+            data = deepcopy(data)
             self._events_data = data
             if self._server is not None:
                 self._server.events_data = data

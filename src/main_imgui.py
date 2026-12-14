@@ -945,9 +945,9 @@ class BroadcastBackend:
         try:
             op = getattr(dap, "_overtake_predictor", None)
             if op is not None:
-                cars = dap.get_cars_from_buffer()
-                preds = op.get_all_predictions(cars, calculate_trends=True) if cars else []
-                stats["overtakes"] = len(preds)
+                # The candidate scoring path already updates the predictor.
+                # Reading a counter must not mutate sporting trend history.
+                stats["overtakes"] = op.get_last_prediction_count()
         except Exception:
             pass
         try:
@@ -1048,9 +1048,11 @@ class BroadcastBackend:
                     "pitting": bool(getattr(focused, "pitting", False)),
                 })
             with self._incidents_lock:
-                incidents = list(self._incidents)
-            if incidents:
-                self.overlay_server.update_events([
+                incidents = [i for i in self._incidents
+                             if self._mock or i.replay_generation == self._incident_generation]
+            # An empty session history must also replace the last published
+            # overlay, not leave previous-session incidents visible.
+            self.overlay_server.update_events([
                     {
                         "type": getattr(i, "type", None).name if getattr(i, "type", None) is not None else "Incident",
                         "severity": getattr(i, "severity", None).name if getattr(i, "severity", None) is not None else "",
@@ -1060,7 +1062,7 @@ class BroadcastBackend:
                         "magnitude": getattr(i, "magnitude", 0.0),
                     }
                     for i in incidents if not getattr(i, "native_unverified", False)
-                ])
+            ])
         except Exception as e:
             logger.warning(f"[Backend] Overlay push error: {e}")
 
