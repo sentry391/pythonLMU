@@ -143,6 +143,7 @@ class ReplayManager:
         self._lock = threading.Lock()
         self._diagnostics = shared_diagnostics()
         self._last_defer = None
+        self._editorial_shadow_seen = deque(maxlen=256)
         self._last_status = 'unset'
         self._last_status_observed = None
         self._external_status = None
@@ -879,6 +880,17 @@ class ReplayManager:
                         self._defer(event, 'live_clock')
                         deferred.append(event)
                         continue
+                if event.automatic_incident:
+                    from incidents.replay_editorial import shadow_decision
+                    decision = shadow_decision(event.severity_name, protection,
+                                               event.severity_estimated)
+                    key = (event.target_generation, event.driver_id, event.game_time, decision)
+                    if key not in self._editorial_shadow_seen:
+                        self._editorial_shadow_seen.append(key)
+                        self._diag("editorial_shadow", event, recommendation=decision,
+                                   sporting_protection=protection,
+                                   severity_estimated=event.severity_estimated,
+                                   mode="shadow", sporting_consequence="unknown")
                 if event.max_editorial_age is not None and not event.urgent and protection > 0.0:
                     # No cut during a protected live shot. Expiry still applies.
                     self._defer(event, 'sporting_protection')
