@@ -57,6 +57,7 @@ class ContactEvidence:
         if not before or not after:
             return {"status": "insufficient"}
         baseline = before[-1]
+
         new_dent = any(any(b > a and b >= 2 for a,b in zip(baseline.dents,s.dents))
                        for s in after)
         detached = not baseline.detached and any(s.detached for s in after)
@@ -64,4 +65,26 @@ class ContactEvidence:
         drop = max(0.0, baseline.speed-min(speeds)) if speeds and math.isfinite(baseline.speed) else None
         return {"status": "observed", "new_body_damage": new_dent,
                 "new_detached_parts": detached, "speed_drop": drop,
-                "before_et": baseline.et, "after_et": after[-1].et}
+                "before_et": baseline.et, "after_et": after[-1].et,
+                "contact_et": et, "samples_after": len(after)}
+
+
+def assess_consequences(evidence):
+    """Conservative experimental labels, not a measured collision magnitude."""
+    if evidence.get("status") != "observed":
+        return "unknown"
+    et = evidence.get("contact_et")
+    before = evidence.get("before_et")
+    after = evidence.get("after_et")
+    if any(not isinstance(v, (float, int)) or not math.isfinite(v)
+           for v in (et, before, after)):
+        return "unknown"
+    if et-before > 1 or after-et < 2:
+        return "unknown"
+    if evidence.get("new_detached_parts"):
+        return "physical_damage"
+    if evidence.get("new_body_damage"):
+        return "physical_damage"
+    if evidence.get("speed_drop") is not None and evidence["speed_drop"] >= 80:
+        return "large_speed_loss"
+    return "no_strong_evidence"

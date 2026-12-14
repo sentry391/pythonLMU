@@ -16,11 +16,15 @@ class NativeContactMonitor:
         self.stop_event = threading.Event()
         self.worker = None
         self._last_status = None
+        self._pending = []
+        self._pending_generation = None
 
     def start(self):
         if self.worker is not None and self.worker.is_alive():
             return
         self.tracker.reset()
+        self._pending.clear()
+        self._pending_generation = None
         self._last_status = None
         self.stop_event.clear()
         self.worker = threading.Thread(target=self._run, daemon=True,
@@ -40,6 +44,7 @@ class NativeContactMonitor:
     def poll(self):
         frame = self.race_data.get_narrator_snapshot()
         if frame is None or not self.live_allowed():
+            self._pending.clear()
             self._status("waiting_live")
             return
         generation, _, session, _ = frame
@@ -48,6 +53,8 @@ class NativeContactMonitor:
         if (self.stop_event.is_set() or current is None or current[0] != generation
                 or not self.live_allowed()):
             return
+        _, _, session, rows = current
+        self._finish_evidence(generation, session, rows)
         from incidents.native_contacts import parse_contacts
         contacts = parse_contacts(payload)
         if contacts is None:
@@ -66,9 +73,40 @@ class NativeContactMonitor:
                 replay_enabled=False,
                 physical_evidence=self.evidence.assess(slot, contact.player, contact.et)
                 if self.evidence is not None else None)
+            if self.evidence is not None and slot is not None:
+                if -2.0 <= session.current_event_time-contact.et <= 8.0:
+                    self._pending.append((contact, slot, time.monotonic()))
+                    self._pending = self._pending[-256:]
             if self.on_contact is not None and not self.stop_event.is_set():
                 self.on_contact(contact, continued, slot, generation,
                                 contact_group(contact, rows))
+
+    def _finish_evidence(self, generation, session, rows):
+        if self._pending_generation != generation:
+            self._pending.clear()
+            self._pending_generation = generation
+        pending = self._pending
+        self._pending = []
+        for contact, slot, started in pending:
+            if resolve_player(contact.player, rows) != slot:
+                continue
+            age = time.monotonic() - started
+            if age > 10:
+                shared_diagnostics().record("native_contact_evaluated", player=contact.player,
+                    et=contact.et, slot=slot, generation=generation, status="expired")
+                continue
+            if session.current_event_time < contact.et + 3.0:
+                self._pending.append((contact, slot, started))
+                continue
+            result = self.evidence.assess(slot, contact.player, contact.et)
+            if result.get("status") != "observed" and age < 6:
+                self._pending.append((contact, slot, started))
+                continue
+            from incidents.contact_evidence import assess_consequences
+            shared_diagnostics().record("native_contact_evaluated", player=contact.player,
+                contact_with=contact.contact_with, et=contact.et, slot=slot,
+                generation=generation, physical_evidence=result,
+                consequence=assess_consequences(result), replay_enabled=False)
 
     def _run(self):
         while not self.stop_event.is_set():
