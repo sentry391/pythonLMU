@@ -69,18 +69,22 @@ class IncidentClassifier:
         self._score_engine = IncidentScoreEngine()
         self._damage_baseline = {}
         self._recent_damage = {}
+        self._pending_impacts = {}
 
     def reset(self) -> None:
         self._last_emit.clear()
+        self._pending_impacts.clear()
         self._damage_baseline.clear()
         self._recent_damage.clear()
 
     def reset_driver(self, driver_id: int) -> None:
         self._last_emit.pop(driver_id, None)
+        self._pending_impacts.pop(driver_id, None)
         self._damage_baseline.pop(driver_id, None)
         self._recent_damage.pop(driver_id, None)
 
     def reseed_damage(self) -> None:
+        self._pending_impacts.clear()
         self._damage_baseline.clear()
         self._recent_damage.clear()
 
@@ -121,6 +125,23 @@ class IncidentClassifier:
             d = drivers.get(driver_id)
             if d is not None and d.speed >= 40.0 and d.status == DriverStatus.RUNNING:
                 self._last_emit[driver_id].recovered = True
+        # Keep rejected impacts briefly, so delayed damage or spin can
+        # corroborate them without treating every raw contact as an accident.
+        raw = list(raw)
+        fresh_slots = {e.driver_id for e in raw if e.type == IncidentType.IMPACT}
+        spin_slots = {e.driver_id for e in raw
+                      if e.type == IncidentType.SPIN and e.magnitude >= C.SPIN_PRIMARY_MIN_MAGNITUDE}
+        stop_slots = {e.driver_id for e in raw if e.type == IncidentType.ACCIDENT}
+        for slot, (et, events) in list(self._pending_impacts.items()):
+            if (slot not in drivers or slot in fresh_slots
+                    or not 0 <= state.game_time-et <= C.IMPACT_FRESH_SECONDS):
+                self._pending_impacts.pop(slot, None)
+                continue
+            damage = self._recent_damage.get(slot)
+            if (slot in spin_slots or slot in stop_slots
+                    or (damage and damage[0] >= et and (damage[2] or damage[3]))):
+                raw.extend(events)
+                self._pending_impacts.pop(slot, None)
         if not raw:
             return out
 
@@ -226,15 +247,17 @@ class IncidentClassifier:
             ignore_reason = None
 
             if has_impact:
-                eligible = (has_raw_accident or is_car_contact or
-                            impact_mag >= C.IMPACT_LIGHT_MAX or
-                            (impact_mag >= C.IMPACT_MIN_MAGNITUDE and
-                             (strong_damage or detached_state or stopped_state)))
+                # SDK magnitude and contact multiplicity are not consequences.
+                eligible = (has_raw_accident or real_body_damage
+                            or (has_spin and spin_mag >= C.SPIN_PRIMARY_MIN_MAGNITUDE))
                 if eligible:
                     primary = IncidentType.ACCIDENT
                     mag = impact_mag if physical_impact else heuristic_mag
                 else:
-                    ignore_reason = "LIGHT_IMPACT_WITHOUT_ADDITIONAL_EVIDENCE"
+                    ignore_reason = "IMPACT_WITHOUT_SIGNIFICANT_CONSEQUENCES"
+                    impacts = [e for e in raw[i:j] if e.type == IncidentType.IMPACT]
+                    if impacts:
+                        self._pending_impacts[id_] = (state.game_time, impacts)
             elif real_body_damage and (has_off_track or has_stopped or
                     (has_spin and spin_mag >= C.SPIN_PRIMARY_MIN_MAGNITUDE)):
                 # Independent physical corroboration when LMU supplies no impact ET.
@@ -319,8 +342,8 @@ class IncidentClassifier:
                 inc.modifiers.append(IncidentType.WHEEL_LOCK)
 
             desc = "Accident"
-            if src and src.description and "Accident" not in src.description:
-                desc += f" ({src.description})"
+            if physical_impact:
+                desc += f" (SDK magnitude {impact_mag:.1f})"
             if inc.modifiers:
                 desc += " +"
                 for m in inc.modifiers:
@@ -349,8 +372,19 @@ class IncidentClassifier:
                 involved_slots=list(inc.involved_drivers), mode="shadow")
             self._recent_damage.pop(id_, None)
             inc.score = res.score
-            inc.severity = res.severity
-            inc.replay_priority = res.replay_priority
+            # Do not let an uncalibrated SDK magnitude determine public severity.
+            # Critical needs richer post-event evidence; reserve it for a future
+            # independently verified consequence policy.
+            inc.severity = (Severity.SEVERE if detached_state or
+                            (new_dent and (has_raw_accident or spin_mag >= C.SPIN_PRIMARY_MIN_MAGNITUDE))
+                            else Severity.MODERATE)
+            inc.replay_priority = self._score_engine.severity_to_priority(
+                inc.type, inc.severity, bool(inc.involved_drivers))
+            shared_diagnostics().record("severity_applied", slot=id_,
+                game_time=state.game_time, event_time=inc.game_time,
+                legacy_severity=res.severity.name, severity=inc.severity.name,
+                new_dent=new_dent, new_detached=detached_state,
+                sudden_stop=has_raw_accident, spin_magnitude=spin_mag)
 
             self._last_emit[id_] = EmitStamp(state.game_time, rank, impact_et)
             out.append(inc)

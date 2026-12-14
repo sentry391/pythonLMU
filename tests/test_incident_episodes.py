@@ -13,27 +13,32 @@ def impact(t):
     return Incident(driver_id=7, type=IncidentType.IMPACT, game_time=t, magnitude=50.0)
 
 
+def confirmed_impact(t):
+    return [impact(t), Incident(driver_id=7, type=IncidentType.SPIN,
+                               game_time=t, magnitude=0.85)]
+
+
 def accident(t):
     return Incident(driver_id=7, type=IncidentType.ACCIDENT, game_time=t, magnitude=1.0)
 
 
 def test_stationary_accident_not_repeated():
     classifier = IncidentClassifier()
-    assert len(classifier.process([impact(100)], frame(100))) == 1
+    assert len(classifier.process(confirmed_impact(100), frame(100))) == 1
     for t in (110, 125, 160):
         assert classifier.process([accident(t)], frame(t)) == []
 
 
 def test_new_physical_impact_on_stationary_car():
     classifier = IncidentClassifier()
-    assert classifier.process([impact(100)], frame(100))
+    assert classifier.process(confirmed_impact(100), frame(100))
     assert classifier.process([impact(100)], frame(110)) == []
-    assert classifier.process([impact(112)], frame(112))
+    assert classifier.process(confirmed_impact(112), frame(112))
 
 
 def test_recovery_keeps_cooldown_and_impact_identity():
     classifier = IncidentClassifier()
-    assert classifier.process([impact(100)], frame(100))
+    assert classifier.process(confirmed_impact(100), frame(100))
     assert classifier.process([], frame(101, 80)) == []
     assert classifier.process([accident(102)], frame(102, 80)) == []
     assert classifier.process([impact(100)], frame(110, 80)) == []
@@ -42,9 +47,9 @@ def test_recovery_keeps_cooldown_and_impact_identity():
 
 def test_slot_reset_clears_previous_episode():
     classifier = IncidentClassifier()
-    assert classifier.process([impact(100)], frame(100))
+    assert classifier.process(confirmed_impact(100), frame(100))
     classifier.reset_driver(7)
-    assert classifier.process([impact(101)], frame(101))
+    assert classifier.process(confirmed_impact(101), frame(101))
 
 
 def test_old_damage_does_not_confirm_light_impact():
@@ -77,7 +82,7 @@ def test_contact_participants_survive_classification():
     classifier = IncidentClassifier()
     event = impact(100)
     event.involved_drivers = [8, 9, 8, 7]
-    result = classifier.process([event], frame(100))
+    result = classifier.process([event, confirmed_impact(100)[1]], frame(100))
     assert result[0].involved_drivers == [8, 9]
 
 
@@ -164,3 +169,35 @@ def test_offtrack_without_new_damage_is_not_accident():
     state.game_time = 101
     event = Incident(driver_id=7, type=IncidentType.OFF_TRACK, game_time=101, magnitude=0.8)
     assert classifier.process([event], state) == []
+
+
+def test_raw_impact_and_multicar_contact_without_consequences_are_not_accidents():
+    c = IncidentClassifier()
+    e = impact(100)
+    e.magnitude = 4348
+    e.involved_drivers = [8]
+    assert c.process([e], frame(100, 150)) == []
+    assert c.process([], frame(103, 150)) == []
+
+
+def test_delayed_new_damage_confirms_pending_impact():
+    from incidents.models import Severity
+    c = IncidentClassifier()
+    c.process([], frame(99, 150))
+    e = impact(100)
+    e.magnitude = 1000
+    assert c.process([e], frame(100, 150)) == []
+    state = frame(101, 100)
+    state.drivers[0].dent_severity[0] = 2
+    result = c.process([], state)
+    assert len(result) == 1
+    assert result[0].game_time == 100
+    assert result[0].severity == Severity.MODERATE
+
+
+def test_confirmed_spin_does_not_inherit_critical_sdk_magnitude():
+    from incidents.models import Severity
+    c = IncidentClassifier()
+    events = confirmed_impact(100)
+    events[0].magnitude = 2000
+    assert c.process(events, frame(100, 100))[0].severity == Severity.MODERATE
