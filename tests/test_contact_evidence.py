@@ -60,3 +60,34 @@ def test_history_retained_by_session_time_not_only_frame_count():
     for i in range(400):
         e.observe(frame(100+i/40, 120, [0]*8))
     assert e.assess(7, "Driver", 103)["status"] == "observed"
+
+
+def test_sporting_consequence_uses_class_not_overall_position():
+    from incidents.models import Category
+    e = ContactEvidence()
+    for et, overall, rank in ((99.8, 24, 1), (102.8, 27, 3)):
+        f = frame(et, 100, [0]*8)
+        d = f.drivers[0]
+        d.category = Category.HYPERCAR
+        d.position = overall
+        d.position_class = rank
+        e.observe(f)
+    result = e.assess(7, "Driver", 100)["sporting_consequence"]
+    assert result["class_positions_lost"] == 2
+    assert result["leader_lost_position"]
+    assert result["attribution"] == "unverified"
+
+
+def test_sporting_consequence_rejects_missing_rank_or_changed_category():
+    from incidents.models import Category
+    from incidents.contact_evidence import Sample, sporting_consequence
+    from dataclasses import replace
+    a = Sample(99.8, 100, (), False, 0, 24, 1, Category.HYPERCAR)
+    b = replace(a, et=102.8, class_position=0)
+    assert sporting_consequence(a, b, 100)["status"] == "unknown"
+    b = replace(a, et=102.8, category=Category.UNKNOWN)
+    assert sporting_consequence(a, b, 100)["status"] == "unknown"
+    b = replace(a, et=100.1)
+    assert sporting_consequence(a, b, 100)["status"] == "unknown"
+    b = replace(a, et=102.8, overall_position=25)
+    assert sporting_consequence(a, b, 100)["class_positions_lost"] == 0

@@ -1,6 +1,7 @@
 """Bounded live physical evidence around native contact timestamps."""
 from collections import deque
 from incidents import config as C
+from incidents.models import Category
 from dataclasses import dataclass
 import math
 import threading
@@ -14,6 +15,9 @@ class Sample:
     dents: tuple
     detached: bool
     yaw: float
+    overall_position: int
+    class_position: int
+    category: Category
 
 
 class ContactEvidence:
@@ -34,7 +38,8 @@ class ContactEvidence:
             return
         key = (state.session, state.track_name)
         rows = {(d.id, d.name.strip().casefold()): Sample(
-            et, d.speed, tuple(d.dent_severity), d.has_detached_parts, d.yaw_rate)
+            et, d.speed, tuple(d.dent_severity), d.has_detached_parts, d.yaw_rate,
+            d.position, d.position_class, d.category)
             for d in state.drivers if d.name and not d.is_pitting
             and not d.in_garage_stall and not d.is_pace_car}
         with self._lock:
@@ -72,6 +77,7 @@ class ContactEvidence:
                 "new_detached_parts": detached, "speed_drop": drop,
                 "before_et": baseline.et, "after_et": after[-1].et,
                 "contact_et": et, "samples_before": len(before), "samples_after": len(after),
+                "sporting_consequence": sporting_consequence(baseline, after[-1], et),
                 "history_start_et": frames[0][1], "history_end_et": frames[-1][1],
                 "max_abs_yaw": max((abs(s.yaw) for s in after if math.isfinite(s.yaw)), default=None),
                 "baseline_abs_yaw": abs(baseline.yaw) if math.isfinite(baseline.yaw) else None,
@@ -107,3 +113,23 @@ def assess_consequences(evidence):
             return "speed_loss_with_spin"
         return "large_speed_loss"
     return "no_strong_evidence"
+
+
+def sporting_consequence(before, after, et):
+    """Observed short-window rank change, not attribution to the collision."""
+    if (not 0 < et-before.et <= 1 or not 2 <= after.et-et <= 3
+            or before.category == Category.UNKNOWN or before.category != after.category
+            or min(before.overall_position, after.overall_position,
+                   before.class_position, after.class_position) <= 0):
+        return {"status": "unknown"}
+    loss = after.class_position - before.class_position
+    return {"status": "observed", "category": before.category.name,
+            "class_position_before": before.class_position,
+            "class_position_after": after.class_position,
+            "class_positions_lost": loss,
+            "overall_position_before": before.overall_position,
+            "overall_position_after": after.overall_position,
+            "leader_lost_position": before.class_position == 1 and loss > 0,
+            "podium_lost_position": before.class_position <= 3 and loss > 0,
+            "before_et": before.et, "after_et": after.et,
+            "attribution": "unverified"}
