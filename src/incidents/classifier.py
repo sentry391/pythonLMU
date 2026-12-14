@@ -331,6 +331,22 @@ class IncidentClassifier:
                                               damage_delta=damage_delta,
                                               new_detached=detached_state,
                                               physical_impact=physical_impact)
+            from incidents.consequence_severity import assess_physical_severity
+            proposed, reasons = assess_physical_severity(
+                new_dent=new_dent, new_detached=detached_state,
+                damage_delta=damage_delta, spin=spin_mag >= C.SPIN_PRIMARY_MIN_MAGNITUDE,
+                off_track=has_off_track, stopped=has_stopped,
+                driver_available=d is not None, damage_observed=damage is not None)
+            shared_diagnostics().record(
+                "severity_shadow", slot=id_, game_time=state.game_time,
+                event_time=inc.game_time, legacy_severity=res.severity.name,
+                proposed_severity=proposed, reasons=reasons,
+                impact_magnitude=impact_mag if physical_impact else None,
+                new_dent=new_dent, new_detached=detached_state,
+                damage_delta=damage_delta, spin_magnitude=spin_mag,
+                off_track=has_off_track, stopped=has_stopped,
+                speed=d.speed if d is not None else None,
+                involved_slots=list(inc.involved_drivers), mode="shadow")
             self._recent_damage.pop(id_, None)
             inc.score = res.score
             inc.severity = res.severity
