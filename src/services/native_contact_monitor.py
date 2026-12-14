@@ -1,0 +1,71 @@
+"""Isolated native contact diagnostics; never commands the simulator."""
+import threading
+import time
+from incidents.native_contacts import NativeContactTracker, resolve_player
+from incidents.diagnostics import shared_diagnostics
+
+class NativeContactMonitor:
+    def __init__(self, client, race_data, live_allowed, interval=1.0):
+        self.client = client
+        self.race_data = race_data
+        self.live_allowed = live_allowed
+        self.interval = interval
+        self.tracker = NativeContactTracker()
+        self.stop_event = threading.Event()
+        self.worker = None
+        self._last_status = None
+
+    def start(self):
+        if self.worker is not None and self.worker.is_alive():
+            return
+        self.tracker.reset()
+        self.stop_event.clear()
+        self.worker = threading.Thread(target=self._run, daemon=True,
+                                       name="native-contact-monitor")
+        self.worker.start()
+
+    def stop(self):
+        self.stop_event.set()
+        if self.worker is not None and self.worker is not threading.current_thread():
+            self.worker.join(timeout=3)
+
+    def _status(self, status, **fields):
+        if status != self._last_status:
+            self._last_status = status
+            shared_diagnostics().record("native_contact_status", status=status, **fields)
+
+    def poll(self):
+        frame = self.race_data.get_narrator_snapshot()
+        if frame is None or not self.live_allowed():
+            self._status("waiting_live")
+            return
+        generation, _, session, _ = frame
+        payload = self.client.get_native_incidents()
+        current = self.race_data.get_narrator_snapshot()
+        if (self.stop_event.is_set() or current is None or current[0] != generation
+                or not self.live_allowed()):
+            return
+        from incidents.native_contacts import parse_contacts
+        contacts = parse_contacts(payload)
+        if contacts is None:
+            self._status("unavailable_or_invalid")
+            return
+        self._status("available", count=len(contacts), generation=generation)
+        _, _, session, rows = current
+        key = (generation, session.session, session.track_name)
+        for contact, continued in self.tracker.ingest(payload, key):
+            slot = resolve_player(contact.player, rows)
+            shared_diagnostics().record("native_contact_observed", player=contact.player,
+                contact_with=contact.contact_with, et=contact.et, slot=slot,
+                continuation=continued, generation=generation,
+                live_time=session.current_event_time,
+                time_delta=session.current_event_time-contact.et,
+                replay_enabled=False)
+
+    def _run(self):
+        while not self.stop_event.is_set():
+            try:
+                self.poll()
+            except Exception as exc:
+                self._status("error", detail=type(exc).__name__)
+            self.stop_event.wait(self.interval)

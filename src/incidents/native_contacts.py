@@ -1,7 +1,6 @@
 """Read-only native LMU contact receiver; no replay or camera commands."""
 from dataclasses import dataclass
 import math
-from collections import defaultdict
 
 
 @dataclass(frozen=True)

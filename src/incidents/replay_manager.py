@@ -506,7 +506,7 @@ class ReplayManager:
                         else:
                             self._timer = 0.0
                         return
-                self._replay_retry_count = 0
+                # Preserve retry budget until the requested focus is verified.
                 self._set_state(ReplayState.FOCUSING_CAMERA)
 
         elif self._state == ReplayState.FOCUSING_CAMERA:
