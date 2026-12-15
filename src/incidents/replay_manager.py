@@ -25,6 +25,7 @@ from incidents.diagnostics import shared_diagnostics
 logger = logging.getLogger(__name__)
 
 STARTUP_TIMEOUT = 12.0
+ENTRY_CONFIRM_GRACE = 2.0
 SEEK_DELAY = 0.1
 FOCUS_DELAY = 0.1
 CAMERA_SWITCH_DELAY = 0.15
@@ -115,6 +116,7 @@ class ReplayManager:
         self._timer = 0.0
         self._cooldown_timer = 0.0
         self._startup_timer = 0.0
+        self._entry_confirm_until = None
         self._current_game_time = 0.0
         self._pre_replay_game_time = 0.0
         self._active_duration = 10.0
@@ -735,7 +737,7 @@ class ReplayManager:
                 self._abort_startup("startup_timeout")
                 return
             enter_delay = max(self._config.delay_seconds, 0.0)
-            if self._timer >= enter_delay:
+            if self._entry_confirm_until is not None or self._timer >= enter_delay:
                 self._try_toggle_replay()
 
         elif self._state == ReplayState.SEEKING:
@@ -870,6 +872,8 @@ class ReplayManager:
             return
         old_state = self._state
         self._state = new_state
+        if old_state == ReplayState.ENTERING_REPLAY:
+            self._entry_confirm_until = None
         if new_state == ReplayState.PLAYING:
             self._timeline.start_playing()
             self._diag("replay_playback_started", **self._timeline.fields())
@@ -999,6 +1003,17 @@ class ReplayManager:
             self._set_state(ReplayState.SEEKING)
             return
 
+        if self._entry_confirm_until is not None:
+            if self._startup_timer < self._entry_confirm_until:
+                return
+            self._entry_confirm_until = None
+            self._diag("entry_confirmation_expired", observed_status=status)
+            # Do not toggle against an unknown state. The original retry
+            # budget still applies to commands, not confirmation polls.
+            if self._replay_retry_count >= MAX_REPLAY_RETRIES:
+                self._abort_startup("entry_not_confirmed" if status is False else "entry_status_unknown")
+                return
+
         accepted = None
         observed = status
         if status is False:
@@ -1009,7 +1024,11 @@ class ReplayManager:
                     self._replay_retry_count = 0
                     self._set_state(ReplayState.SEEKING)
                     return
-                logger.warning("[Replay] toggleReplayMode returned true but game is not in replay")
+                self._replay_retry_count += 1
+                self._entry_confirm_until = self._startup_timer + ENTRY_CONFIRM_GRACE
+                self._diag("entry_confirmation_pending", observed_status=observed,
+                           attempt=self._replay_retry_count, grace_seconds=ENTRY_CONFIRM_GRACE)
+                return
 
         reason = ('entry_status_unknown' if observed is None else
                   'entry_command_rejected' if accepted is False else
