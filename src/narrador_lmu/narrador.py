@@ -597,7 +597,7 @@ class NarratorDiagnostics:
             self.report = (self.report[0], self.report[1], error)
 
 
-def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnostics=None):
+def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnostics=None, live_voice=None):
     global STATE,STAMP
     director=StoryDirector()
     started=time.monotonic()
@@ -717,11 +717,15 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                 data=build_story(fetch('sessioninfo'),fetch('standings'),director)
             with LOCK:
                 STATE,STAMP=data,time.monotonic()
+            if live_voice is not None:
+                live_voice.observe(bridge_identity, data)
             if diagnostics:
                 diagnostics.observe(data, (time.perf_counter_ns()-tick_started)/1_000_000)
         except (OSError,ValueError,TypeError,KeyError,RuntimeError) as e:
             director.reset()
             consequences.reset()
+            if live_voice is not None:
+                live_voice.reset()
             if provider is not None or bridge_port is not None:
                 # Explicit bridge mode: never silently switch to direct REST or
                 # continue displaying a live story during a known replay.
