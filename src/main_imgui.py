@@ -558,6 +558,13 @@ class BroadcastBackend:
             pass
         logger.info("[Backend] Stopped")
 
+    def open_narrator_logs(self):
+        try:
+            self.embedded_narrator.open_diagnostics_folder()
+            self.last_status = "Carpeta de diagnosticos abierta"
+        except OSError as exc:
+            self.last_status = f"No se pudo abrir la carpeta: {exc}"
+
     def narrator_status(self):
         return self.embedded_narrator.snapshot()
 
