@@ -28,6 +28,8 @@ class VoiceQueue:
         self._cancel = None
         self._closed = False
         self._error = None
+        self._counts = dict(started=0, completed=0, cancelled=0, failed=0)
+        self._last_duration_ms = None
         self._worker = threading.Thread(target=self._run, name="narrator-voice", daemon=True)
         self._worker.start()
 
@@ -67,10 +69,12 @@ class VoiceQueue:
                     continue
                 cancel = threading.Event()
                 self._active, self._cancel = item, cancel
+                self._counts['started'] += 1
                 self._seen[item.key] = self.clock() + 120
                 if len(self._seen) > 256:
                     del self._seen[next(iter(self._seen))]
             error = None
+            started = time.perf_counter()
             try:
                 self.engine.speak(item.text, cancel)
             except Exception as exc:
@@ -78,12 +82,16 @@ class VoiceQueue:
             finally:
                 with self._condition:
                     self._error = error
+                    self._last_duration_ms = round((time.perf_counter()-started)*1000, 1)
+                    outcome = 'failed' if error else 'cancelled' if cancel.is_set() else 'completed'
+                    self._counts[outcome] += 1
                     self._active = self._cancel = None
 
     def snapshot(self):
         with self._condition:
             return dict(active=self._active is not None, pending=len(self._pending),
-                        error=self._error, closed=self._closed)
+                        error=self._error, closed=self._closed,
+                        counts=dict(self._counts), last_duration_ms=self._last_duration_ms)
 
     def clear(self):
         """Cancel speech and discard queued items on session change."""
