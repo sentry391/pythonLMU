@@ -16,6 +16,7 @@ class EmbeddedNarrator:
         self._stop = None
         self._threads = []
         self._old_settings = None
+        self.diagnostics = None
 
     def start(self):
         if self.server is not None:
@@ -31,12 +32,13 @@ class EmbeddedNarrator:
                 narrador.SETTINGS = Path(self.settings_path)
             with narrador.LOCK:
                 narrador.STATE, narrador.STAMP = {'status': 'waiting'}, 0.0
+            self.diagnostics = narrador.NarratorDiagnostics(narrador.SETTINGS.parent / 'logs' / 'narrator_diagnostics.json')
             self._stop = threading.Event()
             self._threads = [threading.Thread(target=self.server.serve_forever,
                                                name='narrator-http', daemon=True),
                              threading.Thread(target=narrador.poll,
                                               args=(False, self._stop),
-                                              kwargs={'provider': self.provider},
+                                              kwargs={'provider': self.provider, 'diagnostics': self.diagnostics},
                                               name='narrator-news', daemon=True)]
             for thread in self._threads:
                 thread.start()
