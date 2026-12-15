@@ -1,11 +1,12 @@
 """Isolated native contact diagnostics; never commands the simulator."""
 import threading
 import time
-from incidents.native_contacts import NativeContactTracker, resolve_player, contact_group
+from incidents.native_contacts import NativeContactTracker, resolve_player, contact_group, parse_contacts
+from models.driver_identity import driver_identity
 from incidents.diagnostics import shared_diagnostics
 
 class NativeContactMonitor:
-    def __init__(self, client, race_data, live_allowed, interval=1.0, on_contact=None, evidence=None, on_accident=None, on_evaluation=None):
+    def __init__(self, client, race_data, live_allowed, interval=3.0, on_contact=None, evidence=None, on_accident=None, on_evaluation=None):
         self.client = client
         self.race_data = race_data
         self.live_allowed = live_allowed
@@ -21,6 +22,8 @@ class NativeContactMonitor:
         self._pending = []
         self._pending_generation = None
         self._promoted = {}
+        self._recent_pairs = {}
+        self._baseline_et = None
 
     def start(self):
         if self.worker is not None and self.worker.is_alive():
@@ -28,6 +31,8 @@ class NativeContactMonitor:
         self.tracker.reset()
         self._pending.clear()
         self._promoted.clear()
+        self._recent_pairs.clear()
+        self._baseline_et = None
         self._pending_generation = None
         self._last_status = None
         self.stop_event.clear()
@@ -51,6 +56,9 @@ class NativeContactMonitor:
             for contact, slot, _, group in self._pending:
                 self._evaluation_skipped(contact, slot, self._pending_generation, "live_unavailable", group)
             self._pending.clear()
+            self.tracker.reset()
+            self._baseline_et = None
+            self._recent_pairs.clear()
             self._status("waiting_live")
             return
         generation, _, session, _ = frame
@@ -61,7 +69,6 @@ class NativeContactMonitor:
             return
         _, _, session, rows = current
         self._finish_evidence(generation, session, rows)
-        from incidents.native_contacts import parse_contacts
         contacts = parse_contacts(payload)
         if contacts is None:
             self._status("unavailable_or_invalid")
@@ -69,22 +76,48 @@ class NativeContactMonitor:
         self._status("available", count=len(contacts), generation=generation)
         _, _, session, rows = current
         key = (generation, session.session, session.track_name)
-        for contact, continued in self.tracker.ingest(payload, key, rows):
+        live_time = session.current_event_time
+        baseline = self._baseline_et is None or self.tracker.session_key != key
+        updates = self.tracker.ingest_parsed(contacts, key, rows)
+        if baseline:
+            self._baseline_et = live_time
+            self._recent_pairs.clear()
+            shared_diagnostics().record("native_contact_baseline", generation=generation,
+                live_time=live_time, historical_rows=len(contacts))
+            return
+        # The API may deliver old rows after its first successful snapshot.
+        # Never turn historical or out-of-window rows into broadcast incidents.
+        self._recent_pairs = {g:c for g,c in self._recent_pairs.items()
+                              if live_time-c.et <= 10}
+        stale = duplicates = 0
+        for contact, continued in updates:
+            age = live_time-contact.et
+            if contact.et <= self._baseline_et or not -2.0 <= age <= 8.0:
+                stale += 1
+                continue
+            group = contact_group(contact, rows)
+            previous = self._recent_pairs.get(group)
+            # Collapse opposite-direction reports of the same uniquely
+            # resolved pair within 1 s. Retain the first event timestamp;
+            # never merge unrelated cars or extend the window by chaining.
+            if (group[0] == "pair" and previous is not None
+                    and abs(contact.et-previous.et) <= 1.0
+                    and driver_identity(previous.player) == driver_identity(contact.contact_with)
+                    and driver_identity(previous.contact_with) == driver_identity(contact.player)):
+                duplicates += 1
+                continue
+            if group[0] == "pair":
+                self._recent_pairs[group] = contact
             slot = resolve_player(contact.player, rows)
             shared_diagnostics().record("native_contact_observed", player=contact.player,
                 contact_with=contact.contact_with, et=contact.et, slot=slot,
                 continuation=continued, generation=generation,
-                live_time=session.current_event_time,
-                time_delta=session.current_event_time-contact.et,
-                replay_enabled=False,
-                physical_evidence=self.evidence.assess(slot, contact.player, contact.et)
-                if self.evidence is not None else None)
-            group = contact_group(contact, rows)
+                live_time=live_time, time_delta=age, replay_enabled=False)
             if self.on_contact is not None and not self.stop_event.is_set():
                 self.on_contact(contact, continued, slot, generation, group)
             if self.evidence is not None and slot is not None:
                 if -2.0 <= session.current_event_time-contact.et <= 8.0:
-                    self._pending.append((contact, slot, time.monotonic(), contact_group(contact, rows)))
+                    self._pending.append((contact, slot, time.monotonic(), group))
                     if len(self._pending) > 256:
                         old, old_slot, _, old_group = self._pending.pop(0)
                         self._evaluation_skipped(old, old_slot, generation, "queue_capacity", old_group)
@@ -93,6 +126,9 @@ class NativeContactMonitor:
             else:
                 self._evaluation_skipped(contact, slot, generation,
                     "unresolved_driver" if slot is None else "evidence_unavailable", group)
+        if stale or duplicates:
+            shared_diagnostics().record("native_contact_filtered", generation=generation,
+                stale=stale, reciprocal_duplicates=duplicates)
 
     def _evaluation_skipped(self, contact, slot, generation, reason, group):
         shared_diagnostics().record("native_contact_evaluation_skipped", player=contact.player,

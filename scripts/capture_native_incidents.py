@@ -6,6 +6,7 @@ import json
 import time
 from collections import Counter
 from pathlib import Path
+from datetime import datetime
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.error import HTTPError
 
@@ -19,13 +20,15 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 def get(opener, path):
+    started = time.monotonic()
     try:
         with opener.open(BASE + path, timeout=1.5) as response:
             raw = response.read(MAX_BODY + 1)
             if len(raw) > MAX_BODY:
                 return {"status": response.code, "truncated": True}
             try:
-                return {"status": response.code, "data": json.loads(raw)}
+                return {"status": response.code, "data": json.loads(raw),
+                        "bytes": len(raw), "latency_ms": round((time.monotonic()-started)*1000, 2)}
             except ValueError:
                 return {"status": response.code, "non_json": True}
     except HTTPError as exc:
@@ -46,7 +49,7 @@ def clean(value):
 
 def discover(opener):
     attempts = {}
-    for path in ("/swagger/v1/swagger.json", "/swagger/swagger.json", "/openapi.json"):
+    for path in ("/swagger-schema.json", "/swagger/v1/swagger.json", "/swagger/swagger.json", "/openapi.json"):
         result = get(opener, path)
         attempts[path] = {k:v for k,v in result.items() if k != "data"}
         doc = result.get("data")
@@ -124,16 +127,41 @@ async def capture(args, output):
     print("Capturando incidentes. Ctrl+C para terminar y guardar.", flush=True)
     await asyncio.gather(rest(), ws())
 
+def capture_snapshot(slots, output):
+    """One local schema lookup and up to three explicit contact-list reads."""
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    attempts, routes = discover(opener)
+    output["swagger_attempts"] = attempts
+    output["discovered_routes"] = routes
+    output["rest"] = []
+    for value in dict.fromkeys([0, *slots]):
+        path = f"/rest/watch/getIncidentsList/{value}"
+        record = clean(get(opener, path))
+        data = record.get("data")
+        if isinstance(data, list):
+            record["row_count"] = len(data)
+            record["players"] = sorted({row["player"] for row in data
+                if isinstance(row, dict) and isinstance(row.get("player"), str)})
+        output["rest"].append({"path": path, **record})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--minutes", type=int, default=15, choices=range(1,61), metavar="1-60")
+    parser.add_argument("--snapshot", action="store_true", help="One capture, no periodic polling")
+    parser.add_argument("--slots", nargs="*", type=int, default=[], help="Up to two explicit parameter values to compare with 0")
     args = parser.parse_args()
-    output = {"schema": "lmu-native-incident-probe-v1"}
+    if len(args.slots) > 2 or any(not 0 <= v <= 255 for v in args.slots) or (args.slots and not args.snapshot):
+        parser.error("--slots requires --snapshot and at most two values from 0 to 255")
+    output = {"schema": "lmu-native-incident-probe-v2", "mode": "snapshot" if args.snapshot else "capture"}
     directory = Path("logs")
     directory.mkdir(exist_ok=True)
-    path = directory / "native_incidents.json"
+    path = directory / ("native_incidents_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".json" if args.snapshot else "native_incidents.json")
     try:
-        asyncio.run(capture(args, output))
+        if args.snapshot:
+            capture_snapshot(args.slots, output)
+        else:
+            asyncio.run(capture(args, output))
     except KeyboardInterrupt:
         pass
     finally:

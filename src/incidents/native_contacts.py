@@ -49,7 +49,10 @@ class NativeContactTracker:
         self._ready = False
 
     def ingest(self, payload, session_key, standings=()):
-        contacts = parse_contacts(payload)
+        return self.ingest_parsed(parse_contacts(payload), session_key, standings)
+
+    def ingest_parsed(self, contacts, session_key, standings=()):
+        """Accept a validated, sorted snapshot without parsing it twice."""
         if contacts is None or session_key is None:
             return []
         if not self._ready or session_key != self.session_key:

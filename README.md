@@ -37,6 +37,18 @@ The ImGui dashboard uses a 30 FPS render cap on bindings that support it (10 FPS
 
 The main ImGui launch now targets a 50 ms SHM cycle (20 Hz). `start.bat --telemetry-ms 100` restores the previous nominal cadence for A/B tests; 25 and 250 ms are also available for experiments. General dashboard SHM snapshots are published at most every 250 ms except transitions; track/fuel monitors retain a 100 ms game-time cadence. The full SDK parse still runs on each fast cycle, so CPU improvement is not guaranteed. The JSONL CPU window reports effective Hz and target interval. Autonomous launchers retain their 100 ms default.
 
+### Native incident research
+
+SHM remains the primary detector and the only automatic accident replay source in the normal and experimental ImGui launch. The optional `start.bat --native-contacts` monitor is auxiliary evidence: it polls the accumulated list at most once per 3 seconds, establishes a baseline without importing old contacts, suppresses late historical rows, and collapses reciprocal reports of uniquely resolved pairs within 1 second. It still downloads the full list; server-side incremental filtering is not verified.
+
+For a low-impact one-shot local investigation while LMU is running, execute from the project directory:
+
+```bat
+python scripts\capture_native_incidents.py --snapshot
+```
+
+The timestamped JSON in logs contains the current Swagger incident routes, parameter definitions, the response from /rest/watch/getIncidentsList/0, response bytes, timing, row count and player names. If you know two actual slot IDs, add `--slots 7 8` (example only) to compare those values. This does not change the game or run a periodic loop. The original longer probe remains available without --snapshot. Share only if comfortable with the driver names in the capture.
+
 ## Lightweight installation (experimental)
 
 For conventional broadcasting without PyTorch/LSTM inference, Qt and graphical report libraries, use a separate Python 3.12 virtual environment:

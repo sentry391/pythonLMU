@@ -155,7 +155,8 @@ class BroadcastBackend:
                 self.replay_manager.live_detection_allowed,
                 on_contact=self._on_native_contact,
                 evidence=self.telemetry.contact_evidence,
-                on_accident=self._on_native_accident,
+                # Native contacts are auxiliary evidence only for now.
+                # SHM owns classified accidents and automatic replays.
                 on_evaluation=self._on_native_evaluation)
         if not mock:
             from services.narrator_bridge import make_narrator_provider
