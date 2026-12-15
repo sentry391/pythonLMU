@@ -1092,17 +1092,17 @@ class ImGuiDashboard:
                 imgui.text_disabled("Esperando contactos o telemetria de sesion en fase verde")
             return
 
-        from incidents.incident_fusion import editorial_candidate
+        from incidents.incident_fusion import editorial_candidate, native_review_candidate
         hidden = sum(not editorial_candidate(inc) for inc in st.incidents)
-        changed, show = imgui.checkbox("Mostrar contactos tecnicos", self._show_technical_contacts)
+        changed, show = imgui.checkbox("Mostrar evidencias LMU relevantes", self._show_technical_contacts)
         if changed:
             self._show_technical_contacts = show
         if not self._show_technical_contacts:
-            imgui.text_disabled(f"Contactos tecnicos ocultos: {hidden}")
+            imgui.text_disabled(f"Registros auxiliares ocultos: {hidden}")
         session_time = st.session_time
         filtered = []
         for inc in reversed(st.incidents):
-            if not self._show_technical_contacts and not editorial_candidate(inc):
+            if not editorial_candidate(inc) and not (self._show_technical_contacts and native_review_candidate(inc)):
                 continue
             sev = int(getattr(inc, "severity", 0) or 0)
             if not getattr(inc, "native_unverified", False) and (not (0 <= sev < 4) or not self._sev_mask[sev]):
@@ -1175,7 +1175,7 @@ class ImGuiDashboard:
             if getattr(inc, "native_unverified", False):
                 from incidents.incident_fusion import contact_evaluation_label
                 imgui.text_wrapped(contact_evaluation_label(inc))
-                if inc.driver_id >= 0 and imgui.small_button("REVIEW"):
+                if native_review_candidate(inc) and inc.driver_id >= 0 and imgui.small_button("REVIEW"):
                     self.b.replay_incident(inc)
             elif imgui.small_button("REPLAY"):
                 self.b.replay_incident(inc)

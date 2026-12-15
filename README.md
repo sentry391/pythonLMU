@@ -39,7 +39,7 @@ The main ImGui launch now targets a 50 ms SHM cycle (20 Hz). `start.bat --teleme
 
 ### Native incident research
 
-SHM remains the primary detector and the only automatic accident replay source in the normal and experimental ImGui launch. The optional `start.bat --native-contacts` monitor is auxiliary evidence: it polls the accumulated list at most once per 3 seconds, establishes a baseline without importing old contacts, suppresses late historical rows, and collapses reciprocal reports of uniquely resolved pairs within 1 second. It still downloads the full list; server-side incremental filtering is not verified.
+SHM remains the primary detector and the only automatic accident replay source in the normal and experimental ImGui launch. The optional `start.bat --native-contacts` monitor is auxiliary evidence: it polls the accumulated list at most once per 3 seconds, establishes a baseline without importing old contacts, suppresses late historical rows, and collapses reciprocal reports of uniquely resolved pairs within 1 second. It still downloads the full list; server-side incremental filtering is not verified. The default incident view and Repeat Last use only classified SHM accidents. Optional LMU evidence is visible only with the explicit relevant-evidence checkbox and corroborated spin or physical damage. Minor, pending and unknown contacts remain diagnostic records, not replay targets.
 
 For a low-impact one-shot local investigation while LMU is running, execute from the project directory:
 

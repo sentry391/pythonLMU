@@ -98,10 +98,18 @@ def contact_evaluation_label(incident):
 
 
 def editorial_candidate(incident):
-    """Display candidates only. A raw contact is not a broadcast incident."""
-    if incident.native_unverified:
-        return incident.native_evaluation in ("physical_damage", "speed_loss_with_spin")
-    return True
+    """Only classified accidents belong to the broadcast incident list."""
+    return not incident.native_unverified and incident.type == IncidentType.ACCIDENT
+
+
+def native_review_candidate(incident):
+    """Auxiliary evidence, never automatic replay authority.
+
+    Speed loss alone can be ordinary braking. Require corroborated spin or
+    substantial physical damage before offering optional manual review.
+    """
+    return (incident.native_unverified
+            and incident.native_evaluation in ("physical_damage", "speed_loss_with_spin"))
 
 
 def trim_incident_history(rows, editorial_limit=50, technical_limit=150):

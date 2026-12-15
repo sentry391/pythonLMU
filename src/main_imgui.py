@@ -1473,6 +1473,10 @@ class BroadcastBackend:
             self.last_status = "Replay no disponible: sesion anterior"
             return
         if getattr(incident, "native_unverified", False):
+            from incidents.incident_fusion import native_review_candidate
+            if not native_review_candidate(incident):
+                self.last_status = "Contacto sin consecuencias relevantes; no reproducir"
+                return
             from incidents.replay_target import native_manual_replay_reason
             cfg = self.replay_manager.get_config()
             reason = native_manual_replay_reason(
