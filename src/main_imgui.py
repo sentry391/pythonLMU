@@ -884,6 +884,9 @@ class BroadcastBackend:
             st.replay_active = False
         st.replay_in_progress = bool(st.replay_active)
         st.replay_state_name = self.replay_manager.get_state_name()
+        manual_status = self.replay_manager.manual_request_status()
+        if manual_status.startswith('Replay pendiente:'):
+            st.replay_state_name = manual_status
         st.replay_cooldown_remaining = self.replay_manager.get_cooldown_remaining()
         st.replay_cooldown_seconds = self.replay_manager.get_cooldown_seconds()
         try:
@@ -898,6 +901,8 @@ class BroadcastBackend:
         st.focused_slot = self.client.last_focused_slot_id or 0
         st.focused_driver = self.focused_driver_name
         st.last_status = self.last_status
+        if manual_status.startswith('Replay pendiente:'):
+            st.last_status = manual_status
         st.cameras = list(self.cameras)
         st.camera_manual = self._camera_manual
         st.last_impact_text = self.last_impact_text
@@ -1510,8 +1515,9 @@ class BroadcastBackend:
         accepted = self.replay_manager.trigger_incident_replay(
             int(slot), ts, driver_name=getattr(incident, 'driver_name', ''),
             target_generation=getattr(incident, 'replay_generation', None))
-        self.last_status = ("Replay solicitado: " + self.driver_name_for(incident)
-                            if accepted else "Replay no disponible; comprueba el estado")
+        self.last_status = (self.replay_manager.manual_request_status() or
+                            ("Replay solicitado: " + self.driver_name_for(incident)
+                             if accepted else "Replay no disponible; comprueba el estado"))
 
     def force_replay_last(self):
         from incidents.incident_fusion import editorial_candidate
