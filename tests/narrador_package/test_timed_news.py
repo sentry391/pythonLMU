@@ -171,6 +171,32 @@ class TimedTests(unittest.TestCase):
             result=read(d,t,later)
         self.assertEqual(result['title'],'TIEMPOS DE SESIÓN')
 
+    def test_interrupted_timed_news_can_resume(self):
+        d=StoryDirector()
+        read(d,10)
+        read(d,13,board(230.5,25))
+        self.assertEqual(read(d,16,board(230.5,25))['title'],'MEJOR VUELTA PERSONAL')
+        d.timed.defer_hidden_story()
+        self.assertIsNone(d.timed.current)
+        self.assertEqual(read(d,19,board(230.5,25))['title'],'MEJOR VUELTA PERSONAL')
+
+    def test_repeated_interruptions_do_not_extend_original_expiry(self):
+        d=StoryDirector()
+        read(d,10)
+        read(d,13,board(230.5,25))
+        for t in range(16,47,3):
+            self.assertEqual(read(d,t,board(230.5,25))['title'],'MEJOR VUELTA PERSONAL')
+            d.timed.defer_hidden_story()
+        self.assertEqual(read(d,49,board(230.5,25))['title'],'TIEMPOS DE SESIÓN')
+
+    def test_interrupted_story_cannot_resume_after_new_lap(self):
+        d=StoryDirector()
+        read(d,10)
+        read(d,13,board(230.5,25))
+        read(d,16,board(230.5,25))
+        d.timed.defer_hidden_story()
+        self.assertEqual(read(d,19,board(230.5,26,lastLapTime=231))['title'],'TIEMPOS DE SESIÓN')
+
     def test_rounding(self):
         self.assertEqual(fmt_lap(119.9999),'2:00,000')
 
