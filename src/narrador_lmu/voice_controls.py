@@ -35,6 +35,8 @@ class VoiceControls:
             except OSError as exc:
                 self._error = str(exc)
                 return False
+            if candidate.mode != "text":
+                self._cancel.set()
             self.preferences = candidate
             self._error = ""
             return True
@@ -42,6 +44,8 @@ class VoiceControls:
     def _request(self, state, task):
         with self._lock:
             if self._closed or (self._worker and self._worker.is_alive()):
+                return False
+            if state == "previewing" and self.preferences.mode != "text":
                 return False
             self._cancel = threading.Event()
             self._state, self._error = state, ""
