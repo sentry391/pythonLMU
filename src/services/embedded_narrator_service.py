@@ -63,15 +63,15 @@ class EmbeddedNarratorService:
             self._worker.start()
             return True
 
-    def start(self, provider):
-        # Preserve the existing opt-in launcher. UI can activate independently.
-        if os.environ.get("PYTHONLMU_EMBEDDED_NARRATOR") != "1":
-            return
-        with self._lock:
-            if self._closed or self.runtime is not None:
-                return
-            self._activate(provider)
-            self._state, self._error = "active", ""
+    def start(self, provider, enabled=True):
+        """Start by default without blocking application startup.
+
+        The caller supplies the persisted preference. Activation errors (for
+        example an occupied port) stay visible in the narrator panel.
+        """
+        if not enabled:
+            return False
+        return self.request_enabled(provider, True)
 
     def stop(self):
         with self._lock:

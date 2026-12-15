@@ -30,7 +30,9 @@ def test_bundled_narrator_serves_overlay_and_can_restart(monkeypatch, tmp_path):
             time.sleep(.05)
         raise AssertionError("Narrator did not reach " + expected)
     try:
-        assert service.request_enabled(lambda: dict(current), True)
+        assert service.start(lambda: dict(current), enabled=False) is False
+        assert service.snapshot() == ("inactive", "")
+        assert service.start(lambda: dict(current))
         service._worker.join(5)
         assert service.snapshot() == ("active", "")
         url = "http://127.0.0.1:" + str(service.runtime.server.server_port)
@@ -52,5 +54,20 @@ def test_bundled_narrator_serves_overlay_and_can_restart(monkeypatch, tmp_path):
         assert service.request_enabled(lambda: dict(current), True)
         service._worker.join(5)
         assert service.snapshot() == ("active", "")
+    finally:
+        service.stop()
+
+
+def test_default_start_reports_activation_error_without_raising(monkeypatch):
+    service = EmbeddedNarratorService()
+    def occupied(provider):
+        raise OSError("address in use")
+    monkeypatch.setattr(service, "_activate", occupied)
+    try:
+        assert service.start(lambda: {})
+        service._worker.join(5)
+        status, error = service.snapshot()
+        assert status == "error"
+        assert "address in use" in error
     finally:
         service.stop()

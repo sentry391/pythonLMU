@@ -59,6 +59,12 @@ Normal ImGui launch no longer starts the read-only camera observer (previously a
 
 The existing LmuClient requests produce a combined `rest_request_window` JSONL record approximately every 30 s, with request counts, HTTP/transport failures, elapsed time and response bytes per normalized endpoint. This covers LmuClient calls, not external clients, direct startup probes or the optional camera observer. A `shm_rest_comparison` record every 10 s compares aligned cached SHM/REST scoring frames without making new requests; missing values are distinguished from disagreement. REST remains authoritative for the control cache while we validate the comparison data. No change to SHM cadence or replay timing.
 
+### Narrator and hybrid review preferences
+
+The integrated narrator starts automatically in the normal ImGui launch. The operator can disable or enable it in Overlays; the last accepted request is saved in the version-independent application settings. A busy port is reported in the narrator panel without blocking the rest of the application. DEMO does not start the narrator.
+
+"Evaluar autorización híbrida (sin control)" now remembers the operator's selection across restarts and temporary adaptive-worker stops. It still requires a running adaptive learner and fresh session-specific evidence to evaluate eligibility. The gate never enables live actuation, and no eligibility result is persisted.
+
 ## Lightweight installation (experimental)
 
 For conventional broadcasting without PyTorch/LSTM inference, Qt and graphical report libraries, use a separate Python 3.12 virtual environment:

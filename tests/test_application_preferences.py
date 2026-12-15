@@ -42,3 +42,19 @@ def test_visual_validation():
         incident_severity_filter=[True]*4, incident_status_filter=0, standings_category="All Classes")
     settings.set("manual_replay_seconds", 90)
     assert settings.visual_preferences()["manual_replay_seconds"] == 60
+
+
+def test_narrator_and_hybrid_review_preferences_roundtrip(tmp_path):
+    root = tmp_path / "profile"
+    live = SettingsService.for_application(profile_root=root, legacy_path=tmp_path / "missing")
+    assert live.get("narrator_requested") is True
+    assert live.get("hybrid_review_requested") is False
+    live.set("narrator_requested", False)
+    live.set("hybrid_review_requested", True)
+    assert live.save()
+    restored = SettingsService.for_application(profile_root=root)
+    assert restored.get("narrator_requested") is False
+    assert restored.get("hybrid_review_requested") is True
+    demo = SettingsService.for_application(mock=True, profile_root=root)
+    assert demo.get("hybrid_review_requested") is False
+    assert demo.get("narrator_requested") is True

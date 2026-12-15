@@ -45,6 +45,8 @@ class SettingsService:
         "standings_category": "All Classes",
         "training_recording_requested": False,
         "adaptive_learning_requested": False,
+        "hybrid_review_requested": False,
+        "narrator_requested": True,
         "director_driver_requested": False,
         "director_camera_requested": False,
         "autopilot_driver_interval": 10,

@@ -170,7 +170,8 @@ class BroadcastBackend:
         from autopilot.lstm_training_recorder import LSTMTrainingRecorder
         from autopilot.adaptive_worker import AdaptiveWorker
         self.adaptive_worker = AdaptiveWorker()
-        self.hybrid_review_requested = False
+        # Persist only the operator's request to evaluate, never a gate result.
+        self.hybrid_review_requested = not mock and self.settings.get("hybrid_review_requested", False) is True
         from autopilot.editorial_monitor import EditorialMonitor
         from autopilot.editorial_report import EditorialReportWriter
         self.editorial_writer = EditorialReportWriter()
@@ -298,7 +299,7 @@ class BroadcastBackend:
     def _set_adaptive_runtime(self, enabled):
         if not enabled:
             self.adaptive_enabled = False
-            self.hybrid_review_requested = False
+            # A worker stop is not a request to change the saved preference.
             self.adaptive_worker.stop()
             return
         if self._mock or not self.training_recorder.enabled:
@@ -314,8 +315,12 @@ class BroadcastBackend:
                             else "Aprendizaje adaptativo no disponible")
 
     def set_hybrid_review(self, enabled):
-        # Deliberately nonpersistent, and never enables live control.
-        self.hybrid_review_requested = bool(enabled and self.adaptive_enabled and not self._mock)
+        # This is an evaluation preference, not permission to control LMU.
+        if self._mock:
+            return
+        self.hybrid_review_requested = bool(enabled)
+        self.settings.set("hybrid_review_requested", self.hybrid_review_requested)
+        self._schedule_settings_save()
 
     def _hybrid_review_state(self, st):
         from autopilot.hybrid_gate import assess, decision
@@ -494,8 +499,11 @@ class BroadcastBackend:
 
         self._safe(self.overlay_server.start, "OverlayServer")
         if not self._mock:
-            self._safe(lambda: self.embedded_narrator.start(self.overlay_server.narrator_provider),
-                       "EmbeddedNarrator")
+            # Default on for new/existing profiles, unless explicitly disabled.
+            self._safe(lambda: self.embedded_narrator.start(
+                self.overlay_server.narrator_provider,
+                enabled=self.settings.get("narrator_requested", True) is not False),
+                "EmbeddedNarrator")
 
         if not self._mock:
             self._init_websocket()
@@ -554,8 +562,12 @@ class BroadcastBackend:
     def set_narrator_enabled(self, enabled):
         if self._mock:
             return False
-        return self.embedded_narrator.request_enabled(
+        accepted = self.embedded_narrator.request_enabled(
             self.overlay_server.narrator_provider, bool(enabled))
+        if accepted:
+            self.settings.set("narrator_requested", bool(enabled))
+            self._schedule_settings_save()
+        return accepted
 
     def _init_websocket(self):
         if not WEBSOCKET_AVAILABLE:
@@ -840,7 +852,7 @@ class BroadcastBackend:
         st.editorial_stats['report_error'] = self.editorial_writer.error
         if st.adaptive_stats.get("status") in ("unavailable", "stopped", "overloaded"):
             self.adaptive_enabled = False
-            self.hybrid_review_requested = False
+            # Keep the requested review saved, but never evaluate a stopped worker.
         st.adaptive_enabled = self.adaptive_enabled
         st.hybrid_review_requested = self.hybrid_review_requested
         if st.adaptive_enabled:
