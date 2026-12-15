@@ -959,6 +959,53 @@ class ImGuiDashboard:
         if imgui.button("Abrir registros del narrador"):
             self.b.open_narrator_logs()
 
+        if imgui.collapsing_header("Configuracion de voz (experimental)"):
+            self._panel_narrator_voice()
+
+    def _panel_narrator_voice(self):
+        controls = self.b.narrator_voice_controls()
+        snapshot = controls.snapshot()
+        prefs = snapshot["preferences"]
+        busy = snapshot["state"] != "idle"
+        imgui.text_disabled("Solo prueba de audio; retransmision por voz aun no activa.")
+        if not busy:
+            if imgui.button("Detectar voces instaladas"):
+                controls.discover()
+            options = [("", "Espanol (automatico)")]
+            options += [(v["name"], f'{v["name"]} ({v["culture"]})')
+                        for v in snapshot["voices"]]
+            selected = next((label for name, label in options if name == prefs["voice"]),
+                            prefs["voice"])
+            if imgui.begin_combo("Voz##narrator_voice", selected):
+                for name, label in options:
+                    if imgui.selectable(label, prefs["voice"] == name)[0]:
+                        controls.configure(voice=name)
+                imgui.end_combo()
+            # Discrete controls avoid rewriting the preferences every frame.
+            imgui.text(f'Volumen: {prefs["volume"]}%')
+            if imgui.small_button("-5##voice_volume"):
+                controls.configure(volume=prefs["volume"]-5)
+            imgui.same_line()
+            if imgui.small_button("+5##voice_volume"):
+                controls.configure(volume=prefs["volume"]+5)
+            imgui.text(f'Velocidad: {prefs["rate"]:+d}')
+            if imgui.small_button("-1##voice_rate"):
+                controls.configure(rate=prefs["rate"]-1)
+            imgui.same_line()
+            if imgui.small_button("+1##voice_rate"):
+                controls.configure(rate=prefs["rate"]+1)
+            if imgui.button("Escuchar voz de prueba"):
+                controls.preview()
+        elif snapshot["state"] == "discovering":
+            imgui.text_disabled("Buscando voces...")
+        else:
+            imgui.text_disabled("Reproduciendo prueba...")
+            if imgui.button("Detener prueba"):
+                controls.cancel()
+        if snapshot["error"]:
+            imgui.text_wrapped(snapshot["error"])
+
+
     def _panel_feedback(self):
         self._refresh()
         st = self.b.state
