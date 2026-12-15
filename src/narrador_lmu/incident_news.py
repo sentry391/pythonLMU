@@ -87,3 +87,96 @@ class IncidentNews:
         self.current=row['eventId']
         self.until=now+9
         return row,car
+
+
+class IncidentConsequences:
+    """Compare confirmed live class ranks before and after a validated incident."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.key = self.clock = None
+        self.history = deque(maxlen=32)
+        self.pending = {}
+        self.seen = deque(maxlen=256)
+
+    @staticmethod
+    def board(cars):
+        groups = {}
+        slots = set()
+        positions = set()
+        for c in cars:
+            slot = c.get('slotId', c.get('slotID'))
+            name, cls, pos = c.get('driverName'), c.get('carClass'), c.get('position')
+            if (type(slot) is not int or slot < 0 or slot in slots
+                    or not isinstance(name, str) or not name.strip()
+                    or not isinstance(cls, str) or not cls.strip()
+                    or not finite(pos) or pos < 1 or int(pos) != pos or pos in positions
+                    or c.get('disconnected') or c.get('suspended')):
+                return {}
+            slots.add(slot)
+            positions.add(pos)
+            ident = (slot, ' '.join(name.split()).casefold(), cls, str(c.get('vehicleName') or ''))
+            groups.setdefault(cls, []).append((pos, ident))
+        return {ident: (rank, frozenset(i for _, i in group))
+                for group in groups.values()
+                for rank, (_, ident) in enumerate(sorted(group), 1)}
+
+    def observe(self, identity, session, cars):
+        now = session.get('currentEventTime')
+        key = (identity, session.get('session'), session.get('trackName'), session.get('startEventTime'))
+        if (not finite(now) or not str(session.get('session', '')).upper().startswith('RACE')
+                or session.get('gamePhase') != 5
+                or str(session.get('yellowFlagState', '')).strip().casefold() not in ('', 'none', '0')
+                or any(c.get('underYellow') for c in cars)):
+            self.reset()
+            return None
+        if key != self.key or self.clock is None or now < self.clock or now-self.clock > 10:
+            self.reset()
+        self.key = key
+        board = self.board(cars)
+        if not board or len(board) > 256:
+            self.reset()
+            return None
+        if self.clock == now:
+            if self.history and board != self.history[-1][1]:
+                self.reset()
+            return None
+        self.clock = now
+        for row in validated_incidents(session.get('_bridge_incidents'), now):
+            eid, et = row['eventId'], row['eventTime']
+            if eid in self.seen:
+                continue
+            self.seen.append(eid)
+            matches = [k for k in board if k[:2] == (row['slotId'], row['driverName'].casefold())]
+            if len(matches) != 1:
+                continue
+            k = matches[0]
+            before = [(t, b[k]) for t,b in self.history if 0 < et-t <= 9 and k in b]
+            if len(before) < 2 or before[-1][1] != before[-2][1]:
+                continue
+            rank, roster = before[-1][1]
+            if board[k][1] == roster:
+                self.pending[k] = dict(at=et, rank=rank, roster=roster, candidate=None, shown=None)
+        self.history.append((now, board))
+        result = None
+        for k, item in list(self.pending.items()):
+            if (now-item['at'] > 120 or k not in board or board[k][1] != item['roster']
+                    or (item['shown'] is not None and now-item['shown'] >= 12)):
+                del self.pending[k]
+                continue
+            rank = board[k][0]
+            confirmed = item['candidate'] == rank
+            item['candidate'] = rank
+            if (confirmed and now-item['at'] >= 12 and rank > item['rank']
+                    and (item['shown'] is None or item['shown_rank'] == rank)):
+                if result is None:
+                    result = (k, item['rank'], rank)
+            elif item['shown'] is not None:
+                del self.pending[k]
+        return result
+
+    def mark_shown(self, key, now, rank):
+        item = self.pending.get(key)
+        if item is not None and item['shown'] is None:
+            item['shown'], item['shown_rank'] = now, rank
