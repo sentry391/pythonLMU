@@ -732,7 +732,7 @@ class ReplayManager:
             self._timer += delta_time
             self._startup_timer += delta_time
             if self._startup_timer > STARTUP_TIMEOUT:
-                self._abort_startup()
+                self._abort_startup("startup_timeout")
                 return
             enter_delay = max(self._config.delay_seconds, 0.0)
             if self._timer >= enter_delay:
@@ -742,7 +742,7 @@ class ReplayManager:
             self._timer += delta_time
             self._startup_timer += delta_time
             if self._startup_timer > STARTUP_TIMEOUT:
-                self._abort_startup()
+                self._abort_startup("startup_timeout")
                 return
             if self._timer >= SEEK_DELAY:
                 lead_in = self._active_lead_in
@@ -765,13 +765,13 @@ class ReplayManager:
                         self._timer = 0.0
                     else:
                         logger.warning("[Replay] Aborting unprepared replay")
-                        self._abort_startup()
+                        self._abort_startup("seek_rejected")
 
         elif self._state == ReplayState.FOCUSING:
             self._timer += delta_time
             self._startup_timer += delta_time
             if self._startup_timer > STARTUP_TIMEOUT:
-                self._abort_startup()
+                self._abort_startup("startup_timeout")
                 return
             if self._timer >= FOCUS_DELAY:
                 if self._current_event.driver_id >= 0:
@@ -779,7 +779,7 @@ class ReplayManager:
                         self._replay_retry_count += 1
                         if self._replay_retry_count >= MAX_REPLAY_RETRIES:
                             self._diag("focus_verification_failed", stage="focus_command", observed_slot=None)
-                            self._abort_startup()
+                            self._abort_startup("focus_command_rejected")
                         else:
                             self._timer = 0.0
                         return
@@ -790,13 +790,13 @@ class ReplayManager:
             self._timer += delta_time
             self._startup_timer += delta_time
             if self._startup_timer > STARTUP_TIMEOUT:
-                self._abort_startup()
+                self._abort_startup("startup_timeout")
                 return
             if self._timer >= CAMERA_SWITCH_DELAY:
                 if self._current_event.driver_id >= 0:
                     if not self._ctrl("apply_camera", self._current_event.camera_id,
                                       self._current_event.driver_id):
-                        self._abort_startup()
+                        self._abort_startup("camera_command_rejected")
                         return
                 # HTTP acceptance does not prove that the simulator selected
                 # the requested driver. Verify after applying the camera.
@@ -809,7 +809,7 @@ class ReplayManager:
                         self._replay_retry_count += 1
                         if self._replay_retry_count >= MAX_REPLAY_RETRIES:
                             self._diag("focus_verification_failed", stage="startup", observed_slot=focused)
-                            self._abort_startup()
+                            self._abort_startup("focus_not_confirmed")
                         else:
                             self._set_state(ReplayState.FOCUSING)
                         return
@@ -906,7 +906,7 @@ class ReplayManager:
             self._pause_autopilots()
         except Exception:
             logger.exception("[Replay] Cannot suspend autopilots")
-            self._abort_startup()
+            self._abort_startup("autopilot_pause_failed")
             return False
         return True
 
@@ -990,7 +990,7 @@ class ReplayManager:
     def _try_toggle_replay(self) -> None:
         if self._controller is None:
             logger.warning("[Replay] No controller available")
-            self._return_to_live()
+            self._abort_startup('controller_unavailable')
             return
 
         status = self._replay_status()
@@ -999,24 +999,36 @@ class ReplayManager:
             self._set_state(ReplayState.SEEKING)
             return
 
-        if status is False and self._ctrl("toggle_replay_mode"):
-            if self._replay_status() is True:
-                self._replay_retry_count = 0
-                self._set_state(ReplayState.SEEKING)
-                return
-            logger.warning("[Replay] toggleReplayMode returned true but game is not in replay")
+        accepted = None
+        observed = status
+        if status is False:
+            accepted = self._ctrl("toggle_replay_mode")
+            if accepted:
+                observed = self._replay_status()
+                if observed is True:
+                    self._replay_retry_count = 0
+                    self._set_state(ReplayState.SEEKING)
+                    return
+                logger.warning("[Replay] toggleReplayMode returned true but game is not in replay")
 
+        reason = ('entry_status_unknown' if observed is None else
+                  'entry_command_rejected' if accepted is False else
+                  'entry_not_confirmed')
         self._replay_retry_count += 1
+        self._diag('entry_retry', reason=reason, initial_status=status,
+                   command_accepted=accepted, observed_status=observed,
+                   attempt=self._replay_retry_count, max_attempts=MAX_REPLAY_RETRIES)
         logger.warning(f"[Replay] Failed to enter replay mode (attempt "
                        f"{self._replay_retry_count}/{MAX_REPLAY_RETRIES})")
         if self._replay_retry_count < MAX_REPLAY_RETRIES:
             self._timer = 0.0
         else:
             logger.warning("[Replay] Max retries reached, aborting")
-            self._return_to_live()
+            self._abort_startup(reason)
 
-    def _abort_startup(self) -> None:
-        self._diag('startup_aborted')
+    def _abort_startup(self, reason="startup_failed") -> None:
+        self._diag("startup_aborted", reason=reason, attempts=self._replay_retry_count,
+                   elapsed=self._startup_timer, observed_status=self._last_status)
         logger.warning("[Replay] Replay startup failed, aborting to live")
         self._startup_timer = 0.0
         self._replay_retry_count = 0
