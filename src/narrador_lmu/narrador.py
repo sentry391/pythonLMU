@@ -73,6 +73,12 @@ def fetch(path):
         return json.loads(body)
 
 
+def reading_seconds(story):
+    """Minimum editorial reading window for a still valid story."""
+    length = len(story) if isinstance(story, str) else 0
+    return 8 if length <= 60 else 12 if length <= 120 else 16 if length <= 180 else 20
+
+
 def fmt_gap(gap):
     return f'{gap:.2f}'.replace('.', ',') + ' s'
 
@@ -204,6 +210,8 @@ def build_story(session, standings, director=None):
         subject=b
         metric=fmt_gap(gap)
         detail=f'Diferencia con {a["name"]}'
+        if director:
+            director.set_battle_reading_window(story)
     else:
         subject=focus or min(cars,key=lambda c:c['position'])
         title='SITUACIÓN DE CARRERA' if race else 'TIEMPOS DE SESIÓN' if timed else 'INFORMACIÓN DE SESIÓN'
@@ -294,6 +302,7 @@ class StoryDirector:
         self.rivalries = {}
         self.rivalry_count = 0
         self.rivalry_event = None
+        self.battle_reading_window = 12
         self.current = None
         self.since = None
 
@@ -426,6 +435,10 @@ class StoryDirector:
         # Driver swaps and slot reuse are not continuous observations.
         return (a['cls'], a['slot'], a['name'], b['slot'], b['name'])
 
+    def set_battle_reading_window(self, story):
+        # Only lengthen the current window as the live wording evolves.
+        self.battle_reading_window = max(self.battle_reading_window, reading_seconds(story))
+
     def choose(self, session, pairs, green):
         now = session['currentEventTime']
         key = (session['session'], session['trackName'], session.get('startEventTime'))
@@ -458,7 +471,7 @@ class StoryDirector:
         if not candidates:
             self.current = self.since = None
             return None
-        if self.current in candidates and now-self.since<12:
+        if self.current in candidates and now-self.since<self.battle_reading_window:
             return candidates[self.current]
         # Rotate only among still valid stories. Do not invent novelty.
         alternatives = [k for k in candidates if k!=self.current and now-self.last_shown.get(k,-1e9)>=24]
@@ -472,6 +485,7 @@ class StoryDirector:
             if self.current is not None:
                 self.last_shown[self.current]=now
             self.current,self.since=chosen,now
+            self.battle_reading_window = 8
         return candidates[chosen]
 
 DEMO_SESSION=dict(session='RACE1',trackName='Le Mans',currentEventTime=5078,gamePhase=5)
