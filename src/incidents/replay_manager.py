@@ -513,15 +513,20 @@ class ReplayManager:
                                     game_time=game_time, driver_name=driver_name,
                                     target_generation=target_generation,
                                     requires_recorded_target=True)
+        self._diag("manual_requested", event, target_generation=target_generation)
         if not self._target_allowed(event):
+            self._diag("manual_rejected", event, reason="target_not_available")
             return False
         if self._state not in (ReplayState.IDLE, ReplayState.COOLDOWN):
             self.abort_replay()
             if self._state == ReplayState.RETURNING_TO_LIVE:
+                self._diag("manual_rejected", event, reason="live_restoration_pending")
                 return False
         if not self._begin_replay(event):
+            self._diag("manual_rejected", event, reason="startup_not_accepted")
             return False
         self._last_manual_event = event
+        self._diag("manual_accepted", event)
         return True
 
     def repeat_last_manual_replay(self) -> None:
