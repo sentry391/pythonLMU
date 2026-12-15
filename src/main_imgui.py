@@ -998,6 +998,7 @@ class BroadcastBackend:
 
     def _prune_unavailable_incidents(self):
         if self._mock or not self.replay_manager.live_detection_allowed():
+            self._incident_absent_since.clear()
             return
         frame = self.race_data.get_narrator_snapshot()
         if frame is None:
@@ -1029,7 +1030,7 @@ class BroadcastBackend:
                 matches = roster.get(inc.driver_id, [])
                 present = any(named_driver(row.driver_name) == name and not row.disconnected
                               for row in matches)
-                if present or len(matches) > 1:
+                if present or len(matches) > 1 or any(not named_driver(row.driver_name) for row in matches):
                     self._incident_absent_since.pop(key, None)
                     retained.append(inc)
                     continue
@@ -1041,6 +1042,7 @@ class BroadcastBackend:
             self._incidents[:] = retained
             self._incident_absent_since = {k:v for k,v in self._incident_absent_since.items() if k in seen}
         for inc in removed:
+            self.replay_manager.discard_unavailable_target(inc.driver_id, inc.driver_name, generation)
             shared_diagnostics().record('incident_removed', slot=inc.driver_id,
                 event_time=inc.game_time, generation=generation, reason='driver_no_longer_present')
 
