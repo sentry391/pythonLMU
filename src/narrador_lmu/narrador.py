@@ -568,9 +568,29 @@ class NarratorDiagnostics:
             from diagnostic_history import DiagnosticHistory
         self.history = DiagnosticHistory(self.path)
         self.history_error = None
+        self.voice_history = DiagnosticHistory(self.path.with_name('narrator_voice.json'), max_bytes=2*1024*1024, keep_files=16)
+        self.last_voice = None
+        self.voice_history_error = None
         self.last = None
         self.write_error = None
         self.report = (0, None, None)
+
+    def observe_voice(self, voice):
+        """Record changes only, separately from the editorial snapshot."""
+        state = voice.diagnostic_snapshot()
+        signature = json.dumps(state, sort_keys=True)
+        if signature == self.last_voice:
+            return
+        try:
+            self.voice_history.append(dict(state, unix_time=time.time(),
+                                           schema='pythonlmu.narrator.voice.v1'))
+            self.last_voice = signature
+            self.voice_history_error = None
+        except OSError as exc:
+            error = type(exc).__name__
+            if self.voice_history_error != error:
+                print(f'Narrator voice history: {error}', flush=True)
+            self.voice_history_error = error
 
     def observe(self, data, elapsed_ms):
         secondary = data.get('secondary')
@@ -735,6 +755,8 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                 live_voice.observe(bridge_identity, data)
             if diagnostics:
                 diagnostics.observe(data, (time.perf_counter_ns()-tick_started)/1_000_000)
+                if live_voice is not None:
+                    diagnostics.observe_voice(live_voice)
         except (OSError,ValueError,TypeError,KeyError,RuntimeError) as e:
             director.reset()
             consequences.reset()
@@ -749,6 +771,8 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                     STATE,STAMP={'status':'waiting'},0.0
             if diagnostics:
                 diagnostics.observe({'status': 'waiting', 'title': type(e).__name__, 'reason': str(e)[:200] if type(e).__name__ == 'BridgeUnavailable' else type(e).__name__}, (time.perf_counter_ns()-tick_started)/1_000_000)
+            if diagnostics and live_voice is not None:
+                diagnostics.observe_voice(live_voice)
             print('Fuente: lectura no disponible:', type(e).__name__, flush=True)
         stop.wait(3.0)
 
