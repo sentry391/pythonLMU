@@ -120,6 +120,26 @@ class TimedTests(unittest.TestCase):
         self.assertEqual(result['title'],'MEJOR VUELTA PERSONAL')
         self.assertNotIn('Encadena',result['story'])
 
+    def test_class_record_includes_verified_margin(self):
+        d=StoryDirector()
+        read(d,10)
+        read(d,13,board(229.9,25,1))
+        result=read(d,16,board(229.9,25,1))
+        self.assertEqual(result['title'],'MEJOR VUELTA DE CATEGORÍA')
+        self.assertIn('segundo mejor tiempo de la categoría por 0,20 s',result['story'])
+
+    def test_single_timed_driver_has_no_runner_up_margin(self):
+        d=StoryDirector()
+        old=board()
+        old[0]['carClass']='Hypercar'
+        read(d,10,old)
+        new=board(230.5,25)
+        new[0]['carClass']='Hypercar'
+        read(d,13,new)
+        result=read(d,16,new)
+        self.assertEqual(result['title'],'MEJOR VUELTA DE CATEGORÍA')
+        self.assertNotIn('segundo mejor tiempo',result['story'])
+
     def test_rounding(self):
         self.assertEqual(fmt_lap(119.9999),'2:00,000')
 
