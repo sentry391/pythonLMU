@@ -22,6 +22,8 @@ class Sample:
 
 
 class ContactEvidence:
+    MAX_READ_GAP = 0.5
+
     def __init__(self):
         self._lock = threading.Lock()
         self._frames = deque(maxlen=600)
@@ -31,6 +33,13 @@ class ContactEvidence:
         with self._lock:
             self._frames.clear()
             self._key = None
+
+    def note_missing_frame(self):
+        """Keep history across a brief read miss, but never across a long gap."""
+        with self._lock:
+            if self._frames and time.monotonic() - self._frames[-1][0] > self.MAX_READ_GAP:
+                self._frames.clear()
+                self._key = None
 
     def observe(self, state):
         et = state.game_time
@@ -44,7 +53,8 @@ class ContactEvidence:
             for d in state.drivers if d.name and not d.is_pitting
             and not d.in_garage_stall and not d.is_pace_car}
         with self._lock:
-            if key != self._key or (self._frames and et < self._frames[-1][1]):
+            if key != self._key or (self._frames and (et < self._frames[-1][1]
+                    or time.monotonic() - self._frames[-1][0] > self.MAX_READ_GAP)):
                 self._frames.clear()
             self._key = key
             # A reused slot is a new physical identity even if the driver name
@@ -65,7 +75,7 @@ class ContactEvidence:
         if slot is None or not name or not math.isfinite(et):
             return {"status": "unresolved"}
         with self._lock:
-            frames = list(self._frames)
+            frames = [(wall, t, rows.copy()) for wall, t, rows in self._frames]
         if not frames or time.monotonic() - frames[-1][0] > 1.5:
             return {"status": "stale"}
         key = (slot, driver_identity(name))
