@@ -19,7 +19,8 @@ class LiveVoice:
                 self.close()
                 return
             if self.config != p:
-                self.close()
+                if not self.close():
+                    return
                 self.queue = self.queue_factory(self.engine(p.voice, p.rate, p.volume))
                 self.adapter = VoiceEditorial(self.queue)
                 self.config = p
