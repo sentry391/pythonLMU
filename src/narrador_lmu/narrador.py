@@ -168,6 +168,10 @@ def build_story(session, standings, director=None):
         else:
             title = 'PRIMER TIEMPO REGISTRADO'
             story = f'{name} registra su primer tiempo en {cls}: {metric}.'
+        gap = timed_event.get('gap_to_best')
+        if gap is not None and kind in ('personal', 'grid_gain', 'first'):
+            benchmark_gap = fmt_gap(gap) if gap >= .01 else f'{gap*1000:.0f} ms'
+            story += f' Está a {benchmark_gap} del mejor tiempo de su categoría.'
         if director:
             director.timed.extend_reading_window(reading_seconds(story))
     elif position_event:
