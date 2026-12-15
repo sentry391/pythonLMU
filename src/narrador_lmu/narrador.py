@@ -168,6 +168,12 @@ def build_story(session, standings, director=None):
         else:
             title = 'PRIMER TIEMPO REGISTRADO'
             story = f'{name} registra su primer tiempo en {cls}: {metric}.'
+        progression = timed_event.get('progression')
+        if (progression and progression[3] >= 2 and progression[2] == timed_event['best']
+                and progression[1] == subject.get('lapsCompleted')):
+            total_gain = progression[0] - progression[2]
+            gain_text = fmt_gap(total_gain) if total_gain >= .01 else f'{total_gain*1000:.0f} ms'
+            story += f' Encadena {progression[3]} vueltas de mejora personal, con una ganancia total de {gain_text}.'
         gap = timed_event.get('gap_to_best')
         if gap is not None and kind in ('personal', 'grid_gain', 'first'):
             benchmark_gap = fmt_gap(gap) if gap >= .01 else f'{gap*1000:.0f} ms'
