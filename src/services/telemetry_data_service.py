@@ -53,6 +53,7 @@ class TelemetryDataService:
         self._live_gate = None
         self._detection_suspended = False
         self._standings_snapshot = None
+        self._editorial_snapshot = None
         self._last_detection_diagnostic = 0.0
         self._poll_interval = 0.1
         self._secondary_key = None
@@ -174,6 +175,15 @@ class TelemetryDataService:
             return None
         return snapshot[1:]
 
+    def get_editorial_snapshot(self, max_age=1.0):
+        """Reuse a published SHM frame; no SDK or HTTP call on the UI thread."""
+        snapshot = self._editorial_snapshot
+        if snapshot is None or not 0 <= time.monotonic() - snapshot[0] <= max_age:
+            return None
+        if self._live_gate is not None and self._live_gate() is not True:
+            return None
+        return snapshot[1]
+
     def _analyze_live_state(self, game_state):
         live = self._live_gate is None or self._live_gate() is True
         now = time.monotonic()
@@ -191,6 +201,7 @@ class TelemetryDataService:
             self.contact_evidence.clear()
             self._detection_suspended = True
             self._standings_snapshot = None
+            self._editorial_snapshot = None
             self._secondary_key = None
             self._last_secondary_et = None
             self._last_snapshot_wall = None
@@ -208,6 +219,9 @@ class TelemetryDataService:
                  or et < self._last_secondary_et or bool(game_state.slot_resets))
         if reset or self._last_snapshot_wall is None or now - self._last_snapshot_wall >= .25:
             self._last_snapshot_wall = now
+            # The reader builds a new GameState per call. Publish by reference
+            # after capture; downstream editorial consumers are read-only.
+            self._editorial_snapshot = (now, game_state)
             self._standings_snapshot = (now, et, {
             d.id: (d.name, d.laps_completed, d.gap_leader, d.gap_next,
                    d.last_lap_time, d.best_lap_time, d.fuel_liters,
@@ -243,6 +257,7 @@ class TelemetryDataService:
                 else:
                     self.contact_evidence.clear()
                     self._standings_snapshot = None
+                    self._editorial_snapshot = None
                     self._secondary_key = None
                     self._last_secondary_et = None
                     self._last_snapshot_wall = None
@@ -264,6 +279,7 @@ class TelemetryDataService:
             except asyncio.CancelledError:
                 break
             except Exception as e:
+                self._editorial_snapshot = None
                 logger.error(f"[Telemetry] Update error: {e}")
                 await asyncio.sleep(1)
 

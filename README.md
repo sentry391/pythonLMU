@@ -49,6 +49,10 @@ python scripts\capture_native_incidents.py --snapshot
 
 The timestamped JSON in logs contains the current Swagger incident routes, parameter definitions, the response from /rest/watch/getIncidentsList/0, response bytes, timing, row count and player names. If you know two actual slot IDs, add `--slots 7 8` (example only) to compare those values. This does not change the game or run a periodic loop. The original longer probe remains available without --snapshot. Share only if comfortable with the driver names in the capture.
 
+### Live-first automatic replays (ImGui)
+
+The replay manager now reuses the already captured SHM frame published at 250 ms intervals. It checks freshness and agreement with the REST replay clock; no new API request is made. The normal ImGui launch defers all automatic accidents during a protected sporting shot, including severe or multicars. Moderate accidents also wait while the observed grid has close traffic (2 s or less) or class position changes. Confirmed severe accidents can play once the protected shot ends, even if other cars are close elsewhere. Light events are manual-only. If activity is unavailable, the existing shot protection remains the fallback; unknown does not assert a quiet period. Editorial expiry and manual replay controls are unchanged. Autonomous and mock launchers retain the legacy policy.
+
 ## Lightweight installation (experimental)
 
 For conventional broadcasting without PyTorch/LSTM inference, Qt and graphical report libraries, use a separate Python 3.12 virtual environment:

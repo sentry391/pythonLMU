@@ -143,6 +143,8 @@ class BroadcastBackend:
         self.replay_manager.set_controller(LmuReplayController(self.client, self.camera_system))
         self.replay_manager.set_autopilots(self.driver_autopilot, self.camera_autopilot)
         self.telemetry.set_live_gate(self.replay_manager.live_detection_allowed)
+        if not mock:
+            self.replay_manager.set_live_activity_provider(self.telemetry.get_editorial_snapshot)
         from services.embedded_narrator_service import EmbeddedNarratorService
         self.embedded_narrator = EmbeddedNarratorService()
         self.native_contact_monitor = None

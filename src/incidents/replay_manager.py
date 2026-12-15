@@ -148,6 +148,7 @@ class ReplayManager:
         from incidents.live_activity import LiveActivity
         self._live_activity = LiveActivity()
         self._activity_label = "unknown"
+        self._activity_provider = None
         from incidents.replay_timeline import ReplayTimeline
         self._timeline = ReplayTimeline()
         self._last_status = 'unset'
@@ -169,6 +170,27 @@ class ReplayManager:
             self._last_defer = key
 
     # -- Configuration / wiring -------------------------------------------------
+    def set_live_activity_provider(self, provider):
+        """Enable editorial protection using cached, read-only SHM frames."""
+        self._activity_provider = provider
+        self._live_activity.reset()
+        self._activity_label = "unknown"
+
+    def _observe_live_activity(self, clock_state):
+        if self._activity_provider is None:
+            return self._live_activity.observe(clock_state)
+        try:
+            frame = self._activity_provider()
+        except Exception:
+            frame = None
+        # Keep the REST clock authoritative for replay positioning. SHM is
+        # used only for the activity decision when the two clocks agree.
+        if (frame is None or not math.isfinite(frame.game_time)
+                or clock_state.game_time <= 0 or abs(frame.game_time-clock_state.game_time) > 2.0):
+            self._live_activity.reset()
+            return "unknown"
+        return self._live_activity.observe(frame)
+
     def set_target_validator(self, validator):
         self._target_validator = validator
 
@@ -576,10 +598,11 @@ class ReplayManager:
             self._live_activity.reset()
             self._activity_label = "unknown"
         else:
-            activity = self._live_activity.observe(state)
+            activity = self._observe_live_activity(state)
             if activity != self._activity_label:
                 self._activity_label = activity
-                self._diag("live_activity_shadow", activity=activity, mode="shadow")
+                self._diag("live_activity_shadow", activity=activity,
+                           mode="active" if self._activity_provider is not None else "shadow")
         # The replay cursor is not a live clock. Freeze the reference until live.
         if state.game_time > 0.0 and not self.is_replay_active():
             if self._current_game_time > 0 and state.game_time < self._current_game_time - 2.0:
@@ -961,8 +984,19 @@ class ReplayManager:
                                    severity_estimated=event.severity_estimated,
                                    mode="shadow", sporting_consequence="unknown",
                                    live_activity=self._activity_label)
+                if event.automatic_incident and self._activity_provider is not None:
+                    from incidents.replay_editorial import automatic_decision
+                    action = automatic_decision(event.severity_name, protection,
+                                                self._activity_label, event.severity_estimated)
+                    if action == "discard_low_editorial_value":
+                        self._diag("discarded", event, reason=action)
+                        continue
+                    if action.startswith("defer_"):
+                        self._defer(event, action)
+                        deferred.append(event)
+                        continue
                 if event.max_editorial_age is not None and not event.urgent and protection > 0.0:
-                    # No cut during a protected live shot. Expiry still applies.
+                    # Legacy paths still retain their previous policy.
                     self._defer(event, 'sporting_protection')
                     deferred.append(event)
                     continue
