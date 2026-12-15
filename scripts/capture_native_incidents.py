@@ -91,7 +91,7 @@ async def capture(args, output):
                 if time.monotonic() >= deadline:
                     break
                 record = clean(await asyncio.to_thread(get, opener, path))
-                digest = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+                digest = hashlib.sha256(json.dumps({k:v for k,v in record.items() if k != "latency_ms"}, sort_keys=True).encode()).hexdigest()
                 if previous.get(path) != digest and len(output["rest"]) < MAX_RECORDS:
                     previous[path] = digest
                     output["rest"].append({"elapsed_s": elapsed(), "path": path, **record})
