@@ -126,6 +126,7 @@ class ReplayManager:
 
         self._current_event = ReplayIncidentEvent()
         self._last_manual_event = ReplayIncidentEvent()
+        self._pending_manual = None
 
         self._state_callback: Optional[Callable[[ReplayState, ReplayState], None]] = None
 
@@ -194,14 +195,18 @@ class ReplayManager:
     def set_target_validator(self, validator):
         self._target_validator = validator
 
-    def _target_allowed(self, event):
+    def _target_reason(self, event):
         if self._target_validator is None:
-            return True
+            return None
         try:
             reason = self._target_validator(event)
         except Exception:
             logger.exception("[Replay] Cannot validate target")
             reason = "target_validation_error"
+        return reason
+
+    def _target_allowed(self, event):
+        reason = self._target_reason(event)
         if reason is None:
             return True
         self._diag("discarded", event, reason=reason)
@@ -491,6 +496,7 @@ class ReplayManager:
 
     def trigger_manual_replay(self, seconds_back: float, driver_id: int = -1,
                               camera_id: int = 4) -> None:
+        self._cancel_pending_manual('superseded')
         event = ReplayIncidentEvent(driver_id=driver_id, camera_id=camera_id,
                                     game_time=max(0.0, self._current_game_time - seconds_back),
                                     apply_lead_in=False)
@@ -513,13 +519,19 @@ class ReplayManager:
                                     game_time=game_time, driver_name=driver_name,
                                     target_generation=target_generation,
                                     requires_recorded_target=True)
+        self._cancel_pending_manual('superseded')
         self._diag("manual_requested", event, target_generation=target_generation)
-        if not self._target_allowed(event):
-            self._diag("manual_rejected", event, reason="target_not_available")
+        reason = self._target_reason(event)
+        if reason == 'target_data_unready' and target_generation is not None and driver_name:
+            return self._defer_manual(event, reason)
+        if reason is not None:
+            self._diag("manual_rejected", event, reason=reason)
             return False
         if self._state not in (ReplayState.IDLE, ReplayState.COOLDOWN):
             self.abort_replay()
             if self._state == ReplayState.RETURNING_TO_LIVE:
+                if target_generation is not None and driver_name:
+                    return self._defer_manual(event, 'live_restoration_pending')
                 self._diag("manual_rejected", event, reason="live_restoration_pending")
                 return False
         if not self._begin_replay(event):
@@ -529,7 +541,48 @@ class ReplayManager:
         self._diag("manual_accepted", event)
         return True
 
+    def _cancel_pending_manual(self, reason):
+        pending, self._pending_manual = self._pending_manual, None
+        if pending is not None:
+            self._diag('manual_cancelled', pending[0], reason=reason)
+
+    def _defer_manual(self, event, reason):
+        self._pending_manual = (event, time.monotonic() + 8.0)
+        self._diag('manual_deferred', event, reason=reason)
+        return True
+
+    def _retry_pending_manual(self):
+        pending = self._pending_manual
+        if pending is None:
+            return False
+        event, deadline = pending
+        if time.monotonic() >= deadline:
+            self._cancel_pending_manual('timeout')
+            return False
+        if self.is_replay_active() or self._external_status is not False:
+            return True
+        reason = self._target_reason(event)
+        if reason == 'target_data_unready':
+            return True
+        if reason is not None:
+            self._cancel_pending_manual(reason)
+            return False
+        # Do not silently clamp a deferred request to unrelated footage.
+        if (not math.isfinite(event.game_time) or event.game_time <= 0
+                or event.game_time > self._current_game_time
+                or event.game_time - self._event_timing(event)[1] < max(0, self._current_game_time - self._config.max_replay_depth)):
+            self._cancel_pending_manual('outside_history')
+            return False
+        self._pending_manual = None
+        if self._begin_replay(event):
+            self._last_manual_event = event
+            self._diag('manual_accepted', event, deferred=True)
+        else:
+            self._diag('manual_rejected', event, reason='startup_not_accepted')
+        return True
+
     def repeat_last_manual_replay(self) -> None:
+        self._cancel_pending_manual('superseded')
         if self._last_manual_event.driver_id < 0:
             return
         if not self._target_allowed(self._last_manual_event):
@@ -541,6 +594,7 @@ class ReplayManager:
         self._begin_replay(self._last_manual_event)
 
     def abort_replay(self) -> None:
+        self._cancel_pending_manual('aborted')
         if self._state not in (ReplayState.IDLE, ReplayState.COOLDOWN):
             self._return_to_live()
             self._attempt_return_to_live()
@@ -594,6 +648,8 @@ class ReplayManager:
 
     # -- Tick -------------------------------------------------------------------
     def tick(self, delta_time: float, state: GameState) -> None:
+        if self._pending_manual is not None and time.monotonic() >= self._pending_manual[1]:
+            self._cancel_pending_manual('timeout')
         # Never take ownership of an externally initiated replay while idle.
         if not self.is_replay_active() and not self._poll_external_replay():
             self._live_activity.reset()
@@ -612,17 +668,22 @@ class ReplayManager:
         if state.game_time > 0.0 and not self.is_replay_active():
             if self._current_game_time > 0 and state.game_time < self._current_game_time - 2.0:
                 self.clear_queue()
+                self._cancel_pending_manual('clock_reset')
                 self._last_manual_event = ReplayIncidentEvent()
                 logger.info("[Replay] Live clock reset; discarded previous timeline events")
             self._current_game_time = state.game_time
 
         if not self._config.enabled and self._state != ReplayState.RETURNING_TO_LIVE:
+            self._cancel_pending_manual('disabled')
             if self.is_replay_active():
                 self.abort_replay()
             return
 
         if not self._config.auto_replay_enabled:
             self.clear_queue()
+
+        if not self.is_replay_active() and self._retry_pending_manual():
+            return
 
         if self._state == ReplayState.IDLE:
             self._cooldown_timer = max(0.0, self._cooldown_timer - delta_time)
