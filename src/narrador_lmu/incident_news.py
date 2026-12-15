@@ -96,9 +96,21 @@ class IncidentConsequences:
 
     def reset(self):
         self.key = self.clock = None
+        self.replay_paused = False
         self.history = deque(maxlen=32)
         self.pending = {}
         self.seen = deque(maxlen=256)
+
+    def pause_for_replay(self, instance):
+        """Freeze only already validated incident baselines, never replay standings."""
+        if self.key is None or self.key[0][0] != instance:
+            self.reset()
+            return
+        if not self.replay_paused:
+            self.history.clear()
+            for item in self.pending.values():
+                item['candidate'] = None
+            self.replay_paused = True
 
     @staticmethod
     def board(cars):
@@ -131,8 +143,10 @@ class IncidentConsequences:
                 or any(c.get('underYellow') for c in cars)):
             self.reset()
             return None
-        if key != self.key or self.clock is None or now < self.clock or now-self.clock > 10:
+        allowed_gap = 90 if self.replay_paused else 10
+        if key != self.key or self.clock is None or now < self.clock or now-self.clock > allowed_gap:
             self.reset()
+        self.replay_paused = False
         self.key = key
         board = self.board(cars)
         if not board or len(board) > 256:
