@@ -91,3 +91,14 @@ def test_sporting_consequence_rejects_missing_rank_or_changed_category():
     assert sporting_consequence(a, b, 100)["status"] == "unknown"
     b = replace(a, et=102.8, overall_position=25)
     assert sporting_consequence(a, b, 100)["class_positions_lost"] == 0
+
+
+def test_slot_reset_invalidates_prior_physical_identity():
+    e = ContactEvidence()
+    e.observe(frame(99.5, 170, [0]*8))
+    f = frame(101, 30, [2]*8)
+    f.slot_resets = [7]
+    e.observe(f)
+    result = e.assess(7, "Driver", 100)
+    assert result["status"] == "insufficient"
+    assert result["reason"] == "missing_before"
