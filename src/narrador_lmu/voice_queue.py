@@ -1,0 +1,104 @@
+"""Optional speech scheduling; no audio backend or simulator dependency."""
+from dataclasses import dataclass
+import threading
+import time
+
+
+@dataclass(frozen=True)
+class Speech:
+    key: str
+    text: str
+    priority: int
+    expires: float
+
+
+class VoiceQueue:
+    """One speech worker. Engine must honor the cancellation event.
+
+    submit() never performs synthesis. Higher numeric priority wins.
+    Pending items expire; displayed keys are deduplicated for this lifecycle.
+    """
+    def __init__(self, engine, clock=time.monotonic):
+        self.engine = engine
+        self.clock = clock
+        self._condition = threading.Condition()
+        self._pending = []
+        self._seen = {}
+        self._active = None
+        self._cancel = None
+        self._closed = False
+        self._error = None
+        self._worker = threading.Thread(target=self._run, name="narrator-voice", daemon=True)
+        self._worker.start()
+
+    def submit(self, key, text, priority=0, ttl=20):
+        if not isinstance(key, str) or not key or not isinstance(text, str) or not text.strip():
+            return False
+        if not isinstance(priority, int) or not isinstance(ttl, (int, float)) or not 0 < ttl <= 60:
+            return False
+        with self._condition:
+            if self._closed:
+                return False
+            now = self.clock()
+            self._seen = {k:v for k,v in self._seen.items() if v > now}
+            self._pending = [item for item in self._pending if item.expires > now]
+            if key in self._seen or (self._active and self._active.key == key) or any(i.key == key for i in self._pending):
+                return False
+            item = Speech(key, text.strip()[:1000], priority, now + ttl)
+            self._pending.append(item)
+            self._pending.sort(key=lambda i: -i.priority)
+            self._pending = self._pending[:8]
+            if item not in self._pending:
+                return False
+            if self._active and priority > self._active.priority:
+                self._cancel.set()
+            self._condition.notify()
+            return True
+
+    def _run(self):
+        while True:
+            with self._condition:
+                while not self._closed and not self._pending:
+                    self._condition.wait()
+                if self._closed:
+                    return
+                item = self._pending.pop(0)
+                if item.expires <= self.clock():
+                    continue
+                cancel = threading.Event()
+                self._active, self._cancel = item, cancel
+                self._seen[item.key] = self.clock() + 120
+                if len(self._seen) > 256:
+                    del self._seen[next(iter(self._seen))]
+            error = None
+            try:
+                self.engine.speak(item.text, cancel)
+            except Exception as exc:
+                error = type(exc).__name__
+            finally:
+                with self._condition:
+                    self._error = error
+                    self._active = self._cancel = None
+
+    def snapshot(self):
+        with self._condition:
+            return dict(active=self._active is not None, pending=len(self._pending),
+                        error=self._error, closed=self._closed)
+
+    def clear(self):
+        """Cancel speech and discard queued items on session change."""
+        with self._condition:
+            self._pending.clear()
+            self._seen.clear()
+            if self._cancel is not None:
+                self._cancel.set()
+
+    def close(self, timeout=3):
+        with self._condition:
+            self._closed = True
+            self._pending.clear()
+            if self._cancel is not None:
+                self._cancel.set()
+            self._condition.notify_all()
+        self._worker.join(timeout)
+        return not self._worker.is_alive()
