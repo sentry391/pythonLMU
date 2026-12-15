@@ -758,6 +758,15 @@ class Handler(BaseHTTPRequestHandler):
                         data.pop('secondary',None)
                 data['settings']=read_settings()
                 data['source']=getattr(self.server, 'source_mode', 'unknown')
+            preferences = getattr(self.server, 'voice_preferences', None)
+            data['output_mode'] = 'text'
+            if preferences is not None:
+                try:
+                    mode = preferences().mode
+                    if mode in ('text', 'voice', 'both'):
+                        data['output_mode'] = mode
+                except Exception:
+                    pass  # Retain visible captions if configuration is unavailable.
             self.send_body(200,'application/json',json.dumps(data,ensure_ascii=False).encode())
         else:
             self.send_body(404,'text/plain',b'Not found')
