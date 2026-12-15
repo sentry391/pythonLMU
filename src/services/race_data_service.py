@@ -38,6 +38,8 @@ class RaceDataService:
         # Callbacks
         self._on_update_callbacks: List[Callable[[], None]] = []
         self._training_observer = None
+        self._source_comparison = None
+        self._last_source_comparison = None
         
         # Update thread
         self._running = False
@@ -88,6 +90,26 @@ class RaceDataService:
     def set_training_observer(self, observer):
         """Optional observer of fresh, paired REST frames on the existing worker."""
         self._training_observer = observer
+
+    def set_source_comparison(self, provider):
+        """Shadow comparison only; never replace the authoritative REST pair."""
+        self._source_comparison = provider
+        self._last_source_comparison = None
+
+    def _compare_sources(self, standings, session):
+        if self._source_comparison is None:
+            return
+        now = time.monotonic()
+        if self._last_source_comparison is not None and now-self._last_source_comparison < 10:
+            return
+        self._last_source_comparison = now
+        try:
+            from services.shm_rest_comparison import compare_sources
+            from incidents.diagnostics import shared_diagnostics
+            result = compare_sources(standings, session, self._source_comparison())
+            shared_diagnostics().record('shm_rest_comparison', **result)
+        except Exception as exc:
+            logger.debug('[RaceData] Source comparison unavailable: {}', type(exc).__name__)
 
     def start(self):
         """Start the race data service."""
@@ -152,6 +174,7 @@ class RaceDataService:
                         self._session_info = session
                         self._last_rest_session_update = time.monotonic()
                 
+                self._compare_sources(standings, session)
                 observer = self._training_observer
                 if observer is not None:
                     try:

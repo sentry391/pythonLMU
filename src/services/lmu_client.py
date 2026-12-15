@@ -61,10 +61,32 @@ class LmuClient:
         if previous is not None:
             logger.info(f"[LMUClient] {endpoint} recovered (additional failures: {previous[1]})")
 
+    def _http(self, operation, url, *args, **kwargs):
+        """Measure existing requests, without retrying or changing responses."""
+        from services.rest_metrics import rest_metrics
+        method = operation
+        if operation == "request":
+            # The generic requests path passes the HTTP verb before the URL.
+            method, url, args = url, args[0], args[1:]
+        started = time.monotonic()
+        response = None
+        try:
+            if operation == "request":
+                response = self._session.request(method, url, *args, **kwargs)
+            else:
+                response = getattr(self._session, operation)(url, *args, **kwargs)
+            return response
+        finally:
+            try:
+                rest_metrics.record(method, url, time.monotonic()-started, response)
+            except Exception:
+                # Diagnostics are never allowed to affect a simulator command.
+                pass
+
     def get_native_incidents(self):
         """Return the unfiltered native contact list, or None on failure."""
         try:
-            response = self._session.get(
+            response = self._http("get", 
                 f"{self.base_url}/rest/watch/getIncidentsList/0", timeout=2,
                 allow_redirects=False)
             if response.status_code == 200:
@@ -78,7 +100,7 @@ class LmuClient:
     def get_session_info(self) -> Optional[SessionInfo]:
         """Get current session information"""
         try:
-            resp = self._session.get(f"{self.base_url}/rest/watch/sessioninfo", timeout=self._timeout)
+            resp = self._http("get", f"{self.base_url}/rest/watch/sessioninfo", timeout=self._timeout)
             if resp.status_code == 200:
                 data = resp.json()
                 session = SessionInfo(
@@ -122,7 +144,7 @@ class LmuClient:
     def get_standings(self) -> List[DriverStanding]:
         """Get current race standings"""
         try:
-            resp = self._session.get(f"{self.base_url}/rest/watch/standings", timeout=self._timeout)
+            resp = self._http("get", f"{self.base_url}/rest/watch/standings", timeout=self._timeout)
             if resp.status_code == 200:
                 data = resp.json()
                 standings = []
@@ -311,7 +333,7 @@ class LmuClient:
     def focus_driver(self, slot_id: int) -> bool:
         """Focus on a specific driver (switch camera)"""
         try:
-            resp = self._session.put(f"{self.base_url}/rest/watch/focus/{slot_id}", timeout=self._timeout)
+            resp = self._http("put", f"{self.base_url}/rest/watch/focus/{slot_id}", timeout=self._timeout)
             if resp.status_code in (200, 204):
                 self._last_focused_slot_id = slot_id
                 logger.info(f"[LMUClient] Focused on slot {slot_id}")
@@ -358,7 +380,7 @@ class LmuClient:
             
             advance_str = "true" if should_advance else "false"
             url = f"{self.base_url}/rest/watch/focus/{camera_type}/{track_side_group}/{advance_str}"
-            resp = self._session.put(url, timeout=self._timeout)
+            resp = self._http("put", url, timeout=self._timeout)
             if resp.status_code in (200, 204):
                 logger.info(f"[LMUClient] Changed camera to type {camera_type}, group={track_side_group}, shouldAdvance={advance_str}")
                 return True
@@ -369,7 +391,7 @@ class LmuClient:
     def get_current_focused(self) -> Optional[int]:
         """Get currently focused driver slot ID"""
         try:
-            resp = self._session.get(f"{self.base_url}/rest/watch/focus", timeout=self._timeout)
+            resp = self._http("get", f"{self.base_url}/rest/watch/focus", timeout=self._timeout)
             if resp.status_code == 200:
                 content = resp.text.strip()
                 if content.isdigit():
@@ -381,7 +403,7 @@ class LmuClient:
     def is_in_watch_mode(self) -> bool:
         """Check if game is in watch/replay mode"""
         try:
-            resp = self._session.get(f"{self.base_url}/rest/sessions/GetGameState", timeout=self._timeout)
+            resp = self._http("get", f"{self.base_url}/rest/sessions/GetGameState", timeout=self._timeout)
             if resp.status_code == 200:
                 data = resp.json()
                 state = data.get("gameState", "")
@@ -393,7 +415,7 @@ class LmuClient:
     def toggle_replay_active(self) -> bool:
         """Toggle replay mode on/off - POST /rest/replay/toggleactive"""
         try:
-            resp = self._session.post(f"{self.base_url}/rest/replay/toggleactive", timeout=self._timeout)
+            resp = self._http("post", f"{self.base_url}/rest/replay/toggleactive", timeout=self._timeout)
             return resp.status_code in (200, 204)
         except Exception as e:
             logger.warning(f"[LMUClient] Failed to toggle replay: {e}")
@@ -402,7 +424,7 @@ class LmuClient:
     def get_replay_status(self) -> Optional[bool]:
         """Return True/False only for a confirmed response; None if unknown."""
         try:
-            resp = self._session.get(f"{self.base_url}/rest/replay/isActive", timeout=self._timeout)
+            resp = self._http("get", f"{self.base_url}/rest/replay/isActive", timeout=self._timeout)
             if resp.status_code == 200:
                 value = resp.text.strip().lower()
                 if value in ("true", "false"):
@@ -428,7 +450,7 @@ class LmuClient:
     def set_replay_time(self, seconds: float) -> bool:
         """Set replay time position - PUT /rest/watch/replaytime/{time}"""
         try:
-            resp = self._session.put(f"{self.base_url}/rest/watch/replaytime/{seconds}", timeout=self._timeout)
+            resp = self._http("put", f"{self.base_url}/rest/watch/replaytime/{seconds}", timeout=self._timeout)
             return resp.status_code in (200, 204)
         except Exception as e:
             logger.warning(f"[LMUClient] Failed to set replay time: {e}")
@@ -437,7 +459,7 @@ class LmuClient:
     def get_focused_car_id(self) -> int:
         """Get currently focused car ID"""
         try:
-            resp = self._session.get(f"{self.base_url}/rest/watch/focus", timeout=self._timeout)
+            resp = self._http("get", f"{self.base_url}/rest/watch/focus", timeout=self._timeout)
             if resp.status_code == 200:
                 content = resp.text.strip()
                 if content.isdigit():
@@ -471,7 +493,7 @@ class LmuClient:
         try:
             url = f"{self.base_url}/rest/broadcast/toggleOverlay/{quote(overlay_name)}"
             method = "PUT" if visible else "DELETE"
-            resp = self._session.request(method, url, timeout=self._timeout)
+            resp = self._http("request", method, url, timeout=self._timeout)
             if resp.status_code in (200, 204):
                 logger.info(f"[LMUClient] Toggled overlay '{overlay_name}' to {visible}")
                 return True
@@ -524,7 +546,7 @@ class LmuClient:
         try:
             url = f"{self.base_url}/rest/broadcast/toggleCode80"
             method = "PUT" if enabled else "DELETE"
-            resp = self._session.request(method, url, timeout=self._timeout)
+            resp = self._http("request", method, url, timeout=self._timeout)
             if resp.status_code in (200, 204):
                 logger.info(f"[LMUClient] Code 80 (FCY): {enabled}")
                 return True
@@ -537,7 +559,7 @@ class LmuClient:
         try:
             url = f"{self.base_url}/rest/broadcast/toggleSafetyCar"
             method = "PUT" if enabled else "DELETE"
-            resp = self._session.request(method, url, timeout=self._timeout)
+            resp = self._http("request", method, url, timeout=self._timeout)
             if resp.status_code in (200, 204):
                 logger.info(f"[LMUClient] Safety Car: {enabled}")
                 return True
@@ -549,7 +571,7 @@ class LmuClient:
         """Refresh the overlays page"""
         try:
             url = f"{self.base_url}/rest/broadcast/refreshOverlaysPage"
-            resp = self._session.put(url, timeout=self._timeout)
+            resp = self._http("put", url, timeout=self._timeout)
             if resp.status_code in (200, 204):
                 logger.info("[LMUClient] Overlays page refreshed")
                 return True
@@ -562,7 +584,7 @@ class LmuClient:
         try:
             url = f"{self.base_url}/rest/broadcast/hideIngamePanels"
             method = "PUT" if hide else "DELETE"
-            resp = self._session.request(method, url, timeout=self._timeout)
+            resp = self._http("request", method, url, timeout=self._timeout)
             if resp.status_code in (200, 204):
                 logger.info(f"[LMUClient] In-game panels hidden: {hide}")
                 return True
@@ -575,7 +597,7 @@ class LmuClient:
         try:
             url = f"{self.base_url}/rest/broadcast/setCarClassFilter"
             data = {"carClass": car_class, "visible": visible}
-            resp = self._session.put(url, json=data, timeout=self._timeout)
+            resp = self._http("put", url, json=data, timeout=self._timeout)
             if resp.status_code in (200, 204):
                 logger.info(f"[LMUClient] Car class filter: {car_class} = {visible}")
                 return True
@@ -587,7 +609,7 @@ class LmuClient:
         """Set current positions as starting order"""
         try:
             url = f"{self.base_url}/rest/broadcast/setStartingOrder"
-            resp = self._session.put(url, timeout=self._timeout)
+            resp = self._http("put", url, timeout=self._timeout)
             if resp.status_code in (200, 204):
                 logger.info("[LMUClient] Starting order set")
                 return True
@@ -598,7 +620,7 @@ class LmuClient:
     def get_broadcast_settings(self) -> Dict[str, Any]:
         """Get current broadcast settings"""
         try:
-            resp = self._session.get(f"{self.base_url}/rest/broadcast/getSettings", timeout=self._timeout)
+            resp = self._http("get", f"{self.base_url}/rest/broadcast/getSettings", timeout=self._timeout)
             if resp.status_code == 200:
                 return resp.json()
         except Exception as e:

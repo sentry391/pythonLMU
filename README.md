@@ -53,6 +53,12 @@ The timestamped JSON in logs contains the current Swagger incident routes, param
 
 The replay manager now reuses the already captured SHM frame published at 250 ms intervals. It checks freshness and agreement with the REST replay clock; no new API request is made. The normal ImGui launch defers all automatic accidents during a protected sporting shot, including severe or multicars. Moderate accidents also wait while the observed grid has close traffic (2 s or less) or class position changes. Confirmed severe accidents can play once the protected shot ends, even if other cars are close elsewhere. Light events are manual-only. If activity is unavailable, the existing shot protection remains the fallback; unknown does not assert a quiet period. Editorial expiry and manual replay controls are unchanged. Autonomous and mock launchers retain the legacy policy.
 
+### REST reduction diagnostics
+
+Normal ImGui launch no longer starts the read-only camera observer (previously a REST GET every 3 s). Camera control and replay verification are unchanged. Use `start.bat --camera-diagnostics` to restore periodic camera diagnostic sampling. The optional native contact monitor remains off by default.
+
+The existing LmuClient requests produce a combined `rest_request_window` JSONL record approximately every 30 s, with request counts, HTTP/transport failures, elapsed time and response bytes per normalized endpoint. This covers LmuClient calls, not external clients, direct startup probes or the optional camera observer. A `shm_rest_comparison` record every 10 s compares aligned cached SHM/REST scoring frames without making new requests; missing values are distinguished from disagreement. REST remains authoritative for the control cache while we validate the comparison data. No change to SHM cadence or replay timing.
+
 ## Lightweight installation (experimental)
 
 For conventional broadcasting without PyTorch/LSTM inference, Qt and graphical report libraries, use a separate Python 3.12 virtual environment:

@@ -102,7 +102,7 @@ class UiState:
 class BroadcastBackend:
     """Qt-free orchestration: services, autopilots and replay wiring."""
 
-    def __init__(self, mock: bool = False, native_contacts: bool = False, telemetry_ms: int = 50):
+    def __init__(self, mock: bool = False, native_contacts: bool = False, telemetry_ms: int = 50, camera_diagnostics: bool = False):
         self._lock = threading.Lock()
         self._incidents_lock = threading.Lock()
 
@@ -133,8 +133,8 @@ class BroadcastBackend:
             switch_interval=10, learning_enabled=True,
         )
         from services.camera_observer import CameraObserver
-        self.camera_observer = None if mock else CameraObserver(
-            self.client.base_url, self._camera_observation_context)
+        self.camera_observer = CameraObserver(
+            self.client.base_url, self._camera_observation_context) if camera_diagnostics and not mock else None
         self.camera_system = CameraSystem(self.client)
         self.replay_manager = ReplayManager()
         if not mock:
@@ -145,6 +145,7 @@ class BroadcastBackend:
         self.telemetry.set_live_gate(self.replay_manager.live_detection_allowed)
         if not mock:
             self.replay_manager.set_live_activity_provider(self.telemetry.get_editorial_snapshot)
+            self.race_data.set_source_comparison(self.telemetry.get_editorial_snapshot)
         from services.embedded_narrator_service import EmbeddedNarratorService
         self.embedded_narrator = EmbeddedNarratorService()
         self.native_contact_monitor = None
@@ -1594,6 +1595,8 @@ def main():
                         help='Enable experimental REST contact monitoring and evidence collection')
     parser.add_argument('--telemetry-ms', type=int, choices=(25, 50, 100, 250), default=50,
                         help='SHM polling interval in milliseconds (default: 50)')
+    parser.add_argument('--camera-diagnostics', action='store_true',
+                        help='Enable optional periodic REST camera observation')
     args = parser.parse_args()
 
     use_mock = args.mock
@@ -1605,7 +1608,7 @@ def main():
         logger.info("[Backend] Explicit DEMO mode (--mock)")
 
     backend = BroadcastBackend(mock=use_mock, native_contacts=args.native_contacts,
-                               telemetry_ms=args.telemetry_ms)
+                               telemetry_ms=args.telemetry_ms, camera_diagnostics=args.camera_diagnostics)
     try:
         backend.start()
         from ui.imgui_dashboard import ImGuiDashboard
