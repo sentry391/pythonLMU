@@ -566,9 +566,21 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
                 else:
                     data = build_story(session, cars, director)
                     loss = consequences.observe(identity, session, cars)
+                    pit = consequences.observe_pits(cars, session['currentEventTime'])
                     event = incident_news.choose(identity, session, cars)
                     if event:
                         data = build_incident_story(data, *event)
+                    elif pit and data['title'] not in ('CAMBIO DE LIDERATO', 'CAMBIO DE POSICIÓN'):
+                        key, kind, rank = pit
+                        car = next(c for c in cars if c.get('slotId', c.get('slotID')) == key[0])
+                        name = clean(car.get('driverName'))
+                        entry = kind == 'entry'
+                        data = dict(data, title='BOXES TRAS INCIDENTE' if entry else 'REGRESO A PISTA TRAS INCIDENTE',
+                                    name=name, category=key[2], vehicle=clean(car.get('vehicleName')),
+                                    rank=f'P{rank}', ve='—', metric='BOXES' if entry else 'EN PISTA',
+                                    detail='Estado confirmado por LMU', secondary=None,
+                                    story=f'{name} ha entrado en boxes tras el incidente registrado.' if entry else
+                                    f'{name} ha regresado a pista tras su visita a boxes posterior al incidente; ocupa P{rank} de {key[2]}.')
                     elif loss and data['title'] not in ('CAMBIO DE LIDERATO', 'CAMBIO DE POSICIÓN'):
                         key, before, after = loss
                         car = next(c for c in cars if c.get('slotId', c.get('slotID')) == key[0])
