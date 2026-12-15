@@ -39,6 +39,10 @@ class IncidentNews:
         self.until = 0
         self.clock = None
 
+    def extend_reading_window(self, now, seconds):
+        if self.current is not None and finite(now):
+            self.until = max(self.until, self.started + min(20, max(9, seconds)))
+
     def suspend(self):
         self.current = None
 
@@ -85,6 +89,7 @@ class IncidentNews:
         row,car=max(options,key=lambda pair: ((0 if pair[0]['severityEstimated'] else ('LIGHT','MODERATE','SEVERE','CRITICAL').index(pair[0]['severity'])),pair[0]['eventTime']))
         self.seen.append((row['eventId'],row['slotId'],row['driverName'].casefold(),row['eventTime']))
         self.current=row['eventId']
+        self.started=now
         self.until=now+9
         return row,car
 
