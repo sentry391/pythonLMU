@@ -559,7 +559,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
                     director.reset()
                     bridge_identity = identity
                 if session is None:
-                    consequences.reset()
+                    consequences.pause_for_replay(identity[0])
                     director.reset()
                     incident_news.replay(identity[0], cars)
                     data = build_replay_story(cars)
