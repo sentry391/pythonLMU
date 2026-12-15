@@ -11,6 +11,11 @@ class PositionNews:
         self.pending = {}
         self.current = None
         self.since = None
+        self.reading_window = 12
+
+    def extend_reading_window(self, seconds):
+        if self.current is not None:
+            self.reading_window = max(self.reading_window, min(20, seconds))
 
     @staticmethod
     def identity(car):
@@ -51,8 +56,9 @@ class PositionNews:
                 return None
             return cars[winner], cars[loser]
 
-        if self.current and (now-self.since >= 12 or not resolve(self.current)):
+        if self.current and (now-self.since >= self.reading_window or not resolve(self.current)):
             self.current = self.since = None
+            self.reading_window = 12
         if self.clock == now:
             # A paused session cannot confirm a new sporting event.
             self.pending = {cls:e for cls,e in self.pending.items() if resolve(e)}
@@ -87,4 +93,5 @@ class PositionNews:
         if confirmed and self.current is None:
             self.current = min(confirmed,key=lambda e:(e[3],e[0],e[1]))
             self.since = now
+            self.reading_window = 12
         return resolve(self.current) if self.current else None
