@@ -12,6 +12,17 @@ class EmbeddedNarratorService:
         self._closed = False
         self._state = "inactive"
         self._error = ""
+        self._voice_controls = None
+
+    def voice_controls(self):
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("Narrator service closed")
+            if self._voice_controls is None:
+                from narrador_lmu.voice_controls import VoiceControls
+                path = self.diagnostics_path().parent.parent / "narrator_voice.json"
+                self._voice_controls = VoiceControls(path)
+            return self._voice_controls
 
     def snapshot(self):
         with self._lock:
@@ -98,6 +109,9 @@ class EmbeddedNarratorService:
         with self._lock:
             self._closed = True
             worker = self._worker
+            voice = self._voice_controls
+        if voice is not None:
+            voice.close()
         if worker and worker is not threading.current_thread():
             worker.join(timeout=12)
             if worker.is_alive():
