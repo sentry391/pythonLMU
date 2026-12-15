@@ -87,8 +87,15 @@ class TimedTrainingRecorder:
             self._last_live_clock = now
             if self._clock is not None and now - self._clock > 1.5:
                 self._tracks.clear()
-            active = {c.slot_id: c for c in cars if LSTMTrainingRecorder._eligible(c)
-                      and not LSTMTrainingRecorder._pit_lane(c) and self._time(c.speed) >= 30}
+            # Ambiguous slots cannot produce reliable identity or timing labels.
+            eligible = [c for c in cars if LSTMTrainingRecorder._eligible(c)]
+            slots = [c.slot_id for c in eligible]
+            if len(set(slots)) != len(slots):
+                self._tracks.clear()
+                self._clock = None
+                return
+            active = {c.slot_id: c for c in eligible
+                      if not LSTMTrainingRecorder._pit_lane(c) and self._time(c.speed) >= 30}
             for slot in list(self._tracks):
                 if slot not in active or self._tracks[slot]["identity"] != LSTMTrainingRecorder._identity(active[slot]):
                     self._tracks.pop(slot)
@@ -97,7 +104,7 @@ class TimedTrainingRecorder:
                 track = self._tracks.get(event.slot_id)
                 if track and track["pending"] and event.mode == mode.value:
                     pending = track["pending"]
-                    if event.driver_name == track["identity"][1] and event.car_class == track["identity"][2] and event.lap == pending["lap"] + 1 and pending["time"] < event.game_time <= pending["time"] + 12:
+                    if event.driver_name == track["identity"][1] and event.car_class == track["identity"][2] and event.lap == pending["lap"] + 1 and pending["time"] < event.game_time <= min(now, pending["time"] + 12):
                         pending["achievement"] = event
             if self._clock is not None and now - self._clock < 0.95:
                 return
@@ -186,7 +193,8 @@ class TimedTrainingRecorder:
             # Wait briefly for delayed scoring; never synthesize an unknown label.
             crossed = car.laps_completed != pending["lap"]
             if event is not None or not crossed or now - pending["time"] >= 12:
-                if now - pending["time"] <= 12 and (event is not None or not crossed):
+                valid_crossing = event is not None and car.laps_completed == pending["lap"] + 1
+                if now - pending["time"] <= 12 and (valid_crossing or (event is None and not crossed)):
                     outcome = {"personal_best": bool(event and event.personal_best),
                                "first_time": bool(event and event.first_time),
                                "class_best": bool(event and event.class_best),
