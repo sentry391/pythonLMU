@@ -11,12 +11,15 @@ class LiveVoice:
         self.queue_factory = queue_factory
         self.queue = self.adapter = self.config = None
         self.error = None
+        self.generation = 0
+        self.final_counts = dict(started=0, completed=0, cancelled=0, failed=0)
 
     def observe(self, identity, data):
         try:
             p = self.preferences()
             if p.mode not in ('voice', 'both'):
-                self.close()
+                if self.close():
+                    self.error = None
                 return
             if self.config != p:
                 if not self.close():
@@ -24,10 +27,21 @@ class LiveVoice:
                 self.queue = self.queue_factory(self.engine(p.voice, p.rate, p.volume))
                 self.adapter = VoiceEditorial(self.queue)
                 self.config = p
+                self.generation += 1
             self.adapter.observe(identity, data)
             self.error = self.queue.snapshot()['error']
         except Exception as exc:
             self.error = type(exc).__name__
+
+    def diagnostic_snapshot(self):
+        state = self.queue.snapshot() if self.queue is not None else {}
+        counts = dict(self.final_counts)
+        for key in counts:
+            counts[key] += state.get('counts', {}).get(key, 0)
+        return dict(generation=self.generation, mode=self.config.mode if self.config else 'text',
+                    active=state.get('active', False), pending=state.get('pending', 0),
+                    error=self.error or state.get('error'), counts=counts,
+                    last_duration_ms=state.get('last_duration_ms'))
 
     def reset(self):
         if self.adapter is not None:
@@ -39,5 +53,8 @@ class LiveVoice:
                 # Never wait for audio on the editorial worker.
                 self.queue.clear()
                 return False
+            counts = self.queue.snapshot().get('counts', {})
+            for key in self.final_counts:
+                self.final_counts[key] += counts.get(key, 0)
             self.queue = self.adapter = self.config = None
         return True
