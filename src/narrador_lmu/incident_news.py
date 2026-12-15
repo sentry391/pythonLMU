@@ -100,6 +100,7 @@ class IncidentConsequences:
         self.history = deque(maxlen=32)
         self.pending = {}
         self.seen = deque(maxlen=256)
+        self.pit_events = {}
 
     def pause_for_replay(self, instance):
         """Freeze only already validated incident baselines, never replay standings."""
@@ -108,6 +109,10 @@ class IncidentConsequences:
             return
         if not self.replay_paused:
             self.history.clear()
+            for item in self.pit_events.values():
+                item['candidate'] = None
+                item['phase'] = None
+                item['news'] = None
             for item in self.pending.values():
                 item['candidate'] = None
             self.replay_paused = True
@@ -172,6 +177,7 @@ class IncidentConsequences:
             rank, roster = before[-1][1]
             if board[k][1] == roster:
                 self.pending[k] = dict(at=et, rank=rank, roster=roster, candidate=None, shown=None)
+                self.pit_events[k] = dict(at=et, candidate=None, phase=None, news=None, entered=False)
         self.history.append((now, board))
         result = None
         for k, item in list(self.pending.items()):
@@ -194,3 +200,37 @@ class IncidentConsequences:
         item = self.pending.get(key)
         if item is not None and item['shown'] is None:
             item['shown'], item['shown_rank'] = now, rank
+
+    def observe_pits(self, cars, now):
+        """Two advancing live observations per transition; no repair inference."""
+        if self.clock != now or not self.history or self.history[-1][0] != now:
+            return None
+        board = self.history[-1][1]
+        by_slot = {c.get('slotId', c.get('slotID')): c for c in cars}
+        options = []
+        for k, item in list(self.pit_events.items()):
+            c = by_slot.get(k[0], {})
+            pit = c.get('pitting')
+            if (k not in board or now-item['at'] > 600 or type(pit) is not bool
+                    or c.get('inGarageStall') is not False
+                    or str(c.get('finishStatus') or '').strip().casefold()
+                    in ('dnf','dq','dsq','retired','finished')):
+                del self.pit_events[k]
+                continue
+            if item.get('clock') == now:
+                continue
+            item['clock'] = now
+            if item['candidate'] != pit:
+                item['candidate'], item['news'] = pit, None
+                continue
+            if item['phase'] != pit:
+                previous = item['phase']
+                item['phase'] = pit
+                if pit and previous is False and not item['entered']:
+                    item['entered'] = True
+                    item['news'] = ('entry', now)
+                elif not pit and previous is True and item['entered']:
+                    item['news'] = ('exit', now)
+            if item['news'] and now-item['news'][1] < 12:
+                options.append((k, item['news'][0], board[k][0]))
+        return options[0] if options else None
