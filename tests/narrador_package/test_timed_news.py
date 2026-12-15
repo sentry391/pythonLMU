@@ -99,6 +99,27 @@ class TimedTests(unittest.TestCase):
         self.assertEqual(result['title'],'MEJOR VUELTA PERSONAL')
         self.assertNotIn('del mejor tiempo de su categoría',result['story'])
 
+    def test_consecutive_personal_improvements(self):
+        d=StoryDirector()
+        read(d,10,board(232,24))
+        read(d,13,board(231.5,25))
+        read(d,16,board(231.5,25))
+        read(d,19,board(231,26))
+        result=read(d,22,board(231,26))
+        self.assertIn('Encadena 2 vueltas de mejora personal',result['story'])
+        self.assertIn('ganancia total de 1,00 s',result['story'])
+
+    def test_nonconsecutive_improvements_do_not_form_streak(self):
+        d=StoryDirector()
+        read(d,10,board(232,24))
+        read(d,13,board(231.5,25))
+        read(d,16,board(231.5,25))
+        read(d,19,board(231.5,26,lastLapTime=232))
+        read(d,22,board(231,27))
+        result=read(d,25,board(231,27))
+        self.assertEqual(result['title'],'MEJOR VUELTA PERSONAL')
+        self.assertNotIn('Encadena',result['story'])
+
     def test_rounding(self):
         self.assertEqual(fmt_lap(119.9999),'2:00,000')
 
