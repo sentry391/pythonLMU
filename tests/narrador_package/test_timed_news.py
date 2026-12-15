@@ -80,6 +80,25 @@ class TimedTests(unittest.TestCase):
             self.assertEqual(result['title'],expected)
             if mode.startswith('QUAL'): self.assertIn('P3 a P2',result['story'])
 
+    def test_personal_best_includes_verified_category_gap(self):
+        d=StoryDirector()
+        read(d,10)
+        read(d,13,board(230.5,25))
+        result=read(d,16,board(230.5,25))
+        self.assertIn('0,40 s del mejor tiempo de su categoría', result['story'])
+
+    def test_unknown_category_time_suppresses_gap(self):
+        d=StoryDirector()
+        initial=board()
+        initial.append(dict(DEMO_CARS[0],slotId=8,driverName='Otro',position=3,bestLapTime=None))
+        read(d,10,initial)
+        updated=board(230.5,25)
+        updated.append(dict(initial[-1]))
+        read(d,13,updated)
+        result=read(d,16,updated)
+        self.assertEqual(result['title'],'MEJOR VUELTA PERSONAL')
+        self.assertNotIn('del mejor tiempo de su categoría',result['story'])
+
     def test_rounding(self):
         self.assertEqual(fmt_lap(119.9999),'2:00,000')
 
