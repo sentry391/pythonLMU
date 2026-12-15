@@ -168,6 +168,10 @@ def build_story(session, standings, director=None):
         else:
             title = 'PRIMER TIEMPO REGISTRADO'
             story = f'{name} registra su primer tiempo en {cls}: {metric}.'
+        margin = timed_event.get('lead_margin')
+        if kind == 'class_best' and margin is not None:
+            margin_text = fmt_gap(margin) if margin >= .01 else f'{margin*1000:.0f} ms'
+            story += f' Supera el segundo mejor tiempo de la categoría por {margin_text}.'
         progression = timed_event.get('progression')
         if (progression and progression[3] >= 2 and progression[2] == timed_event['best']
                 and progression[1] == subject.get('lapsCompleted')):
