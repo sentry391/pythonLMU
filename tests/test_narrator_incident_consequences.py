@@ -2,17 +2,19 @@
 from narrador_lmu.incident_news import IncidentConsequences
 
 
-def frame(memory, t, swapped=False, incident=False, generation=1, green=True):
+def frame(memory, t, swapped=False, incident=False, generation=1, green=True, pit=False):
     cars = [
-        dict(slotId=1, driverName='Driver A', carClass='GT3', position=2 if swapped else 1, vehicleName='Car A'),
+        dict(slotId=1, driverName='Driver A', carClass='GT3', position=2 if swapped else 1, vehicleName='Car A', pitting=pit, inGarageStall=False),
         dict(slotId=2, driverName='Driver B', carClass='GT3', position=1 if swapped else 2, vehicleName='Car B'),
     ]
     rows = [dict(eventId='incident-a', driverName='Driver A', slotId=1,
                  eventTime=106, severity='SEVERE', severityEstimated=False,
                  source='SHM')] if incident else []
-    return memory.observe(('test', generation), dict(session='RACE1',
+    result = memory.observe(('test', generation), dict(session='RACE1',
         trackName='Spa', currentEventTime=t, gamePhase=5 if green else 6,
         _bridge_incidents=rows), cars)
+    memory.test_pit = memory.observe_pits(cars, t)
+    return result
 
 
 def seed(m):
@@ -104,3 +106,31 @@ def test_replay_other_instance_discards_baseline():
     m.pause_for_replay('other')
     assert frame(m, 140, swapped=True) is None
     assert frame(m, 143, swapped=True) is None
+
+
+def test_contextual_pit_entry_and_exit():
+    m = IncidentConsequences()
+    seed(m)
+    frame(m, 118, swapped=True, pit=True)
+    assert m.test_pit is None
+    frame(m, 121, swapped=True, pit=True)
+    assert m.test_pit[1] == 'entry'
+    frame(m, 124, swapped=True)
+    assert m.test_pit is None
+    frame(m, 127, swapped=True)
+    assert m.test_pit[1] == 'exit'
+
+
+def test_pit_without_incident_has_no_context():
+    m = IncidentConsequences()
+    for t, pit in ((100, False), (103, False), (106, True), (109, True)):
+        frame(m, t, pit=pit)
+        assert m.test_pit is None
+
+
+def test_pit_transition_requires_advancing_clock():
+    m = IncidentConsequences()
+    seed(m)
+    frame(m, 118, swapped=True, pit=True)
+    frame(m, 118, swapped=True, pit=True)
+    assert m.test_pit is None
