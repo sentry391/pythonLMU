@@ -1,0 +1,40 @@
+name: Publish verified Beta 6
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-beta6.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v2.1.0-beta.6
+      TARGET: 033e4490cfd3ba4528f753d51c0f4d21a87adda4
+      ARTIFACT: '16897484374'
+      RUN_ID: '49579752829'
+    steps:
+      - name: Verify and publish exact tested artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace it."
+            exit 0
+          fi
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" > artifact.json
+          jq -e --arg sha "$TARGET" --arg digest 'sha256:90705d8e7d45200796dc31aa099a04ac45a43fff590f126a3ce90f83e859370f' '.expired == false and .workflow_run.head_sha == $sha and .digest == $digest' artifact.json
+          gh run download "$RUN_ID" --name pythonLMU-windows-beta.6 --dir dist
+          cd dist
+          shopt -s nullglob
+          archives=(pythonLMU-2.1.0-beta.6-033e449*.zip)
+          test "${#archives[@]}" -eq 1
+          sha256sum -c "${archives[0]}.sha256"
+          gh release create "$TAG" "${archives[0]}" "${archives[0]}.sha256" \
+            --target "$TARGET" --prerelease --title "PythonLMU 2.1.0 Beta 6" \
+            --notes "Versión preliminar utilizable, probada en retransmisión por el usuario. Narrador integrado, información deportiva, detección de accidentes y repeticiones automáticas. Incluye diagnósticos locales del narrador. Compilación exacta del commit 033e449, sin cambios posteriores de desarrollo. Las correcciones posteriores de repeticiones y gestión editorial quedan para la siguiente beta. Distribución de código Python para Windows; no es un instalador autónomo."
