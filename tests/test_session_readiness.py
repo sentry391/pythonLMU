@@ -80,3 +80,18 @@ def test_phase_reset_clears_previous_lap_limit():
     assert calculator.laps_remaining is None
     assert calculator.laps_completed == 0
     assert calculator.current_phase == RacePhase.START
+
+
+def test_new_session_invalidates_generation_before_standings():
+    g = SessionReadiness()
+    for i in range(3):
+        g.observe(session(), True, i)
+    assert g.ready(2)
+    previous = g.generation
+    g.observe(session("QUALIFYING1", 0), False, 3)
+    assert g.generation == previous + 1
+    assert not g.ready(3)
+    for i in range(3):
+        g.observe(session("QUALIFYING1", i), True, 4+i)
+    assert g.generation == previous + 1
+    assert g.ready(6)
