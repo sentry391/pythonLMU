@@ -562,6 +562,12 @@ class NarratorDiagnostics:
     def __init__(self, path):
         self.path = Path(path)
         self.rows = deque(maxlen=400)
+        try:
+            from .diagnostic_history import DiagnosticHistory
+        except ImportError:
+            from diagnostic_history import DiagnosticHistory
+        self.history = DiagnosticHistory(self.path)
+        self.history_error = None
         self.last = None
         self.write_error = None
         self.report = (0, None, None)
@@ -580,6 +586,14 @@ class NarratorDiagnostics:
             row['processing_ms'] = round(elapsed_ms, 3)
             row['unix_time'] = time.time()
             self.rows.append(row)
+            try:
+                self.history.append(row)
+                self.history_error = None
+            except OSError as exc:
+                error = type(exc).__name__
+                if self.history_error != error:
+                    print(f'Narrator history: {error}: {self.path.parent}', flush=True)
+                self.history_error = error
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix('.tmp')
