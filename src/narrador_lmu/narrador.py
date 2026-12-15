@@ -504,25 +504,35 @@ class NarratorDiagnostics:
         self.path = Path(path)
         self.rows = deque(maxlen=400)
         self.last = None
+        self.write_error = None
 
     def observe(self, data, elapsed_ms):
-        signature = tuple(data.get(k) for k in ('status', 'title', 'name', 'category', 'rank', 'incident_id'))
-        if signature == self.last:
+        secondary = data.get('secondary')
+        secondary = {k: secondary[k] for k in ('title','name','category','rank','metric','detail') if k in secondary} if isinstance(secondary, dict) else None
+        signature = tuple(data.get(k) for k in ('status', 'title', 'name', 'category', 'rank', 'incident_id', 'reason', 'replay_kind', 'replay_driver', 'metric', 'story')) + (tuple(sorted(secondary.items())) if secondary else None,)
+        if signature == self.last and self.write_error is None:
             return
-        self.last = signature
-        row = {k: data[k] for k in ('status', 'title', 'name', 'category', 'rank', 'clock', 'story') if k in data}
-        row['processing_ms'] = round(elapsed_ms, 2)
-        row['unix_time'] = time.time()
-        self.rows.append(row)
+        if signature != self.last:
+            self.last = signature
+            row = {k: data[k] for k in ('status', 'title', 'name', 'category', 'rank', 'clock', 'story', 'reason', 'incident_id', 'replay_kind', 'replay_driver', 'metric') if k in data}
+            if secondary:
+                row['secondary'] = secondary
+            row['processing_ms'] = round(elapsed_ms, 3)
+            row['unix_time'] = time.time()
+            self.rows.append(row)
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix('.tmp')
             tmp.write_text(json.dumps({'schema': 'pythonlmu.narrator.diagnostics.v1',
                                        'events': list(self.rows)}, ensure_ascii=False, indent=2), encoding='utf-8')
             tmp.replace(self.path)
-        except OSError:
-            # Diagnostics must not interrupt a broadcast.
-            pass
+            self.write_error = None
+        except OSError as exc:
+            # Retry later, without interrupting the broadcast or flooding logs.
+            error = type(exc).__name__
+            if self.write_error != error:
+                print(f'Narrator diagnostics: {error}: {self.path}', flush=True)
+            self.write_error = error
 
 
 def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
@@ -534,7 +544,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
     consequences = IncidentConsequences()
     diagnostics = NarratorDiagnostics(SETTINGS.parent / 'logs' / 'narrator_diagnostics.json') if provider is not None else None
     while not stop.is_set():
-        tick_started = time.monotonic()
+        tick_started = time.perf_counter_ns()
         try:
             if demo:
                 elapsed=time.monotonic()-started
@@ -643,7 +653,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
             with LOCK:
                 STATE,STAMP=data,time.monotonic()
             if diagnostics:
-                diagnostics.observe(data, (time.monotonic()-tick_started)*1000)
+                diagnostics.observe(data, (time.perf_counter_ns()-tick_started)/1_000_000)
         except (OSError,ValueError,TypeError,KeyError,RuntimeError) as e:
             director.reset()
             consequences.reset()
@@ -655,7 +665,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
                 with LOCK:
                     STATE,STAMP={'status':'waiting'},0.0
             if diagnostics:
-                diagnostics.observe({'status': 'waiting', 'title': type(e).__name__}, (time.monotonic()-tick_started)*1000)
+                diagnostics.observe({'status': 'waiting', 'title': type(e).__name__, 'reason': str(e)[:200] if type(e).__name__ == 'BridgeUnavailable' else type(e).__name__}, (time.perf_counter_ns()-tick_started)/1_000_000)
             print('Fuente: lectura no disponible:', type(e).__name__, flush=True)
         stop.wait(3.0)
 
