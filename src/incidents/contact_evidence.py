@@ -47,6 +47,14 @@ class ContactEvidence:
             if key != self._key or (self._frames and et < self._frames[-1][1]):
                 self._frames.clear()
             self._key = key
+            # A reused slot is a new physical identity even if the driver name
+            # matches. Remove only that slot's prior evidence, preserving others.
+            resets = set(state.slot_resets or ())
+            if resets:
+                for _, _, old_rows in self._frames:
+                    for identity in tuple(old_rows):
+                        if identity[0] in resets:
+                            del old_rows[identity]
             if self._frames and et == self._frames[-1][1]:
                 return
             self._frames.append((time.monotonic(), et, rows))
