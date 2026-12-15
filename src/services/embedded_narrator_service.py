@@ -17,6 +17,19 @@ class EmbeddedNarratorService:
         with self._lock:
             return self._state, self._error
 
+    @staticmethod
+    def diagnostics_path():
+        return (Path(os.environ.get("LOCALAPPDATA") or Path.home()) /
+                "PythonLMU" / "logs" / "narrator_diagnostics.json")
+
+    def open_diagnostics_folder(self):
+        folder = self.diagnostics_path().parent
+        folder.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            os.startfile(str(folder))
+        else:
+            raise OSError("Abrir carpeta solo disponible en Windows")
+
     def _activate(self, provider):
         from narrador_lmu.embedded import EmbeddedNarrator
         settings = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PythonLMU" / "narrator.json"
