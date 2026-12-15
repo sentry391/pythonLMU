@@ -10,7 +10,7 @@ from collections import deque
 from .position_news import PositionNews
 from .timed_news import TimedNews, fmt_lap
 from .energy_news import EnergyNews
-from .secondary_news import SecondaryNews
+from .secondary_news import SecondaryNews, class_gap
 from .sporting_memory import SportingMemory
 from .pace_news import PaceNews
 from .pit_news import PitNews
@@ -135,6 +135,7 @@ def build_story(session, standings, director=None):
     position_event = director.positions.observe(session, groups, green, active) if director else None
     if director:
         director.update_position_context(previous_trends, position_event, session, green)
+    followup = director.observe_followup(session, groups, green, active, position_event) if director else None
     timed_event = director.timed.observe(session, groups, timed and session.get('gamePhase') == 5
         and str(session.get('yellowFlagState', '')).strip().casefold() in ('', 'none', '0')) if director else None
     energy_event = director.energy.observe(session, groups, green, active,
@@ -178,6 +179,14 @@ def build_story(session, standings, director=None):
         remaining = f'{energy_event["remaining"]:.1f}'.replace('.', ',')
         story = (f'{subject["name"]} (P{subject["rank"]} de {subject["cls"]}) dispone de {metric} de VE; '
                  f'autonomía estimada: {remaining} vueltas al consumo reciente.')
+    elif followup:
+        subject, rival, gap = followup
+        excluded.add(rival['slot'])
+        title = 'EVOLUCIÓN DE LA LUCHA'
+        metric, detail = fmt_gap(gap), f'Ventaja sobre {rival["name"]}'
+        story = (f'{subject["name"]} mantiene la P{subject["rank"]} de {subject["cls"]} '
+                 f'tras el cambio de posición y amplía su ventaja sobre {rival["name"]} hasta {metric}.')
+        director.mark_followup_shown(session['currentEventTime'])
     elif selected:
         gap,a,b,closing=selected
         if director:
@@ -278,6 +287,7 @@ class StoryDirector:
         self.last_shown = {}
         self.class_last_shown = {}
         self.position_context = None
+        self.followup = None
         self.current = None
         self.since = None
 
@@ -311,6 +321,57 @@ class StoryDirector:
                     and all(y[1]<=x[1]+.05 for x,y in zip(hist,list(hist)[1:]))):
                 self.position_context = (key, now)
                 break
+
+    def observe_followup(self, session, groups, green, active, event):
+        """One bounded follow-up after a confirmed change; no inferred overtakes."""
+        now = session['currentEventTime']
+        if not green:
+            self.followup = None
+            return None
+        def eligible(c):
+            return (active(c) and not c.get('underYellow')
+                    and str(c.get('pitState') or '').strip().casefold() in ('', 'none', '0'))
+        def ident(c):
+            return (c['slot'], c['name'], str(c.get('vehicleName') or ''))
+        if event and self.positions.since == now and (self.followup is None or self.followup['at'] != now):
+            a, b = event
+            gap = class_gap(a, b)
+            self.followup = None
+            if gap is not None and eligible(a) and eligible(b):
+                self.followup = dict(cls=a['cls'], a=ident(a), b=ident(b),
+                                     rank=a['rank'], at=now, clock=now, initial=gap,
+                                     previous=gap, count=0, shown=None)
+        f = self.followup
+        if not f:
+            return None
+        group = groups.get(f['cls'], [])
+        i = f['rank']-1
+        if (now-f['at'] > 90 or now < f['clock'] or now-f['clock'] > 10
+                or len(group) < i+2 or len({c['position'] for c in group}) != len(group)):
+            self.followup = None
+            return None
+        a, b = group[i:i+2]
+        gap = class_gap(a,b)
+        if (ident(a) != f['a'] or ident(b) != f['b'] or not eligible(a)
+                or not eligible(b) or gap is None):
+            self.followup = None
+            return None
+        if now > f['clock']:
+            f['count'] = f['count']+1 if gap >= f['initial']+.5 else 0
+            f['clock'], f['previous'] = now, gap
+        elif abs(gap-f['previous']) > .005:
+            self.followup = None
+            return None
+        if f['shown'] is not None and now-f['shown'] >= 12:
+            self.followup = None
+            return None
+        if now-f['at'] >= 15 and f['count'] >= 2 and gap >= f['initial']+.5:
+            return a,b,gap
+        return None
+
+    def mark_followup_shown(self, now):
+        if self.followup is not None and self.followup['shown'] is None:
+            self.followup['shown'] = now
 
     @staticmethod
     def pair_key(a, b):
