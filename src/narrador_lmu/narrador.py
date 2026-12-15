@@ -550,6 +550,7 @@ class NarratorDiagnostics:
         self.rows = deque(maxlen=400)
         self.last = None
         self.write_error = None
+        self.report = (0, None, None)
 
     def observe(self, data, elapsed_ms):
         secondary = data.get('secondary')
@@ -572,22 +573,25 @@ class NarratorDiagnostics:
                                        'events': list(self.rows)}, ensure_ascii=False, indent=2), encoding='utf-8')
             tmp.replace(self.path)
             self.write_error = None
+            self.report = (len(self.rows), time.time(), None)
         except OSError as exc:
             # Retry later, without interrupting the broadcast or flooding logs.
             error = type(exc).__name__
             if self.write_error != error:
                 print(f'Narrator diagnostics: {error}: {self.path}', flush=True)
             self.write_error = error
+            self.report = (self.report[0], self.report[1], error)
 
 
-def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
+def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnostics=None):
     global STATE,STAMP
     director=StoryDirector()
     started=time.monotonic()
     bridge_identity = None
     incident_news = IncidentNews()
     consequences = IncidentConsequences()
-    diagnostics = NarratorDiagnostics(SETTINGS.parent / 'logs' / 'narrator_diagnostics.json') if provider is not None else None
+    if diagnostics is None and provider is not None:
+        diagnostics = NarratorDiagnostics(SETTINGS.parent / 'logs' / 'narrator_diagnostics.json')
     while not stop.is_set():
         tick_started = time.perf_counter_ns()
         try:
