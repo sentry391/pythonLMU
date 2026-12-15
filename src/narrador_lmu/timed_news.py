@@ -25,6 +25,7 @@ class TimedNews:
         self.key = self.clock = self.current = self.since = None
         self.previous = {}
         self.pending = []
+        self.improvements = {}
         self.reading_window = 12
 
     def extend_reading_window(self, seconds):
@@ -77,7 +78,7 @@ class TimedNews:
                 if gap >= .001:
                     gap_to_best = gap
             return dict(subject=car,kind=kind,best=best,old_best=old_best,old_rank=old_rank,
-                        gap_to_best=gap_to_best)
+                        gap_to_best=gap_to_best, progression=self.improvements.get((cls, ident)))
 
         if self.current and (now-self.since>=self.reading_window or not resolve(self.current)):
             self.current = self.since = None
@@ -86,6 +87,23 @@ class TimedNews:
             self.pending = [e for e in self.pending if resolve(e)]
             return resolve(self.current) if self.current else None
         confirmed = [e for e in self.pending if resolve(e)]
+        # Consecutive confirmed personal bests, never inferred from skipped laps.
+        for key_id, (_, end_lap, end_best, _) in list(self.improvements.items()):
+            cls, ident = key_id
+            row = boards.get(cls, {}).get(ident)
+            if (row is None or not row[3] or row[1] is None or row[1] < end_lap
+                    or row[1] > end_lap + 1):
+                del self.improvements[key_id]
+        for cls, ident, best, lap, kind, old_best, old_rank, roster in confirmed:
+            key_id = (cls, ident)
+            prior = self.improvements.get(key_id)
+            if valid_time(old_best):
+                if prior and prior[1] == lap-1 and prior[2] == old_best:
+                    self.improvements[key_id] = (prior[0], lap, best, prior[3]+1)
+                else:
+                    self.improvements[key_id] = (old_best, lap, best, 1)
+            else:
+                self.improvements.pop(key_id, None)
         pending = []
         for cls, rows in boards.items():
             old = self.previous.get(cls,{})
