@@ -15,7 +15,7 @@ from .sporting_memory import SportingMemory
 from .pace_news import PaceNews
 from .pit_news import PitNews
 from .bridge import read_bridge, decode_snapshot
-from .incident_news import IncidentNews
+from .incident_news import IncidentNews, IncidentConsequences
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 
 ROOT = Path(__file__).resolve().parent
@@ -486,6 +486,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
     started=time.monotonic()
     bridge_identity = None
     incident_news = IncidentNews()
+    consequences = IncidentConsequences()
     while not stop.is_set():
         try:
             if demo:
@@ -558,20 +559,33 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
                     director.reset()
                     bridge_identity = identity
                 if session is None:
+                    consequences.reset()
                     director.reset()
                     incident_news.replay(identity[0], cars)
                     data = build_replay_story(cars)
                 else:
                     data = build_story(session, cars, director)
+                    loss = consequences.observe(identity, session, cars)
                     event = incident_news.choose(identity, session, cars)
                     if event:
                         data = build_incident_story(data, *event)
+                    elif loss and data['title'] not in ('CAMBIO DE LIDERATO', 'CAMBIO DE POSICIÓN'):
+                        key, before, after = loss
+                        car = next(c for c in cars if c.get('slotId', c.get('slotID')) == key[0])
+                        name = clean(car.get('driverName'))
+                        data = dict(data, title='EVOLUCIÓN TRAS INCIDENTE', name=name,
+                                    category=key[2], vehicle=clean(car.get('vehicleName')),
+                                    rank=f'P{after}', ve='—', metric=f'P{before} → P{after}',
+                                    detail='Clasificación de categoría', secondary=None,
+                                    story=f'{name} ha pasado de P{before} a P{after} de {key[2]} desde el incidente registrado.')
+                        consequences.mark_shown(key, session['currentEventTime'], after)
             else:
                 data=build_story(fetch('sessioninfo'),fetch('standings'),director)
             with LOCK:
                 STATE,STAMP=data,time.monotonic()
         except (OSError,ValueError,TypeError,KeyError,RuntimeError) as e:
             director.reset()
+            consequences.reset()
             if provider is not None or bridge_port is not None:
                 # Explicit bridge mode: never silently switch to direct REST or
                 # continue displaying a live story during a known replay.
