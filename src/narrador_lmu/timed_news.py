@@ -27,6 +27,19 @@ class TimedNews:
         self.pending = []
         self.improvements = {}
         self.backlog = []
+        self.current_origin = None
+        self.reading_window = 12
+
+    def defer_hidden_story(self):
+        """Return an interrupted, still-valid timed story to the bounded queue."""
+        if self.current is None or self.clock is None:
+            return
+        event = self.current
+        # Preserve its original presentation timestamp to bound the interruption.
+        stamp = self.current_origin if self.current_origin is not None else self.since
+        if not any(existing == event for _, existing in self.backlog):
+            self.backlog.append((stamp, event))
+        self.current = self.since = None
         self.reading_window = 12
 
     def extend_reading_window(self, seconds):
@@ -150,10 +163,11 @@ class TimedNews:
                                           item[0],item[1][0],item[1][1]))
         self.backlog = self.backlog[:32]
         if self.backlog:
-            _, chosen = self.backlog[0]
+            origin, chosen = self.backlog[0]
             # Keep current valid news, unless a higher-priority event arrives.
             if self.current is None or priority[resolve(chosen)['kind']] < priority[resolve(self.current)['kind']]:
                 self.backlog.pop(0)
                 self.current,self.since=chosen,now
+                self.current_origin = origin
                 self.reading_window = 12
         return resolve(self.current) if self.current else None
