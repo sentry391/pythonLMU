@@ -255,7 +255,11 @@ class TelemetryDataService:
                 if game_state is not None:
                     self._analyze_live_state(game_state)
                 else:
-                    self.contact_evidence.clear()
+                    if (not self._reader.is_connected or
+                            (self._live_gate is not None and self._live_gate() is not True)):
+                        self.contact_evidence.clear()
+                    else:
+                        self.contact_evidence.note_missing_frame()
                     self._standings_snapshot = None
                     self._editorial_snapshot = None
                     self._secondary_key = None
