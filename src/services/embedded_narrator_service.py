@@ -53,7 +53,9 @@ class EmbeddedNarratorService:
         from narrador_lmu.embedded import EmbeddedNarrator
         settings = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PythonLMU" / "narrator.json"
         settings.parent.mkdir(parents=True, exist_ok=True)
-        runtime = EmbeddedNarrator(provider, settings_path=settings)
+        controls = self.voice_controls()
+        runtime = EmbeddedNarrator(provider, settings_path=settings,
+                                   voice_preferences=lambda: controls.preferences)
         runtime.start()
         self.runtime = runtime
 
