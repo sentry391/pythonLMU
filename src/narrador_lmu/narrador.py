@@ -168,6 +168,8 @@ def build_story(session, standings, director=None):
         else:
             title = 'PRIMER TIEMPO REGISTRADO'
             story = f'{name} registra su primer tiempo en {cls}: {metric}.'
+        if director:
+            director.timed.extend_reading_window(reading_seconds(story))
     elif position_event:
         subject, rival = position_event
         excluded.add(rival['slot'])
