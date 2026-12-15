@@ -56,6 +56,7 @@ def audit(root):
     groups = defaultdict(Counter)
     sessions = defaultdict(set)
     seen = {}
+    conflicted = set()
     file_errors = []
     for path in sorted(root.rglob("training_batch_*.json")):
         counts["files"] += 1
@@ -75,21 +76,28 @@ def audit(root):
                         row["sequence"][-1]["game_time"])
             digest = hashlib.sha256(json.dumps(row, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             if identity in seen:
-                counts["duplicates" if seen[identity] == digest else "conflicts"] += 1
+                if seen[identity][0] == digest:
+                    counts["duplicates"] += 1
+                else:
+                    counts["conflicts"] += 1
+                    conflicted.add(identity)
                 continue
-            seen[identity] = digest
-            counts["valid_unique"] += 1
-            mode = row["mode"]
-            sessions[mode].add(row["session_id"])
-            group = groups[(mode, row["car_class"])]
-            group["samples"] += 1
-            outcome = row["outcome"]
-            for label in LABELS:
-                group[label + ("_positive" if outcome[label] else "_negative")] += 1
-            group["any_positive" if any(outcome[k] for k in LABELS) or outcome.get("grid_gain", 0) > 0 else "all_negative"] += 1
-            if mode == "qualifying":
-                gain = outcome.get("grid_gain")
-                group["grid_gain_unknown" if gain is None else "grid_gain_positive" if gain > 0 else "grid_gain_negative"] += 1
+            seen[identity] = (digest, row["car_class"], row["outcome"])
+    counts["conflicted_identities"] = len(conflicted)
+    for identity, (_, car_class, outcome) in seen.items():
+        if identity in conflicted:
+            continue
+        mode, session_id, _, _ = identity
+        counts["valid_unique"] += 1
+        sessions[mode].add(session_id)
+        group = groups[(mode, car_class)]
+        group["samples"] += 1
+        for label in LABELS:
+            group[label + ("_positive" if outcome[label] else "_negative")] += 1
+        group["any_positive" if any(outcome[k] for k in LABELS) or outcome.get("grid_gain", 0) > 0 else "all_negative"] += 1
+        if mode == "qualifying":
+            gain = outcome.get("grid_gain")
+            group["grid_gain_unknown" if gain is None else "grid_gain_positive" if gain > 0 else "grid_gain_negative"] += 1
     return {"schema": "pythonlmu.timed_dataset_audit.v1",
             "counts": dict(counts), "file_errors": file_errors,
             "sessions": {mode: len(ids) for mode, ids in sorted(sessions.items())},
