@@ -218,6 +218,8 @@ def build_story(session, standings, director=None):
             director.set_battle_reading_window(story)
     else:
         subject=focus or min(cars,key=lambda c:c['position'])
+        if timed and director:
+            subject=director.practice_subject(session, cars, subject, active)
         title='SITUACIÓN DE CARRERA' if race else 'TIEMPOS DE SESIÓN' if timed else 'INFORMACIÓN DE SESIÓN'
         best=subject.get('bestLapTime')
         if timed and number(best) and best>0:
@@ -292,8 +294,47 @@ class StoryDirector:
         self.memory.reset()
         self.pace.reset()
         self.pits.reset()
+        self.editorial_key = self.editorial_clock = self.editorial_current = None
+        self.editorial_since = None
+        self.editorial_seen = {}
         self.positions.reset()
         self.reset_trends()
+
+    def practice_subject(self, session, cars, preferred, active):
+        """Rotate fresh, verified session facts instead of following every camera cut."""
+        now = session['currentEventTime']
+        key = (session['session'], session['trackName'], session.get('startEventTime'))
+        if (key != self.editorial_key or self.editorial_clock is None
+                or now < self.editorial_clock or now-self.editorial_clock > 10):
+            self.editorial_seen = {}
+            self.editorial_current = self.editorial_since = None
+        self.editorial_key, self.editorial_clock = key, now
+        def signature(c):
+            best = c.get('bestLapTime')
+            return (c['slot'], c['name'], c['cls'], c['rank'],
+                    fmt_lap(best) if number(best) and best > 0 else None)
+        candidates = [c for c in cars if active(c) and number(c.get('bestLapTime'))
+                      and c['bestLapTime'] > 0]
+        if not candidates:
+            self.editorial_current = self.editorial_since = None
+            return preferred
+        self.editorial_seen = {k:t for k,t in self.editorial_seen.items() if now-t <= 180}
+        current = next((c for c in candidates if signature(c) == self.editorial_current), None)
+        if current is not None and now-self.editorial_since < 12:
+            return current
+        fresh = [c for c in candidates if signature(c) not in self.editorial_seen]
+        if fresh:
+            chosen = min(fresh, key=lambda c: (c['slot'] != preferred['slot'], c['rank'], c['slot']))
+        elif current is not None:
+            return current
+        else:
+            chosen = min(candidates, key=lambda c: (self.editorial_seen.get(signature(c), -1e9), c['rank'], c['slot']))
+        sig = signature(chosen)
+        self.editorial_current, self.editorial_since = sig, now
+        self.editorial_seen[sig] = now
+        if len(self.editorial_seen) > 512:
+            del self.editorial_seen[min(self.editorial_seen, key=self.editorial_seen.get)]
+        return chosen
 
     def reset_trends(self):
         self.session = None
