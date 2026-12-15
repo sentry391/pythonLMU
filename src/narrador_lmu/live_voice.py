@@ -11,6 +11,7 @@ class LiveVoice:
         self.queue_factory = queue_factory
         self.queue = self.adapter = self.config = None
         self.error = None
+        self.closing = False
         self.generation = 0
         self.final_counts = dict(started=0, completed=0, cancelled=0, failed=0)
 
@@ -21,7 +22,7 @@ class LiveVoice:
                 if self.close():
                     self.error = None
                 return
-            if self.config != p:
+            if self.closing or self.config != p:
                 if not self.close():
                     return
                 self.queue = self.queue_factory(self.engine(p.voice, p.rate, p.volume))
@@ -49,6 +50,7 @@ class LiveVoice:
 
     def close(self):
         if self.queue is not None:
+            self.closing = True
             if not self.queue.close(timeout=0):
                 # Never wait for audio on the editorial worker.
                 self.queue.clear()
@@ -57,4 +59,5 @@ class LiveVoice:
             for key in self.final_counts:
                 self.final_counts[key] += counts.get(key, 0)
             self.queue = self.adapter = self.config = None
+        self.closing = False
         return True
