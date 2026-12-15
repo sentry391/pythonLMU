@@ -179,6 +179,8 @@ def build_story(session, standings, director=None):
             story += ' En los segundos anteriores ya había recortado distancia con este rival.'
         if director and director.rivalry_count >= 2:
             story += f' Es el intercambio de posiciones número {director.rivalry_count} entre ambos desde el seguimiento.'
+        if director:
+            director.positions.extend_reading_window(reading_seconds(story))
         metric, detail = f"P{rank}", "Nueva posición de categoría"
     elif energy_event:
         subject = energy_event['subject']
