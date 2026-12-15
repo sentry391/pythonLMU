@@ -760,3 +760,45 @@ def test_unknown_playing_focus_aborts_without_blind_camera_commands():
     assert mgr.get_state() == ReplayState.COOLDOWN
     assert len(ctrl.focus) == len(ctrl.cameras) == 1
     assert not ctrl.replay_active
+
+
+class DelayedEntryController(FakeController):
+    def toggle_replay_mode(self):
+        self.toggles += 1
+        # The REST command is accepted before the simulator changes mode.
+        return True
+
+
+def test_delayed_entry_confirmation_does_not_toggle_twice():
+    mgr = ReplayManager()
+    ctrl = DelayedEntryController()
+    mgr.set_controller(ctrl)
+    mgr.trigger_manual_replay(10.0, driver_id=3)
+    # Isolate the entry logic from the configurable initial delay.
+    mgr._try_toggle_replay()
+    assert mgr.get_state() == ReplayState.ENTERING_REPLAY
+    assert ctrl.toggles == 1
+    mgr._startup_timer = 1.0
+    mgr._try_toggle_replay()
+    assert ctrl.toggles == 1
+    assert not ctrl.times
+    ctrl.replay_active = True
+    mgr._try_toggle_replay()
+    assert mgr.get_state() == ReplayState.SEEKING
+    assert ctrl.toggles == 1
+
+
+def test_entry_confirmation_expiry_respects_retry_budget():
+    from incidents.replay_manager import ENTRY_CONFIRM_GRACE
+    mgr = ReplayManager()
+    ctrl = DelayedEntryController()
+    mgr.set_controller(ctrl)
+    mgr.trigger_manual_replay(10.0, driver_id=3)
+    mgr._try_toggle_replay()
+    for attempt in range(MAX_REPLAY_RETRIES):
+        assert ctrl.toggles == attempt + 1
+        mgr._startup_timer += ENTRY_CONFIRM_GRACE + 0.1
+        mgr._try_toggle_replay()
+    assert ctrl.toggles == MAX_REPLAY_RETRIES
+    assert mgr.get_state() == ReplayState.RETURNING_TO_LIVE
+    assert not ctrl.times
