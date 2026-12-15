@@ -487,7 +487,7 @@ class StoryDirector:
             if self.current is not None:
                 self.last_shown[self.current]=now
             self.current,self.since=chosen,now
-            self.battle_reading_window = 8
+            self.battle_reading_window = 12
         return candidates[chosen]
 
 DEMO_SESSION=dict(session='RACE1',trackName='Le Mans',currentEventTime=5078,gamePhase=5)
