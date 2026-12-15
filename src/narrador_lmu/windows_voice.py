@@ -7,8 +7,12 @@ import json
 import os
 import subprocess
 import time
+import threading
 from pathlib import Path
 
+
+# Shared by preview and live narration, including during mode transitions.
+_AUDIO_LOCK = threading.Lock()
 
 _SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -85,6 +89,14 @@ class WindowsVoice:
         return sorted(voices, key=lambda v: (not v['culture'].lower().startswith('es'), v['name'].casefold()))
 
     def speak(self, text, cancel):
+        while not cancel.is_set():
+            if _AUDIO_LOCK.acquire(timeout=.05):
+                try:
+                    return self._speak_locked(text, cancel)
+                finally:
+                    _AUDIO_LOCK.release()
+
+    def _speak_locked(self, text, cancel):
         if cancel.is_set():
             return
         # ASCII JSON escapes preserve non-ASCII names without relying on the
