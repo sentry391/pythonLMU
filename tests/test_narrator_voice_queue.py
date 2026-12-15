@@ -1,0 +1,57 @@
+import threading
+from narrador_lmu.voice_queue import VoiceQueue
+
+
+class Engine:
+    def __init__(self):
+        self.started = threading.Event()
+        self.finished = threading.Event()
+        self.calls = []
+        self.cancelled = False
+
+    def speak(self, text, cancel):
+        self.calls.append(text)
+        if text == "normal":
+            self.started.set()
+            self.cancelled = cancel.wait(2)
+        else:
+            self.finished.set()
+
+
+def test_priority_interrupts_and_duplicates_are_rejected():
+    engine = Engine()
+    queue = VoiceQueue(engine)
+    try:
+        assert queue.submit("a", "normal")
+        assert engine.started.wait(2)
+        assert not queue.submit("a", "normal")
+        assert queue.submit("b", "incident", priority=10)
+        assert engine.finished.wait(2)
+        assert engine.cancelled
+        assert engine.calls == ["normal", "incident"]
+    finally:
+        assert queue.close()
+
+
+def test_clear_cancels_and_discards_pending():
+    engine = Engine()
+    queue = VoiceQueue(engine)
+    try:
+        assert queue.submit("a", "normal")
+        assert engine.started.wait(2)
+        assert queue.submit("b", "waiting")
+        queue.clear()
+        assert queue.snapshot()["pending"] == 0
+    finally:
+        assert queue.close()
+    assert engine.calls == ["normal"]
+    assert engine.cancelled
+
+
+def test_invalid_input_and_closed_queue():
+    queue = VoiceQueue(Engine())
+    assert not queue.submit("", "hello")
+    assert not queue.submit("a", " ")
+    assert not queue.submit("a", "hello", ttl=0)
+    assert queue.close()
+    assert not queue.submit("a", "hello")
