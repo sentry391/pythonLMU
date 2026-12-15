@@ -497,6 +497,23 @@ class ReplayManager:
             self._set_state(ReplayState.IDLE)
         return True
 
+    def discard_unavailable_target(self, slot, name, generation):
+        def matches(event):
+            return (event.driver_id == slot and event.target_generation == generation
+                    and event.driver_name.strip() == name.strip())
+        with self._lock:
+            retained = deque()
+            for event in self._queue:
+                if matches(event):
+                    self._diag('discarded', event, reason='driver_no_longer_present')
+                else:
+                    retained.append(event)
+            self._queue = retained
+            if matches(self._last_manual_event):
+                self._last_manual_event = ReplayIncidentEvent()
+        if self._pending_manual is not None and matches(self._pending_manual[0]):
+            self._cancel_pending_manual('driver_no_longer_present')
+
     def clear_queue(self) -> None:
         with self._lock:
             for event in self._queue:
