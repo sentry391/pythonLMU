@@ -127,6 +127,7 @@ class ReplayManager:
         self._current_event = ReplayIncidentEvent()
         self._last_manual_event = ReplayIncidentEvent()
         self._pending_manual = None
+        self._manual_status = ''
 
         self._state_callback: Optional[Callable[[ReplayState, ReplayState], None]] = None
 
@@ -320,6 +321,14 @@ class ReplayManager:
     def is_enabled(self) -> bool:
         return self._config.enabled
 
+    def manual_request_status(self):
+        pending = self._pending_manual
+        if pending is not None:
+            event, deadline = pending
+            remaining = max(0, math.ceil(deadline - time.monotonic()))
+            return f"Replay pendiente: {event.driver_name} ({remaining}s)"
+        return self._manual_status
+
     def get_state_name(self) -> str:
         names = {
             ReplayState.IDLE: "Idle",
@@ -459,6 +468,7 @@ class ReplayManager:
         if generation is None or generation == self._session_generation:
             return False
         previous = self._session_generation
+        self._cancel_pending_manual('session_changed')
         with self._lock:
             self._session_generation = generation
             retained = deque()
@@ -520,11 +530,13 @@ class ReplayManager:
                                     target_generation=target_generation,
                                     requires_recorded_target=True)
         self._cancel_pending_manual('superseded')
+        self._manual_status = ''
         self._diag("manual_requested", event, target_generation=target_generation)
         reason = self._target_reason(event)
         if reason == 'target_data_unready' and target_generation is not None and driver_name:
             return self._defer_manual(event, reason)
         if reason is not None:
+            self._manual_status = f'Replay rechazado: {reason}'
             self._diag("manual_rejected", event, reason=reason)
             return False
         if self._state not in (ReplayState.IDLE, ReplayState.COOLDOWN):
@@ -538,12 +550,14 @@ class ReplayManager:
             self._diag("manual_rejected", event, reason="startup_not_accepted")
             return False
         self._last_manual_event = event
+        self._manual_status = f'Replay aceptado: {event.driver_name}'
         self._diag("manual_accepted", event)
         return True
 
     def _cancel_pending_manual(self, reason):
         pending, self._pending_manual = self._pending_manual, None
         if pending is not None:
+            self._manual_status = f'Replay cancelado: {reason}'
             self._diag('manual_cancelled', pending[0], reason=reason)
 
     def _defer_manual(self, event, reason):
@@ -576,8 +590,10 @@ class ReplayManager:
         self._pending_manual = None
         if self._begin_replay(event):
             self._last_manual_event = event
+            self._manual_status = f'Replay aceptado: {event.driver_name}'
             self._diag('manual_accepted', event, deferred=True)
         else:
+            self._manual_status = 'Replay rechazado: startup_not_accepted'
             self._diag('manual_rejected', event, reason='startup_not_accepted')
         return True
 
