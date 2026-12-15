@@ -690,6 +690,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                     event = incident_news.choose(identity, session, cars)
                     if event:
                         data = build_incident_story(data, *event)
+                        incident_news.extend_reading_window(session['currentEventTime'], reading_seconds(data.get('story')))
                     elif pit and data['title'] not in ('CAMBIO DE LIDERATO', 'CAMBIO DE POSICIÓN'):
                         key, kind, rank = pit
                         car = next(c for c in cars if c.get('slotId', c.get('slotID')) == key[0])
