@@ -26,6 +26,7 @@ class TimedNews:
         self.previous = {}
         self.pending = []
         self.improvements = {}
+        self.backlog = []
         self.reading_window = 12
 
     def extend_reading_window(self, seconds):
@@ -91,6 +92,7 @@ class TimedNews:
             self.reading_window = 12
         if now == self.clock:
             self.pending = [e for e in self.pending if resolve(e)]
+            self.backlog = [(stamp,e) for stamp,e in self.backlog if resolve(e)]
             return resolve(self.current) if self.current else None
         confirmed = [e for e in self.pending if resolve(e)]
         # Consecutive confirmed personal bests, never inferred from skipped laps.
@@ -137,11 +139,21 @@ class TimedNews:
         self.previous = {cls:{ident:row[:4]+(None,) for ident,row in rows.items()} for cls,rows in boards.items()}
         self.pending = pending
         self.clock = now
-        if confirmed:
-            priority={'class_best':0,'grid_gain':1,'personal':2,'first':3}
-            chosen=min(confirmed,key=lambda e:(priority[resolve(e)['kind']], e[0], e[1]))
+        priority={'class_best':0,'grid_gain':1,'personal':2,'first':3}
+        # Keep unseen, still-valid news briefly. Never requeue a displayed item.
+        self.backlog = [(stamp,e) for stamp,e in self.backlog
+                        if now-stamp <= 30 and resolve(e)]
+        for e in confirmed:
+            if e != self.current and not any(existing == e for _,existing in self.backlog):
+                self.backlog.append((now,e))
+        self.backlog.sort(key=lambda item:(priority[resolve(item[1])['kind']],
+                                          item[0],item[1][0],item[1][1]))
+        self.backlog = self.backlog[:32]
+        if self.backlog:
+            _, chosen = self.backlog[0]
             # Keep current valid news, unless a higher-priority event arrives.
             if self.current is None or priority[resolve(chosen)['kind']] < priority[resolve(self.current)['kind']]:
+                self.backlog.pop(0)
                 self.current,self.since=chosen,now
                 self.reading_window = 12
         return resolve(self.current) if self.current else None
