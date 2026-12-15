@@ -135,6 +135,7 @@ def build_story(session, standings, director=None):
     position_event = director.positions.observe(session, groups, green, active) if director else None
     if director:
         director.update_position_context(previous_trends, position_event, session, green)
+        director.observe_rivalry(session, groups, green, active, position_event)
     followup = director.observe_followup(session, groups, green, active, position_event) if director else None
     timed_event = director.timed.observe(session, groups, timed and session.get('gamePhase') == 5
         and str(session.get('yellowFlagState', '')).strip().casefold() in ('', 'none', '0')) if director else None
@@ -170,6 +171,8 @@ def build_story(session, standings, director=None):
                  if rank == 1 else f'{subject["name"]} ocupa ahora la P{rank} de {subject["cls"]}, por delante de {rival["name"]} (P{rank+1}).')
         if director and director.position_context:
             story += ' En los segundos anteriores ya había recortado distancia con este rival.'
+        if director and director.rivalry_count >= 2:
+            story += f' Es el intercambio de posiciones número {director.rivalry_count} entre ambos desde el seguimiento.'
         metric, detail = f"P{rank}", "Nueva posición de categoría"
     elif energy_event:
         subject = energy_event['subject']
@@ -288,6 +291,9 @@ class StoryDirector:
         self.class_last_shown = {}
         self.position_context = None
         self.followup = None
+        self.rivalries = {}
+        self.rivalry_count = 0
+        self.rivalry_event = None
         self.current = None
         self.since = None
 
@@ -321,6 +327,48 @@ class StoryDirector:
                     and all(y[1]<=x[1]+.05 for x,y in zip(hist,list(hist)[1:]))):
                 self.position_context = (key, now)
                 break
+
+    def observe_rivalry(self, session, groups, green, active, event):
+        """Remember confirmed adjacent classification exchanges, not physical passes."""
+        now = session['currentEventTime']
+        self.rivalry_count = 0
+        if not green:
+            self.rivalries.clear()
+            self.rivalry_event = None
+            return
+        def ident(c):
+            return (c['slot'], c['name'], str(c.get('vehicleName') or ''))
+        def eligible(c):
+            return (active(c) and not c.get('underYellow')
+                    and str(c.get('pitState') or '').strip().casefold() in ('', 'none', '0'))
+        boards = {cls: {ident(c) for c in cars if eligible(c)}
+                  for cls, cars in groups.items()
+                  if len({c['position'] for c in cars}) == len(cars)}
+        # Forget disconnected/replaced cars, pit interruptions and old stories.
+        self.rivalries = {k:v for k,v in self.rivalries.items()
+                          if 0 <= now-v[0] <= 1800 and k[0] in boards
+                          and set(k[1:]).issubset(boards[k[0]])}
+        if not event:
+            self.rivalry_event = None
+            return
+        a,b = event
+        k = (a['cls'], *sorted((ident(a), ident(b))))
+        if k[0] not in boards or not set(k[1:]).issubset(boards[k[0]]):
+            self.rivalry_event = None
+            return
+        token = (k, ident(a), self.positions.since)
+        if token != self.rivalry_event:
+            self.rivalry_event = token
+            if now != self.positions.since:
+                return
+            previous = self.rivalries.get(k)
+            count = previous[1]+1 if previous and previous[2] != ident(a) else 1
+            self.rivalries[k] = (now, count, ident(a))
+            if len(self.rivalries) > 256:
+                del self.rivalries[min(self.rivalries, key=lambda x:self.rivalries[x][0])]
+        entry = self.rivalries.get(k)
+        if entry and entry[0] == self.positions.since:
+            self.rivalry_count = entry[1]
 
     def observe_followup(self, session, groups, green, active, event):
         """One bounded follow-up after a confirmed change; no inferred overtakes."""
