@@ -22,6 +22,14 @@ class EmbeddedNarratorService:
         return (Path(os.environ.get("LOCALAPPDATA") or Path.home()) /
                 "PythonLMU" / "logs" / "narrator_diagnostics.json")
 
+    def diagnostics_status(self):
+        with self._lock:
+            runtime = self.runtime
+            active = self._state == 'active'
+        diagnostics = getattr(runtime, 'diagnostics', None)
+        count, saved, error = diagnostics.report if diagnostics is not None else (0, None, None)
+        return dict(active=active, count=count, saved=saved, error=error)
+
     def open_diagnostics_folder(self):
         folder = self.diagnostics_path().parent
         folder.mkdir(parents=True, exist_ok=True)
