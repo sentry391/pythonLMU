@@ -38,3 +38,20 @@ def test_no_overlapping_workers_when_previous_worker_is_stopping():
     prefs[0] = VoicePreferences("both", volume=50)
     voice.observe(1, {"status": "waiting"})
     assert factory.call_count == 1
+
+
+def test_rapid_mode_reversal_replaces_closed_queue():
+    prefs = [VoicePreferences("both")]
+    old, new = Mock(), Mock()
+    old.snapshot.return_value = {"error": None, "counts": {"started": 1, "cancelled": 1}}
+    new.snapshot.return_value = {"error": None}
+    old.close.side_effect = [False, True]
+    factory = Mock(side_effect=[old, new])
+    voice = LiveVoice(lambda: prefs[0], engine=Mock(), queue_factory=factory)
+    voice.observe(1, {"status": "waiting"})
+    prefs[0] = VoicePreferences()
+    voice.observe(1, {"status": "waiting"})
+    prefs[0] = VoicePreferences("both")
+    voice.observe(1, {"status": "waiting"})
+    assert voice.queue is new
+    assert voice.diagnostic_snapshot()["counts"]["cancelled"] == 1
