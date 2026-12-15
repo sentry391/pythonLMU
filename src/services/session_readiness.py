@@ -15,10 +15,10 @@ class SessionReadiness:
     def observe(self, session, has_standings, now):
         clock = getattr(session, "current_event_time", None)
         mode = classify_session(session)
-        valid = (has_standings and mode != SessionMode.UNKNOWN
-                 and isinstance(clock, (int, float)) and math.isfinite(clock)
-                 and clock >= 0 and getattr(session, "game_phase", None) in (1, 2, 3, 4, 5, 6, 7, 8))
-        if not valid:
+        valid_session = (mode != SessionMode.UNKNOWN
+                         and isinstance(clock, (int, float)) and math.isfinite(clock)
+                         and clock >= 0 and getattr(session, "game_phase", None) in (1, 2, 3, 4, 5, 6, 7, 8))
+        if not valid_session:
             self.invalidate()
             return
         key = (mode, session.session, getattr(session, "track_name", ""),
@@ -27,6 +27,12 @@ class SessionReadiness:
         if changed:
             self.invalidate()
             self.generation += 1
+        if not has_standings:
+            # A confirmed session transition must invalidate old replay history
+            # even before the first new classification arrives.
+            self.key, self.clock = key, clock
+            self.invalidate()
+            return
         if self.last_good is not None and now - self.last_good > 3.0:
             self.invalidate()
         self.key, self.clock = key, clock
