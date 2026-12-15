@@ -967,8 +967,14 @@ class ImGuiDashboard:
         snapshot = controls.snapshot()
         prefs = snapshot["preferences"]
         busy = snapshot["state"] != "idle"
-        imgui.text_disabled("Solo prueba de audio; retransmision por voz aun no activa.")
+        modes = {"text": "Solo texto", "voice": "Solo voz", "both": "Texto y voz"}
         if not busy:
+            if imgui.begin_combo("Modo##narrator_output", modes[prefs["mode"]]):
+                for mode, label in modes.items():
+                    if imgui.selectable(label, prefs["mode"] == mode)[0]:
+                        controls.configure(mode=mode)
+                imgui.end_combo()
+            imgui.text_disabled("La voz local es experimental.")
             if imgui.button("Detectar voces instaladas"):
                 controls.discover()
             options = [("", "Espanol (automatico)")]
@@ -994,8 +1000,11 @@ class ImGuiDashboard:
             imgui.same_line()
             if imgui.small_button("+1##voice_rate"):
                 controls.configure(rate=prefs["rate"]+1)
-            if imgui.button("Escuchar voz de prueba"):
-                controls.preview()
+            if prefs["mode"] == "text":
+                if imgui.button("Escuchar voz de prueba"):
+                    controls.preview()
+            else:
+                imgui.text_disabled("Selecciona Solo texto para probar la voz sin solapamientos.")
         elif snapshot["state"] == "discovering":
             imgui.text_disabled("Buscando voces...")
         else:
