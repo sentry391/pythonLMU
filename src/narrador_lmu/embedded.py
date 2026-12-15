@@ -7,7 +7,7 @@ _owner_lock = threading.Lock()
 
 
 class EmbeddedNarrator:
-    def __init__(self, provider, settings_path=None):
+    def __init__(self, provider, settings_path=None, voice_preferences=None):
         if not callable(provider):
             raise TypeError('provider must be callable')
         self.provider = provider
@@ -17,6 +17,10 @@ class EmbeddedNarrator:
         self._threads = []
         self._old_settings = None
         self.diagnostics = None
+        self.live_voice = None
+        if voice_preferences is not None:
+            from .live_voice import LiveVoice
+            self.live_voice = LiveVoice(voice_preferences)
 
     def start(self):
         if self.server is not None:
@@ -38,7 +42,7 @@ class EmbeddedNarrator:
                                                name='narrator-http', daemon=True),
                              threading.Thread(target=narrador.poll,
                                               args=(False, self._stop),
-                                              kwargs={'provider': self.provider, 'diagnostics': self.diagnostics},
+                                              kwargs={'provider': self.provider, 'diagnostics': self.diagnostics, 'live_voice': self.live_voice},
                                               name='narrator-news', daemon=True)]
             for thread in self._threads:
                 thread.start()
@@ -65,6 +69,10 @@ class EmbeddedNarrator:
             thread.join(timeout=5)
         if any(thread.is_alive() for thread in self._threads):
             raise RuntimeError('Narrator worker has not stopped; retry stop before restart')
+        if self.live_voice is not None:
+            if not self.live_voice.close():
+                # The speech engine handles cancellation independently.
+                self.live_voice.reset()
         with narrador.LOCK:
             narrador.STATE, narrador.STAMP = {'status': 'waiting'}, 0.0
         narrador.SETTINGS = self._old_settings
