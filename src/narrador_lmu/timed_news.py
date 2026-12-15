@@ -71,7 +71,13 @@ class TimedNews:
                 kind = 'personal' if old_best else 'first'
             if kind == 'grid_gain' and not (complete and unique and rank < old_rank and car['rank']==rank):
                 kind = 'personal'
-            return dict(subject=car,kind=kind,best=best,old_best=old_best,old_rank=old_rank)
+            gap_to_best = None
+            if complete and unique and car['rank'] == rank and rank > 1 and valid:
+                gap = best - min(valid)
+                if gap >= .001:
+                    gap_to_best = gap
+            return dict(subject=car,kind=kind,best=best,old_best=old_best,old_rank=old_rank,
+                        gap_to_best=gap_to_best)
 
         if self.current and (now-self.since>=self.reading_window or not resolve(self.current)):
             self.current = self.since = None
