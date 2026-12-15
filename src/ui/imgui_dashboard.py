@@ -944,6 +944,8 @@ class ImGuiDashboard:
             imgui.text_wrapped(error)
         imgui.text("Config: http://127.0.0.1:8765/")
         imgui.text("OBS: http://127.0.0.1:8765/overlay")
+        if imgui.button("Abrir registros del narrador"):
+            self.b.open_narrator_logs()
 
     def _panel_feedback(self):
         self._refresh()
