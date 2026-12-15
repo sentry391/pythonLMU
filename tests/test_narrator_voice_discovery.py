@@ -1,5 +1,6 @@
 import json
-from unittest.mock import patch, SimpleNamespace
+from unittest.mock import patch
+from types import SimpleNamespace
 import pytest
 from narrador_lmu.windows_voice import WindowsVoice
 
