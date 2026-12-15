@@ -36,6 +36,22 @@ try {
 """
 
 
+_LIST_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+Add-Type -AssemblyName System.Speech
+$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+    $voices = @($synth.GetInstalledVoices() | Where-Object { $_.Enabled } | ForEach-Object {
+        @{name=$_.VoiceInfo.Name; culture=$_.VoiceInfo.Culture.Name}
+    })
+    ConvertTo-Json -InputObject $voices -Compress
+} finally {
+    $synth.Dispose()
+}
+"""
+
+
 class WindowsVoice:
     def __init__(self, voice="", rate=0, volume=80):
         self.voice = str(voice)
@@ -50,6 +66,23 @@ class WindowsVoice:
         if not path.is_file():
             raise RuntimeError('Windows PowerShell not available')
         return str(path)
+
+    @classmethod
+    def installed_voices(cls):
+        """Call from a worker, not the dashboard rendering thread."""
+        result = subprocess.run(
+            [cls.executable(), '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', _LIST_SCRIPT],
+            capture_output=True, timeout=10, check=True,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+        rows = json.loads(result.stdout.decode('utf-8-sig'))
+        if not isinstance(rows, list):
+            raise ValueError('Unexpected Windows voice list')
+        voices = []
+        for row in rows:
+            if isinstance(row, dict) and isinstance(row.get('name'), str) and isinstance(row.get('culture'), str):
+                voices.append(dict(name=row['name'], culture=row['culture']))
+        return sorted(voices, key=lambda v: (not v['culture'].lower().startswith('es'), v['name'].casefold()))
 
     def speak(self, text, cancel):
         if cancel.is_set():
