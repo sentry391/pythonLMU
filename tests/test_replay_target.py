@@ -62,14 +62,17 @@ def test_reused_slot_and_generation_are_rejected():
     assert validate(original) == "target_session_changed"
 
 
-def test_unready_manual_incident_rejected_generic_manual_allowed():
+def test_unready_manual_incident_deferred_generic_manual_supersedes():
     cache = Cache()
     manager = ReplayManager()
     manager.set_target_validator(make_replay_target_validator(cache))
     cache.ready = False
-    assert not manager.trigger_incident_replay(0, 10, driver_name="A", target_generation=1)
+    assert manager.trigger_incident_replay(0, 10, driver_name="A", target_generation=1)
     assert manager.get_state() == ReplayState.IDLE
+    assert manager._pending_manual is not None
+    assert manager.get_current_event() is None
     manager.trigger_manual_replay(5)
+    assert manager._pending_manual is None
     assert manager.get_state() == ReplayState.ENTERING_REPLAY
 
 
@@ -90,3 +93,32 @@ def test_clear_queue_does_not_abort_active_replay():
     manager.clear_queue()
     assert manager.get_queue() == []
     assert manager.get_state() == ReplayState.ENTERING_REPLAY
+
+
+def test_departed_driver_removed_from_queue_and_manual_history():
+    cache = Cache()
+    manager = ReplayManager()
+    manager.set_target_validator(make_replay_target_validator(cache))
+    manager.queue_incident(event(cache, 0))
+    manager.queue_incident(event(cache, 2))
+    manager._last_manual_event = event(cache, 0)
+    cache.ready = False
+    assert manager.trigger_incident_replay(0, 10, driver_name="A", target_generation=1)
+    manager.discard_unavailable_target(0, "A", 1)
+    assert [e.driver_id for e in manager.get_queue()] == [2]
+    assert not manager.has_last_manual_replay()
+    assert manager._pending_manual is None
+
+
+def test_session_change_discards_pending_manual_and_old_queue():
+    cache = Cache()
+    manager = ReplayManager()
+    manager.synchronize_session(1)
+    manager.set_target_validator(make_replay_target_validator(cache))
+    manager.queue_incident(event(cache, 0))
+    cache.ready = False
+    assert manager.trigger_incident_replay(0, 10, driver_name="A", target_generation=1)
+    manager.synchronize_session(2)
+    assert not manager.get_queue()
+    assert manager._pending_manual is None
+    assert not manager.has_last_manual_replay()
