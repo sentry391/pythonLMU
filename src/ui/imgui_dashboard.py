@@ -944,6 +944,18 @@ class ImGuiDashboard:
             imgui.text_wrapped(error)
         imgui.text("Config: http://127.0.0.1:8765/")
         imgui.text("OBS: http://127.0.0.1:8765/overlay")
+        diagnostics = self.b.narrator_diagnostics_status()
+        if diagnostics['error']:
+            imgui.text_wrapped("Error de escritura: " + diagnostics['error'])
+        elif not diagnostics['active']:
+            imgui.text_disabled("Registros: narrador inactivo")
+        elif diagnostics['saved'] is None:
+            imgui.text_disabled("Registros: esperando primera escritura")
+        else:
+            from datetime import datetime
+            saved = datetime.fromtimestamp(diagnostics['saved']).strftime('%H:%M:%S')
+            imgui.text(f"Registros guardados: {diagnostics['count']}/400")
+            imgui.text("Ultima escritura: " + saved)
         if imgui.button("Abrir registros del narrador"):
             self.b.open_narrator_logs()
 
