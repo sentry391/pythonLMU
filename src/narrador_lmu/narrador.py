@@ -129,8 +129,12 @@ def build_story(session, standings, director=None):
                     gap=None
                 if number(gap) and 0<gap<=3.0:
                     pairs.append((gap,a,b))
+    if director:
+        previous_trends = dict(director.history)
     selected = director.choose(session, pairs, green) if director else next(((g,a,b,False) for g,a,b in sorted(pairs,key=lambda p:p[0]) if g<=1.2),None)
     position_event = director.positions.observe(session, groups, green, active) if director else None
+    if director:
+        director.update_position_context(previous_trends, position_event, session, green)
     timed_event = director.timed.observe(session, groups, timed and session.get('gamePhase') == 5
         and str(session.get('yellowFlagState', '')).strip().casefold() in ('', 'none', '0')) if director else None
     energy_event = director.energy.observe(session, groups, green, active,
@@ -163,6 +167,8 @@ def build_story(session, standings, director=None):
         title = "CAMBIO DE LIDERATO" if rank == 1 else "CAMBIO DE POSICIÓN"
         story = (f'{subject["name"]} pasa a liderar {subject["cls"]}, por delante de {rival["name"]} (P2).'
                  if rank == 1 else f'{subject["name"]} ocupa ahora la P{rank} de {subject["cls"]}, por delante de {rival["name"]} (P{rank+1}).')
+        if director and director.position_context:
+            story += ' En los segundos anteriores ya había recortado distancia con este rival.'
         metric, detail = f"P{rank}", "Nueva posición de categoría"
     elif energy_event:
         subject = energy_event['subject']
@@ -271,8 +277,40 @@ class StoryDirector:
         self.history = {}
         self.last_shown = {}
         self.class_last_shown = {}
+        self.position_context = None
         self.current = None
         self.since = None
+
+    def update_position_context(self, previous_trends, event, session, green):
+        """Link a confirmed classification change to an immediately preceding gap trend."""
+        now = session['currentEventTime']
+        if not green:
+            self.position_context = None
+            return
+        if event:
+            winner, loser = event
+            key = self.pair_key(loser, winner)
+            if self.position_context and self.position_context[0] == key:
+                return
+            self.position_context = None
+            return
+        old_context = self.position_context
+        self.position_context = None
+        # A pending adjacent swap is only evidence after PositionNews confirms it.
+        for cls, winner, loser, rank, roster in self.positions.pending.values():
+            key = (cls, loser[0], loser[1], winner[0], winner[1])
+            if old_context and old_context[0] == key and now == old_context[1]:
+                self.position_context = old_context
+                break
+            hist = previous_trends.get(key)
+            if not hist or len(hist) < 3:
+                continue
+            if (0 < now-hist[-1][0] <= 10
+                    and hist[-1][0]-hist[0][0] >= 6
+                    and hist[0][1]-hist[-1][1] >= .25
+                    and all(y[1]<=x[1]+.05 for x,y in zip(hist,list(hist)[1:]))):
+                self.position_context = (key, now)
+                break
 
     @staticmethod
     def pair_key(a, b):
