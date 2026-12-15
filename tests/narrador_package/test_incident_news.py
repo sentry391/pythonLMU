@@ -18,6 +18,20 @@ class IncidentTests(unittest.TestCase):
         self.assertEqual(story['detail'],'Gravedad estimada')
         self.assertIsNotNone(n.choose(identity,dict(self.session,currentEventTime=110),self.cars))
         self.assertIsNone(n.choose(identity,dict(self.session,currentEventTime=114),self.cars))
+    def test_long_incident_story_extends_window_without_sliding_deadline(self):
+        n=IncidentNews(); identity=('instance',1)
+        self.assertIsNotNone(n.choose(identity,self.session,self.cars))
+        n.extend_reading_window(104,16)
+        self.assertIsNotNone(n.choose(identity,dict(self.session,currentEventTime=116),self.cars))
+        n.extend_reading_window(116,16)
+        self.assertIsNone(n.choose(identity,dict(self.session,currentEventTime=120),self.cars))
+
+    def test_reading_window_cannot_outlive_valid_incident(self):
+        n=IncidentNews(); identity=('instance',1)
+        self.assertIsNotNone(n.choose(identity,dict(self.session,currentEventTime=125),self.cars))
+        n.extend_reading_window(125,20)
+        self.assertIsNone(n.choose(identity,dict(self.session,currentEventTime=131),self.cars))
+
     def test_replay_does_not_repeat(self):
         n=IncidentNews();identity=('instance',1)
         n.choose(identity,self.session,self.cars)
