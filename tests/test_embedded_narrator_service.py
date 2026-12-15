@@ -4,10 +4,11 @@ from unittest.mock import Mock
 from services.embedded_narrator_service import EmbeddedNarratorService
 
 
-def test_disabled_by_default(monkeypatch):
+def test_explicitly_disabled(monkeypatch):
     monkeypatch.delenv("PYTHONLMU_EMBEDDED_NARRATOR", raising=False)
     service = EmbeddedNarratorService()
-    service.start(lambda: {})
+    assert service.start(lambda: {}, enabled=False) is False
+    assert service.snapshot() == ("inactive", "")
     assert service.runtime is None
     service.stop()
 
@@ -21,8 +22,10 @@ def test_optional_runtime_lifecycle(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "narrador_lmu.embedded", module)
     service = EmbeddedNarratorService()
     provider = lambda: {}
-    service.start(provider)
-    service.start(provider)
+    assert service.start(provider)
+    assert not service.start(provider)
+    service._worker.join(3)
+    assert service.snapshot() == ("active", "")
     runtime = module.EmbeddedNarrator.return_value
     runtime.start.assert_called_once()
     service.stop()
