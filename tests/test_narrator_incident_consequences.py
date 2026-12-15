@@ -69,3 +69,38 @@ def test_frozen_clock_cannot_confirm_loss():
     seed(m)
     assert frame(m, 118, swapped=True, incident=True) is not None
     assert frame(m, 118, swapped=True, incident=True) is None
+
+
+def test_replay_preserves_baseline_but_requires_fresh_confirmation():
+    m = IncidentConsequences()
+    seed(m)
+    m.pause_for_replay('test')
+    m.pause_for_replay('test')
+    assert frame(m, 140, swapped=True) is None
+    result = frame(m, 143, swapped=True)
+    assert result is not None
+    assert result[1:] == (1, 2)
+
+
+def test_replay_generation_change_discards_baseline():
+    m = IncidentConsequences()
+    seed(m)
+    m.pause_for_replay('test')
+    assert frame(m, 140, swapped=True, generation=2) is None
+    assert frame(m, 143, swapped=True, generation=2) is None
+
+
+def test_replay_excessive_gap_discards_baseline():
+    m = IncidentConsequences()
+    seed(m)
+    m.pause_for_replay('test')
+    assert frame(m, 206, swapped=True) is None
+    assert frame(m, 209, swapped=True) is None
+
+
+def test_replay_other_instance_discards_baseline():
+    m = IncidentConsequences()
+    seed(m)
+    m.pause_for_replay('other')
+    assert frame(m, 140, swapped=True) is None
+    assert frame(m, 143, swapped=True) is None
