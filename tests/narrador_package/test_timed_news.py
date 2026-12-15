@@ -140,6 +140,37 @@ class TimedTests(unittest.TestCase):
         self.assertEqual(result['title'],'MEJOR VUELTA DE CATEGORÍA')
         self.assertNotIn('segundo mejor tiempo',result['story'])
 
+    def test_simultaneous_improvements_are_shown_in_sequence(self):
+        d=StoryDirector()
+        initial=board()
+        updated=board(230.5,25)
+        updated[0].update(bestLapTime=229.9,lastLapTime=229.9,
+                          lapsCompleted=initial[0]['lapsCompleted']+1)
+        read(d,10,initial)
+        read(d,13,updated)
+        first=read(d,16,updated)
+        self.assertEqual(first['title'],'MEJOR VUELTA DE CATEGORÍA')
+        for t in (19,22,25):
+            read(d,t,updated)
+        second=read(d,28,updated)
+        self.assertEqual(second['title'],'MEJOR VUELTA PERSONAL')
+        self.assertEqual(second['name'],'María García')
+
+    def test_waiting_news_is_discarded_when_no_longer_valid(self):
+        d=StoryDirector()
+        initial=board()
+        updated=board(230.5,25)
+        updated[0].update(bestLapTime=229.9,lastLapTime=229.9,
+                          lapsCompleted=initial[0]['lapsCompleted']+1)
+        read(d,10,initial)
+        read(d,13,updated)
+        self.assertEqual(read(d,16,updated)['title'],'MEJOR VUELTA DE CATEGORÍA')
+        later=[dict(c) for c in updated]
+        later[1].update(lapsCompleted=26,lastLapTime=231.5)
+        for t in (19,22,25,28):
+            result=read(d,t,later)
+        self.assertEqual(result['title'],'TIEMPOS DE SESIÓN')
+
     def test_rounding(self):
         self.assertEqual(fmt_lap(119.9999),'2:00,000')
 
