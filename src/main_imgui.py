@@ -558,6 +558,9 @@ class BroadcastBackend:
             pass
         logger.info("[Backend] Stopped")
 
+    def narrator_voice_controls(self):
+        return self.embedded_narrator.voice_controls()
+
     def narrator_diagnostics_status(self):
         return self.embedded_narrator.diagnostics_status()
 
