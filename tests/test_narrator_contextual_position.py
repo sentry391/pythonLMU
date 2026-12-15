@@ -96,3 +96,40 @@ def test_followup_invalidated_by_reversed_order():
     followup_start(d)
     frame(d, 118, .8)
     assert d.followup is None
+
+
+def reciprocal_exchange(d):
+    followup_start(d)
+    for t in (118, 121, 124, 127, 130):
+        frame(d, t, .6, swapped=True)
+    frame(d, 133, .4)
+    return frame(d, 136, .5)
+
+
+def test_rivalry_remembers_reciprocal_exchange_without_double_counting():
+    d = StoryDirector()
+    result = reciprocal_exchange(d)
+    assert result["title"] == "CAMBIO DE LIDERATO"
+    assert "número 2 entre ambos" in result["story"]
+    for t in (136, 139, 142):
+        result = frame(d, t, .6)
+        assert "número 2 entre ambos" in result["story"]
+        assert d.rivalry_count == 2
+
+
+def test_rivalry_reset_on_new_session():
+    d = StoryDirector()
+    reciprocal_exchange(d)
+    frame(d, 139, .6, session="RACE2")
+    assert not d.rivalries
+    frame(d, 142, .4, swapped=True, session="RACE2")
+    result = frame(d, 145, .5, swapped=True, session="RACE2")
+    assert result["title"] == "CAMBIO DE LIDERATO"
+    assert "intercambio de posiciones número" not in result["story"]
+
+
+def test_rivalry_reset_on_non_green():
+    d = StoryDirector()
+    reciprocal_exchange(d)
+    frame(d, 139, .6, green=False)
+    assert not d.rivalries
