@@ -558,6 +558,9 @@ class BroadcastBackend:
             pass
         logger.info("[Backend] Stopped")
 
+    def narrator_diagnostics_status(self):
+        return self.embedded_narrator.diagnostics_status()
+
     def open_narrator_logs(self):
         try:
             self.embedded_narrator.open_diagnostics_folder()
