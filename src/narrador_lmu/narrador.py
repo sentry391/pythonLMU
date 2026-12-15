@@ -313,8 +313,12 @@ class StoryDirector:
             best = c.get('bestLapTime')
             return (c['slot'], c['name'], c['cls'], c['rank'],
                     fmt_lap(best) if number(best) and best > 0 else None)
-        candidates = [c for c in cars if active(c) and number(c.get('bestLapTime'))
-                      and c['bestLapTime'] > 0]
+        candidates = [c for c in cars if active(c)]
+        if self.editorial_current is None and any(c['slot'] == preferred['slot'] for c in candidates):
+            sig = signature(preferred)
+            self.editorial_current, self.editorial_since = sig, now
+            self.editorial_seen[sig] = now
+            return preferred
         if not candidates:
             self.editorial_current = self.editorial_since = None
             return preferred
@@ -324,7 +328,7 @@ class StoryDirector:
             return current
         fresh = [c for c in candidates if signature(c) not in self.editorial_seen]
         if fresh:
-            chosen = min(fresh, key=lambda c: (c['slot'] != preferred['slot'], c['rank'], c['slot']))
+            chosen = min(fresh, key=lambda c: (signature(c)[-1] is None, c['slot'] != preferred['slot'], c['rank'], c['slot']))
         elif current is not None:
             return current
         else:
