@@ -197,6 +197,8 @@ class BroadcastBackend:
 
         self._incidents = []
         self._incident_generation = None
+        self._incident_absent_since = {}
+        self._incident_roster_generation = None
         self._mock = mock
         self._ws_client = None
         self._rest_ok = False
@@ -814,6 +816,7 @@ class BroadcastBackend:
             session_time = float(getattr(st.session, "current_event_time", 0.0) or 0.0)
         st.session_time = session_time
         self._synchronize_incident_session()
+        self._prune_unavailable_incidents()
         self._tick_replay_manager(session_time)
         self._apply_pending_runtime()
 
@@ -990,7 +993,56 @@ class BroadcastBackend:
             self._incidents[:] = [row for row in self._incidents
                                   if row.replay_generation == generation]
             self._incident_generation = generation
+            self._incident_absent_since.clear()
         self.replay_manager.synchronize_session(generation)
+
+    def _prune_unavailable_incidents(self):
+        if self._mock or not self.replay_manager.live_detection_allowed():
+            return
+        frame = self.race_data.get_narrator_snapshot()
+        if frame is None:
+            self._incident_absent_since.clear()
+            return
+        generation, age, _, rows = frame
+        if generation != self._incident_generation or not rows:
+            return
+        if generation != self._incident_roster_generation:
+            self._incident_absent_since.clear()
+            self._incident_roster_generation = generation
+        from incidents.replay_target import named_driver
+        from incidents.diagnostics import shared_diagnostics
+        now = time.monotonic() - age
+        roster = {}
+        for row in rows:
+            roster.setdefault(row.slot_id, []).append(row)
+        removed = []
+        with self._incidents_lock:
+            retained = []
+            seen = set()
+            for inc in self._incidents:
+                name = named_driver(inc.driver_name)
+                if inc.replay_generation != generation or not name or inc.driver_id < 0:
+                    retained.append(inc)
+                    continue
+                key = (inc.driver_id, name)
+                seen.add(key)
+                matches = roster.get(inc.driver_id, [])
+                present = any(named_driver(row.driver_name) == name and not row.disconnected
+                              for row in matches)
+                if present or len(matches) > 1:
+                    self._incident_absent_since.pop(key, None)
+                    retained.append(inc)
+                    continue
+                since = self._incident_absent_since.setdefault(key, now)
+                if now - since < 3.0:
+                    retained.append(inc)
+                else:
+                    removed.append(inc)
+            self._incidents[:] = retained
+            self._incident_absent_since = {k:v for k,v in self._incident_absent_since.items() if k in seen}
+        for inc in removed:
+            shared_diagnostics().record('incident_removed', slot=inc.driver_id,
+                event_time=inc.game_time, generation=generation, reason='driver_no_longer_present')
 
     def _tick_replay_manager(self, game_time):
         cfg = self.replay_manager.get_config()
