@@ -1,0 +1,40 @@
+from unittest.mock import Mock
+from narrador_lmu.live_voice import LiveVoice
+from narrador_lmu.voice_preferences import VoicePreferences
+
+
+def test_default_text_mode_never_creates_audio_worker():
+    factory = Mock()
+    engine = Mock()
+    voice = LiveVoice(lambda: VoicePreferences(), engine=engine, queue_factory=factory)
+    voice.observe(1, {"status": "live"})
+    engine.assert_not_called()
+    factory.assert_not_called()
+
+
+def test_combined_mode_uses_final_story_and_stops_on_disable():
+    prefs = [VoicePreferences("both")]
+    queue = Mock()
+    queue.snapshot.return_value = {"error": None}
+    queue.close.return_value = True
+    voice = LiveVoice(lambda: prefs[0], engine=Mock(), queue_factory=Mock(return_value=queue))
+    voice.observe(1, dict(status="live", title="MEJOR VUELTA PERSONAL",
+                          name="Piloto", story="Mejora confirmada"))
+    assert queue.submit.call_args.args[1] == "Mejora confirmada"
+    prefs[0] = VoicePreferences()
+    voice.observe(1, {"status": "live"})
+    queue.close.assert_called_once_with(timeout=0)
+    assert voice.queue is None
+
+
+def test_no_overlapping_workers_when_previous_worker_is_stopping():
+    prefs = [VoicePreferences("both")]
+    queue = Mock()
+    queue.snapshot.return_value = {"error": None}
+    queue.close.return_value = False
+    factory = Mock(return_value=queue)
+    voice = LiveVoice(lambda: prefs[0], engine=Mock(), queue_factory=factory)
+    voice.observe(1, {"status": "waiting"})
+    prefs[0] = VoicePreferences("both", volume=50)
+    voice.observe(1, {"status": "waiting"})
+    assert factory.call_count == 1
