@@ -102,3 +102,34 @@ def test_slot_reset_invalidates_prior_physical_identity():
     result = e.assess(7, "Driver", 100)
     assert result["status"] == "insufficient"
     assert result["reason"] == "missing_before"
+
+
+def test_short_read_gap_preserves_contact_history(monkeypatch):
+    from incidents import contact_evidence
+    clock = [10.0]
+    monkeypatch.setattr(contact_evidence.time, "monotonic", lambda: clock[0])
+    e = ContactEvidence()
+    e.observe(frame(99.9, 170, [0]*8))
+    clock[0] += .1
+    e.note_missing_frame()
+    clock[0] += .1
+    e.observe(frame(100.1, 30, [2]*8))
+    result = e.assess(7, "Driver", 100)
+    assert result["status"] == "observed"
+    assert result["new_body_damage"]
+
+
+def test_long_read_gap_discards_contact_history(monkeypatch):
+    from incidents import contact_evidence
+    clock = [10.0]
+    monkeypatch.setattr(contact_evidence.time, "monotonic", lambda: clock[0])
+    for notify in (True, False):
+        e = ContactEvidence()
+        e.observe(frame(99.9, 170, [0]*8))
+        clock[0] += .6
+        if notify:
+            e.note_missing_frame()
+        e.observe(frame(100.5, 30, [2]*8))
+        result = e.assess(7, "Driver", 100)
+        assert result["status"] == "insufficient"
+        assert result["reason"] == "missing_before"
