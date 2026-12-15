@@ -90,6 +90,29 @@ def fmt_time(v):
     return f'{n//3600:02d}:{n//60%60:02d}:{n%60:02d}'
 
 
+def practice_benchmark(subject, group):
+    """Compare verified best laps, not live distances or inferred overtakes."""
+    if len(group) < 2 or len({c['position'] for c in group}) != len(group):
+        return None
+    if any(not number(c.get('bestLapTime')) or c['bestLapTime'] <= 0 for c in group):
+        return None
+    ordered = sorted(group, key=lambda c: c['bestLapTime'])
+    if any(a['bestLapTime'] == b['bestLapTime'] for a, b in zip(ordered, ordered[1:])):
+        return None
+    best = ordered[0]
+    if best['slot'] == subject['slot']:
+        rival = ordered[1]
+        delta = rival['bestLapTime'] - best['bestLapTime']
+        relation = 'advantage'
+    else:
+        rival = best
+        delta = subject['bestLapTime'] - best['bestLapTime']
+        relation = 'deficit'
+    if delta < .01:
+        return None
+    return relation, rival['name'], fmt_gap(delta)
+
+
 def build_story(session, standings, director=None):
     if not isinstance(session, dict) or not isinstance(standings, list):
         raise ValueError('Datos no válidos')
@@ -240,6 +263,14 @@ def build_story(session, standings, director=None):
             metric=fmt_lap(best)
             detail='Mejor vuelta'
             story=f'{subject["name"]} ocupa la P{subject["rank"]} de {subject["cls"]}. Su mejor vuelta es {metric}.'
+            if director:
+                benchmark = practice_benchmark(subject, groups[subject['cls']])
+                if benchmark:
+                    relation, rival, gap = benchmark
+                    if relation == 'advantage':
+                        story += f' Supera el tiempo de {rival} por {gap}.'
+                    else:
+                        story += f' Está a {gap} del mejor tiempo de {rival}.'
         else:
             metric=f'P{subject["rank"]}'
             detail='Posición de categoría'
