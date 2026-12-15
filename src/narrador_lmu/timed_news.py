@@ -25,6 +25,11 @@ class TimedNews:
         self.key = self.clock = self.current = self.since = None
         self.previous = {}
         self.pending = []
+        self.reading_window = 12
+
+    def extend_reading_window(self, seconds):
+        if self.current is not None:
+            self.reading_window = max(self.reading_window, min(20, seconds))
 
     def observe(self, session, groups, enabled):
         now = session['currentEventTime']
@@ -68,8 +73,9 @@ class TimedNews:
                 kind = 'personal'
             return dict(subject=car,kind=kind,best=best,old_best=old_best,old_rank=old_rank)
 
-        if self.current and (now-self.since>=12 or not resolve(self.current)):
+        if self.current and (now-self.since>=self.reading_window or not resolve(self.current)):
             self.current = self.since = None
+            self.reading_window = 12
         if now == self.clock:
             self.pending = [e for e in self.pending if resolve(e)]
             return resolve(self.current) if self.current else None
@@ -107,4 +113,5 @@ class TimedNews:
             # Keep current valid news, unless a higher-priority event arrives.
             if self.current is None or priority[resolve(chosen)['kind']] < priority[resolve(self.current)['kind']]:
                 self.current,self.since=chosen,now
+                self.reading_window = 12
         return resolve(self.current) if self.current else None
