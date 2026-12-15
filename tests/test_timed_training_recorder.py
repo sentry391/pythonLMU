@@ -71,3 +71,41 @@ def test_timed_clock_reset_after_invalid_frame_gets_new_id(tmp_path):
     observe(2, name="RACE1")
     observe(3)
     assert second != recorder._session_id
+
+
+def test_duplicate_eligible_slots_invalidate_timed_sequence(tmp_path):
+    recorder = TimedTrainingRecorder(tmp_path)
+    recorder.set_enabled(True)
+    a = RaceCar(slot_id=1, driver_name="A", car_class_raw="GT3", position=1, speed=160)
+    b = RaceCar(slot_id=1, driver_name="B", car_class_raw="GT3", position=2, speed=160)
+    for t in range(1, 31):
+        recorder.observe([a], SessionInfo(session="PRACTICE", track_name="Spa",
+                         current_event_time=t, game_phase=5), True)
+    assert recorder._tracks[1]["pending"] is not None
+    recorder.observe([a, b], SessionInfo(session="PRACTICE", track_name="Spa",
+                     current_event_time=31, game_phase=5), True)
+    assert not recorder._tracks
+    assert recorder._clock is None
+    assert recorder.total_samples == 0
+
+
+def test_future_achievement_is_not_attached_to_pending_window(tmp_path):
+    from types import SimpleNamespace
+    recorder = TimedTrainingRecorder(tmp_path)
+    recorder.set_enabled(True)
+    a = RaceCar(slot_id=1, driver_name="A", car_class_raw="GT3", position=1,
+                speed=160, laps_completed=2, best_lap_time=100)
+    for t in range(1, 31):
+        recorder.observe([a], SessionInfo(session="PRACTICE", track_name="Spa",
+                         current_event_time=t, game_phase=5), True)
+    event = SimpleNamespace(slot_id=1, mode="practice", driver_name="A",
+                            car_class="GT3", lap=3, game_time=35,
+                            personal_best=True, first_time=False, class_best=True)
+    recorder.observe([a], SessionInfo(session="PRACTICE", track_name="Spa",
+                     current_event_time=31, game_phase=5), True, [event])
+    assert recorder._tracks[1]["pending"]["achievement"] is None
+    for t in range(32, 41):
+        recorder.observe([a], SessionInfo(session="PRACTICE", track_name="Spa",
+                         current_event_time=t, game_phase=5), True)
+    assert recorder.total_samples == 1
+    assert recorder._batch[0]["outcome"]["personal_best"] is False
