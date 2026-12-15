@@ -480,6 +480,33 @@ STATE={ 'status':'waiting' }
 STAMP=0.0
 
 
+class NarratorDiagnostics:
+    """Bounded local JSON snapshot of editorial changes; no raw telemetry."""
+    def __init__(self, path):
+        self.path = Path(path)
+        self.rows = deque(maxlen=400)
+        self.last = None
+
+    def observe(self, data, elapsed_ms):
+        signature = tuple(data.get(k) for k in ('status', 'title', 'name', 'category', 'rank', 'incident_id'))
+        if signature == self.last:
+            return
+        self.last = signature
+        row = {k: data[k] for k in ('status', 'title', 'name', 'category', 'rank', 'clock', 'story') if k in data}
+        row['processing_ms'] = round(elapsed_ms, 2)
+        row['unix_time'] = time.time()
+        self.rows.append(row)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix('.tmp')
+            tmp.write_text(json.dumps({'schema': 'pythonlmu.narrator.diagnostics.v1',
+                                       'events': list(self.rows)}, ensure_ascii=False, indent=2), encoding='utf-8')
+            tmp.replace(self.path)
+        except OSError:
+            # Diagnostics must not interrupt a broadcast.
+            pass
+
+
 def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
     global STATE,STAMP
     director=StoryDirector()
@@ -487,7 +514,9 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
     bridge_identity = None
     incident_news = IncidentNews()
     consequences = IncidentConsequences()
+    diagnostics = NarratorDiagnostics(SETTINGS.parent / 'logs' / 'narrator_diagnostics.json') if provider is not None else None
     while not stop.is_set():
+        tick_started = time.monotonic()
         try:
             if demo:
                 elapsed=time.monotonic()-started
@@ -595,6 +624,8 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
                 data=build_story(fetch('sessioninfo'),fetch('standings'),director)
             with LOCK:
                 STATE,STAMP=data,time.monotonic()
+            if diagnostics:
+                diagnostics.observe(data, (time.monotonic()-tick_started)*1000)
         except (OSError,ValueError,TypeError,KeyError,RuntimeError) as e:
             director.reset()
             consequences.reset()
@@ -605,6 +636,8 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None):
                 incident_news.suspend()
                 with LOCK:
                     STATE,STAMP={'status':'waiting'},0.0
+            if diagnostics:
+                diagnostics.observe({'status': 'waiting', 'title': type(e).__name__}, (time.monotonic()-tick_started)*1000)
             print('Fuente: lectura no disponible:', type(e).__name__, flush=True)
         stop.wait(3.0)
 
