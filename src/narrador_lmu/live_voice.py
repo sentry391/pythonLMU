@@ -34,6 +34,18 @@ class LiveVoice:
         except Exception as exc:
             self.error = type(exc).__name__
 
+    def output_health(self, requested):
+        """Read-only HTTP status; never start speech or wait for a worker."""
+        queue, config = self.queue, self.config
+        if self.closing or queue is None or config is None or config != requested:
+            return "starting"
+        state = queue.snapshot()
+        if self.error or state.get("error"):
+            return "failed"
+        if state.get("closed") or not state.get("counts", {}).get("completed", 0):
+            return "starting"
+        return "ready"
+
     def diagnostic_snapshot(self):
         state = self.queue.snapshot() if self.queue is not None else {}
         counts = dict(self.final_counts)
