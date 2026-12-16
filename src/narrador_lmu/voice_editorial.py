@@ -38,6 +38,7 @@ class VoiceEditorial:
             self.context = context
         text = data.get('story')
         if not isinstance(text, str) or not text.strip():
+            self.queue.retain_pending(None)
             return False
         title = data.get('title')
         if status == 'replay':
@@ -46,10 +47,12 @@ class VoiceEditorial:
             priority = PRIORITIES.get(title)
             # Do not vocalize constantly changing generic telemetry.
             if priority is None:
+                self.queue.retain_pending(None)
                 return False
         signature = (status, title, data.get('name'), data.get('category'),
                      data.get('incident_id'), data.get('metric'), data.get('replay_kind'))
         key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode('utf-8')).hexdigest()
+        self.queue.retain_pending(key)
         return self.queue.submit(key, text, priority=priority, ttl=12)
 
     def reset(self):
