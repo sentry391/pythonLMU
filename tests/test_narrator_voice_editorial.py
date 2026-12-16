@@ -1,5 +1,6 @@
 from unittest.mock import Mock
-from narrador_lmu.voice_editorial import VoiceEditorial
+import pytest
+from narrador_lmu.voice_editorial import VoiceEditorial, spoken_story
 
 
 def story(title="MEJOR VUELTA PERSONAL", status="live"):
@@ -35,3 +36,30 @@ def test_replay_and_session_changes_clear_old_speech():
     adapter.observe(2, {"status": "waiting"})
     assert queue.clear.call_count == 4
     assert adapter.context is None
+
+
+@pytest.mark.parametrize("visual,spoken", [
+    ("1:16,728", "un minuto, 16 segundos y 728 milisegundos"),
+    ("2:05.123", "2 minutos, 5 segundos y 123 milisegundos"),
+    ("1:00,000", "un minuto"),
+    ("0:01,001", "un segundo y un milisegundo"),
+    ("0,35 s", "350 milisegundos"),
+    ("1,25 s", "un segundo y 250 milisegundos"),
+    ("1,00 s", "un segundo"),
+    ("0,00 s", "cero segundos"),
+    ("8 ms", "8 milisegundos"),
+    ("1 ms", "un milisegundo"),
+    ("P16 de GT3, VE 72%, coche 728, reloj 12:34:56.", "P16 de GT3, VE 72%, coche 728, reloj 12:34:56."),
+])
+def test_spoken_time_units(visual, spoken):
+    assert spoken_story(visual) == spoken
+
+
+def test_speech_conversion_does_not_change_visual_story():
+    queue = Mock()
+    adapter = VoiceEditorial(queue)
+    data = dict(story(), story="Mejora en 0,35 s: 1:16,728.", metric="1:16,728")
+    adapter.observe(1, data)
+    assert queue.submit.call_args.args[1] == "Mejora en 350 milisegundos: un minuto, 16 segundos y 728 milisegundos."
+    assert data["story"] == "Mejora en 0,35 s: 1:16,728."
+    assert data["metric"] == "1:16,728"
