@@ -55,3 +55,23 @@ def test_invalid_input_and_closed_queue():
     assert not queue.submit("a", "hello", ttl=0)
     assert queue.close()
     assert not queue.submit("a", "hello")
+
+
+def test_diagnostics_record_exact_started_text_and_cancellation():
+    engine = Engine()
+    queue = VoiceQueue(engine)
+    try:
+        assert queue.submit("a", "normal")
+        assert engine.started.wait(2)
+        snapshot = queue.snapshot()
+        assert snapshot["last_started"] == dict(key="a", text="normal", sequence=1)
+        assert snapshot["last_finished"] is None
+        snapshot["last_started"]["text"] = "modified outside queue"
+        assert queue.snapshot()["last_started"]["text"] == "normal"
+    finally:
+        assert queue.close()
+    finished = queue.snapshot()["last_finished"]
+    assert finished["key"] == "a"
+    assert finished["text"] == "normal"
+    assert finished["outcome"] == "cancelled"
+    assert finished["duration_ms"] >= 0
