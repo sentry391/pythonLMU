@@ -155,7 +155,9 @@ class AdaptiveSession:
                 "shadow_ranking": self.shadow.stats(),
                 "pending": len(self.pending), "discarded": self.dropped,
                 "heads": {h: self._head_stats(i, h)
-                          for i, h in enumerate(HEADS[self.mode])}}
+                          for i, h in enumerate(HEADS[self.mode])},
+                "training_weights": (self.learner.weight_stats()
+                                     if hasattr(self.learner, "weight_stats") else None)}
 
 
 class ScratchLearner:
@@ -172,6 +174,19 @@ class ScratchLearner:
         self.optimizer = torch.optim.Adam(self.parameters, lr=1e-4)
         self.label_positive = np.zeros(len(HEADS[mode]), dtype=np.int64)
         self.label_negative = np.zeros(len(HEADS[mode]), dtype=np.int64)
+
+    def weight_stats(self):
+        if self.mode == "race":
+            return {"policy": "unweighted", "heads": {}}
+        from autopilot.timed_label_weights import label_weights
+        heads = {}
+        for name, p, n in zip(HEADS[self.mode], self.label_positive, self.label_negative):
+            p, n = int(p), int(n)
+            active = min(p, n) >= 10
+            heads[name] = {"positive": p, "negative": n, "active": active,
+                           "weights": label_weights(p, n) if active else
+                           {"positive": 1.0, "negative": 1.0}}
+        return {"policy": "bounded_binary_mse_v1", "heads": heads}
 
     def _forward(self, x):
         torch = self.torch
@@ -195,17 +210,13 @@ class ScratchLearner:
         errors = (prediction - torch.as_tensor(y)).square()
         mask = torch.as_tensor(known)
         if self.mode != "race":
-            from autopilot.timed_label_weights import label_weights
             # Only resolved training labels contribute to counts. Evaluation
             # in AdaptiveSession remains unweighted and precedes this update.
             self.label_positive += np.sum(known & (y > 0), axis=0)
             self.label_negative += np.sum(known & (y == 0), axis=0)
             weights = np.ones_like(y, dtype=np.float32)
-            for i, (p, n) in enumerate(zip(self.label_positive, self.label_negative)):
-                # Do not amplify a head from a handful of rare examples.
-                if min(p, n) < 10:
-                    continue
-                plan = label_weights(int(p), int(n))
+            for i, head in enumerate(self.weight_stats()["heads"].values()):
+                plan = head["weights"]
                 weights[:, i] = np.where(y[:, i] > 0, plan["positive"], plan["negative"])
             errors = errors * torch.as_tensor(weights)
         loss = errors[mask].mean()
