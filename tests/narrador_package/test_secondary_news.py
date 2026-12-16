@@ -19,6 +19,24 @@ class SecondaryTests(unittest.TestCase):
         self.assertEqual(data['secondary']['metric'],'12 %')
         self.assertIn('sin estimar',data['secondary']['detail'])
 
+    def test_fuel_only_category_uses_fuel_not_zero_ve(self):
+        for category in ('LMP2','LMP2_ELMS','LMP3','GTE','LMGTE','IC'):
+            data=frame(StoryDirector(),cars=[*DEMO_CARS,extra(carClass=category,veFraction=0,fuelFraction=.12)])
+            self.assertEqual(data['secondary']['title'],'COMBUSTIBLE')
+            self.assertEqual(data['secondary']['metric'],'12 %')
+
+    def test_unknown_fuel_not_reported_as_empty_tank(self):
+        for value in (None,0,False,-1,1.1,float('nan')):
+            data=frame(StoryDirector(),cars=[*DEMO_CARS,extra(carClass='LMP2',veFraction=0,fuelFraction=value)])
+            self.assertNotIn(data['secondary']['title'],('COMBUSTIBLE','ENERGÍA VIRTUAL'))
+
+    def test_primary_fuel_only_metadata(self):
+        car=extra(carClass='LMP2_ELMS',veFraction=0,fuelFraction=.34,position=1)
+        data=frame(StoryDirector(),cars=[car])
+        self.assertEqual(data['ve'],'—')
+        self.assertEqual(data['fuel'],'34%')
+        self.assertEqual(frame(StoryDirector(),cars=[dict(car,fuelFraction=0)])['fuel'],'—')
+
     def test_primary_rival_excluded(self):
         data=frame(StoryDirector(),cars=list(DEMO_CARS))
         self.assertIsNone(data['secondary'])
