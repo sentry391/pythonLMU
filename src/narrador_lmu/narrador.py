@@ -1,5 +1,7 @@
 """NarradorLMU: local, read-only browser-source prototype. Python standard library."""
 import argparse
+import hashlib
+from functools import lru_cache
 import json
 import math
 import threading
@@ -839,11 +841,20 @@ def voice_output_state(server):
     return result
 
 
+@lru_cache(maxsize=1)
+def overlay_document():
+    """Fingerprint the exact bundled HTML once, for this running process."""
+    source = (ROOT / 'banner.html').read_bytes()
+    revision = hashlib.sha256(source).hexdigest()[:12]
+    body = source.replace(b'__OVERLAY_REVISION__', revision.encode('ascii'))
+    return revision, body
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=self.path.split('?')[0]
         if path in ('/','/overlay'):
-            self.send_body(200,'text/html; charset=utf-8',(ROOT/'banner.html').read_bytes())
+            self.send_body(200,'text/html; charset=utf-8',overlay_document()[1])
         elif path=='/api/state':
             with LOCK:
                 data=STATE.copy()
@@ -858,6 +869,7 @@ class Handler(BaseHTTPRequestHandler):
                         data.pop('secondary',None)
                 data['settings']=read_settings()
                 data['source']=getattr(self.server, 'source_mode', 'unknown')
+            data['overlay_revision'] = overlay_document()[0]
             data.update(voice_output_state(self.server))
             self.send_body(200,'application/json',json.dumps(data,ensure_ascii=False).encode())
         else:
