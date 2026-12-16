@@ -110,3 +110,20 @@ def test_skill_is_not_reported_for_perfect_baseline():
     assert metrics["sufficient_examples"]
     assert metrics["baseline_mse"] == 0
     assert metrics["skill"] is None
+
+
+def test_timed_weight_counts_ignore_unknown_labels_and_reset():
+    pytest.importorskip("torch")
+    learner = ScratchLearner("qualifying")
+    x = np.zeros((20, 30, 38), dtype=np.float32)
+    y = np.zeros((20, 4), dtype=np.float32)
+    y[:10, 0] = 1
+    known = np.zeros_like(y, dtype=bool)
+    known[:, 0] = True
+    learner.learn(x, y, known)
+    assert learner.label_positive.tolist() == [10, 0, 0, 0]
+    assert learner.label_negative.tolist() == [10, 0, 0, 0]
+    assert np.isfinite(learner.predict(x)).all()
+    fresh = ScratchLearner("qualifying")
+    assert not fresh.label_positive.any()
+    assert not fresh.label_negative.any()
