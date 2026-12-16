@@ -1,6 +1,49 @@
 """Read only final published editorial stories, never raw simulator data."""
 import hashlib
 import json
+import re
+
+
+# Match the exact visual lap format and explicit time units, not arbitrary
+# decimal numbers, car identifiers or the session clock.
+_LAP = re.compile(r"(?<![\w:])(\d{1,4}):([0-5]\d)[,.](\d{3})(?![\w\d:])")
+_DURATION = re.compile(r"(?<![\w:.,])(\d{1,7})(?:[,.](\d{1,3}))?[ \u00a0]+(ms|s)(?!\w)")
+
+
+def _spoken_duration(milliseconds):
+    minutes, rest = divmod(milliseconds, 60000)
+    seconds, millis = divmod(rest, 1000)
+    parts = []
+    for value, singular, plural in ((minutes, "minuto", "minutos"),
+                                    (seconds, "segundo", "segundos"),
+                                    (millis, "milisegundo", "milisegundos")):
+        if value == 1:
+            parts.append("un " + singular)
+        elif value:
+            parts.append(f"{value} {plural}")
+    if not parts:
+        return "cero segundos"
+    if len(parts) == 1:
+        return parts[0]
+    return ", ".join(parts[:-1]) + " y " + parts[-1]
+
+
+def spoken_story(text):
+    """Expand sporting time notation only in the speech output."""
+    def lap(match):
+        minutes, seconds, millis = map(int, match.groups())
+        return _spoken_duration(minutes * 60000 + seconds * 1000 + millis)
+
+    def duration(match):
+        whole, fraction, unit = match.groups()
+        if unit == "ms":
+            if fraction:
+                # Preserve a fractional millisecond rather than round it.
+                return whole + "," + fraction + " milisegundos"
+            return "un milisegundo" if int(whole) == 1 else whole + " milisegundos"
+        return _spoken_duration(int(whole) * 1000 + int((fraction or "").ljust(3, "0")))
+
+    return _DURATION.sub(duration, _LAP.sub(lap, text))
 
 
 PRIORITIES = {
@@ -53,7 +96,7 @@ class VoiceEditorial:
                      data.get('incident_id'), data.get('metric'), data.get('replay_kind'))
         key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode('utf-8')).hexdigest()
         self.queue.retain_pending(key)
-        return self.queue.submit(key, text, priority=priority, ttl=12)
+        return self.queue.submit(key, spoken_story(text), priority=priority, ttl=12)
 
     def reset(self):
         if self.context is not None:
