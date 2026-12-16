@@ -89,3 +89,16 @@ def test_bridge_rejects_generation_change_and_replay_transition():
     source.gen = 2
     checks = iter([True, False])
     assert make_narrator_provider(source, lambda: next(checks))()["status"] == "not_live"
+
+
+def test_bridge_transmits_only_available_positive_fuel():
+    source = Race()
+    rows = source.frame[3]
+    rows[0].fuel_fraction, rows[0].fuel_available = .34, True
+    rows[1].fuel_fraction, rows[1].fuel_available = 0, True
+    provider = make_narrator_provider(source, lambda: True)
+    payload = provider()
+    assert payload["standings"][0]["fuelFraction"] == .34
+    assert "fuelFraction" not in payload["standings"][1]
+    rows[0].fuel_available = False
+    assert "fuelFraction" not in provider()["standings"][0]
