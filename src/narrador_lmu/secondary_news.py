@@ -2,6 +2,7 @@
 import math
 from .timed_news import fmt_lap
 from .sporting_memory import identity
+from .resources import resource_fraction
 
 
 def numeric(v):
@@ -73,9 +74,12 @@ class SecondaryNews:
                     if history and not any(e['kind']=='top_gain' and identity(e['subject'])==identity(c) for e in summaries):
                         add('gain',c,'PROGRESO EN CATEGORÍA',f'+{history["gain"]} plazas',
                             f'P{history["initial"]} → P{history["current"]} desde el seguimiento',1)
-                    ve=c.get('veFraction')
+                    ve=resource_fraction(c, 've')
                     if numeric(ve) and 0<=ve<=.20:
                         add('energy',c,'ENERGÍA VIRTUAL',f'{ve*100:.0f} %','VE restante · sin estimar parada',1)
+                    fuel=resource_fraction(c, 'fuel')
+                    if fuel is not None and fuel <= .20:
+                        add('fuel',c,'COMBUSTIBLE',f'{fuel*100:.0f} %','Combustible restante · sin estimar parada',1)
                     if c is leader:
                         if len(group)>1 and active(group[1]) and not group[1].get('underYellow'):
                             rival=group[1]; gap=class_gap(c,rival)
@@ -108,8 +112,11 @@ class SecondaryNews:
             if kind == 'entry':
                 add('pit_entry',c,'ENTRADA EN BOXES','BOXES','Entrada observada y confirmada',-2,event_at=event['at'])
             elif kind == 'exit':
-                ve = c.get('veFraction')
-                detail = f'VE actual: {ve*100:.0f} %' if numeric(ve) and 0<=ve<=1 else 'Regreso a pista confirmado'
+                ve = resource_fraction(c, 've')
+                fuel = resource_fraction(c, 'fuel')
+                detail = (f'VE actual: {ve*100:.0f} %' if ve is not None else
+                          f'Combustible actual: {fuel*100:.0f} %' if fuel is not None else
+                          'Regreso a pista confirmado')
                 add('pit_exit',c,'REGRESO A PISTA','EN PISTA',detail,-2,event_at=event['at'])
             elif kind == 'stint':
                 seconds = event['seconds']
