@@ -18,11 +18,16 @@ La fuente de OBS es un servidor local independiente dentro del mismo proceso.
 
 La configuración interna se guarda en %LOCALAPPDATA%\PythonLMU\narrator.json.
 Los ajustes del narrador independiente no se migran automáticamente.
-El modo autónomo todavía no incluye este controlador. La narración por voz
-no forma parte de esta versión del narrador visual.
+El modo autónomo de consola todavía no incluye este controlador.
+
+## Voz local experimental
+
+En Overlays, abre **Configuracion de voz (experimental)**. Selecciona Solo texto, Solo voz o Texto y voz. La voz usa System.Speech de Windows, sin servicios de nube ni paquetes nuevos. En Solo texto puedes seleccionar una voz instalada y pulsar Escuchar voz de prueba. Ajusta volumen y velocidad antes de activar la voz en directo. Si no hay una voz española compatible instalada, selecciona una voz disponible o conserva Solo texto. En Solo voz, el banner vuelve a mostrarse si la reproducción no está confirmada o falla. Comprueba en OBS la captura del dispositivo de audio de Windows; la voz no se transmite como audio de la fuente de navegador.
+
+Usa Abrir registros del narrador para localizar el JSON y los historiales rotativos, incluso cuando Windows redirige el perfil de Python. Los registros pueden incluir nombres de pilotos.
 
 Si el puerto 8765 está ocupado o no se puede iniciar el servicio, el panel
 muestra el error. Cierra el servicio que ocupa el puerto y pulsa Restablecer
 narrador antes de volver a activarlo. No arranques simultáneamente ambas variantes.
 
-No se publica una nueva release hasta validar el conjunto en LMU y OBS.
+La Beta 7 es candidata a pruebas reales, no una versión estable. Conserva la Beta 6 para volver atrás.
