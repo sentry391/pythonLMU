@@ -21,6 +21,14 @@ class TimedTests(unittest.TestCase):
         for t in (10,13,16):
             self.assertEqual(read(d,t)['title'],'TIEMPOS DE SESIÓN')
 
+    def test_session_comparison_does_not_repeat_header(self):
+        result=read(StoryDirector(),10)
+        self.assertEqual(result['title'],'TIEMPOS DE SESIÓN')
+        self.assertIn('1,10 s',result['story'])
+        self.assertNotIn(result['metric'],result['story'])
+        self.assertNotIn('ocupa la P',result['story'])
+        self.assertTrue(result['story'].startswith(('Está a ', 'Supera el mejor tiempo de ')))
+
     def test_personal_confirmed_and_expiry(self):
         d=StoryDirector();read(d,10)
         self.assertEqual(read(d,13,board(230.5,25))['title'],'TIEMPOS DE SESIÓN')
