@@ -63,3 +63,25 @@ def test_speech_conversion_does_not_change_visual_story():
     assert queue.submit.call_args.args[1] == "Mejora en 350 milisegundos: un minuto, 16 segundos y 728 milisegundos."
     assert data["story"] == "Mejora en 0,35 s: 1:16,728."
     assert data["metric"] == "1:16,728"
+
+
+def test_personal_best_has_distinct_spoken_time_and_improvement():
+    queue = Mock()
+    adapter = VoiceEditorial(queue)
+    data = dict(story(), story="Piloto marca 1:23,861 en LMP3, mejorando en 0,24 s.",
+                metric="1:23,861",
+                voice_story="Piloto, de la categoría LMP3, marca un tiempo de 1:23,861, mejorando su marca anterior en 243 ms.")
+    adapter.observe(1, data)
+    assert queue.submit.call_args.args[1] == (
+        "Piloto, de la categoría LMP3, marca un tiempo de un minuto, 23 segundos y 861 milisegundos, mejorando su marca anterior en 243 milisegundos.")
+    assert "0,24 s" in data["story"]
+    adapter.observe(1, dict(data, status="replay", title="REPETICIÓN", story="Repetición del incidente."))
+    assert queue.submit.call_args.args[1] == "Repetición del incidente."
+
+
+def test_incident_override_does_not_read_old_personal_best():
+    queue = Mock()
+    adapter = VoiceEditorial(queue)
+    adapter.observe(1, dict(story("INCIDENTE REGISTRADO"), story="Incidente confirmado.",
+                           voice_story="Tiempo anterior de 1:23,861."))
+    assert queue.submit.call_args.args[1] == "Incidente confirmado."
