@@ -10,6 +10,17 @@ _LAP = re.compile(r"(?<![\w:])(\d{1,4}):([0-5]\d)[,.](\d{3})(?![\w\d:])")
 _DURATION = re.compile(r"(?<![\w:.,])(\d{1,7})(?:[,.](\d{1,3}))?[ \u00a0]+(ms|s)(?!\w)")
 
 
+# Known simulator category identifiers. Preserve championship distinctions
+# but never ask the speech engine to read the technical separator.
+_CATEGORY_ALIAS = re.compile(r"(?<!\w)(LMP[123]|LMGT3|GT3|GTE|Hypercar)_(ELMS|WEC|IMSA)(?!\w)", re.IGNORECASE)
+
+
+def _spoken_category(match):
+    category, series = match.groups()
+    category = "Hypercar" if category.casefold() == "hypercar" else category.upper()
+    return f"{category} de {series.upper()}"
+
+
 def _spoken_duration(milliseconds):
     minutes, rest = divmod(milliseconds, 60000)
     seconds, millis = divmod(rest, 1000)
@@ -29,7 +40,7 @@ def _spoken_duration(milliseconds):
 
 
 def spoken_story(text):
-    """Expand sporting time notation only in the speech output."""
+    """Expand sporting time notation and known class identifiers for speech."""
     def lap(match):
         minutes, seconds, millis = map(int, match.groups())
         return _spoken_duration(minutes * 60000 + seconds * 1000 + millis)
@@ -43,6 +54,7 @@ def spoken_story(text):
             return _spoken_duration(int(whole)) if int(whole) else "cero milisegundos"
         return _spoken_duration(int(whole) * 1000 + int((fraction or "").ljust(3, "0")))
 
+    text = _CATEGORY_ALIAS.sub(_spoken_category, text)
     return _DURATION.sub(duration, _LAP.sub(lap, text))
 
 
