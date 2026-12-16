@@ -88,3 +88,26 @@ def test_incident_override_does_not_read_old_personal_best():
     adapter.observe(1, dict(story("INCIDENTE REGISTRADO"), story="Incidente confirmado.",
                            voice_story="Tiempo anterior de 1:23,861."))
     assert queue.submit.call_args.args[1] == "Incidente confirmado."
+
+
+@pytest.mark.parametrize("visual,spoken", [
+    ("LMP2_ELMS", "LMP2 de ELMS"),
+    ("lmp2_elms", "LMP2 de ELMS"),
+    ("LMP2_WEC", "LMP2 de WEC"),
+    ("GT3_ELMS y LMGT3_WEC", "GT3 de ELMS y LMGT3 de WEC"),
+    ("LMP2_ELMS_2026 y piloto_1", "LMP2_ELMS_2026 y piloto_1"),
+    ("GT3, LMP3 y Hypercar", "GT3, LMP3 y Hypercar"),
+])
+def test_spoken_category_aliases(visual, spoken):
+    assert spoken_story(visual) == spoken
+
+
+def test_category_alias_keeps_original_editorial_data():
+    queue = Mock()
+    adapter = VoiceEditorial(queue)
+    data = dict(story(), category="LMP2_ELMS",
+                story="Mejor tiempo de LMP2_ELMS: 1:23,861.")
+    adapter.observe(1, data)
+    assert queue.submit.call_args.args[1] == "Mejor tiempo de LMP2 de ELMS: un minuto, 23 segundos y 861 milisegundos."
+    assert data["category"] == "LMP2_ELMS"
+    assert data["story"] == "Mejor tiempo de LMP2_ELMS: 1:23,861."
