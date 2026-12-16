@@ -54,7 +54,8 @@ class LiveVoice:
         return dict(generation=self.generation, mode=self.config.mode if self.config else 'text',
                     active=state.get('active', False), pending=state.get('pending', 0),
                     error=self.error or state.get('error'), counts=counts,
-                    last_duration_ms=state.get('last_duration_ms'))
+                    last_duration_ms=state.get('last_duration_ms'),
+                    last_started=state.get('last_started'), last_finished=state.get('last_finished'))
 
     def reset(self):
         if self.adapter is not None:
