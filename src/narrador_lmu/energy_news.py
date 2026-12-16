@@ -2,6 +2,7 @@
 import math
 from collections import deque
 from statistics import median
+from .resources import resource_fraction
 
 
 def finite(value):
@@ -38,7 +39,7 @@ class EnergyNews:
         for cars in groups.values():
             for car in cars:
                 ident = self.identity(car)
-                ve, lap = car.get('veFraction'), car.get('lapsCompleted')
+                ve, lap = resource_fraction(car, 've'), car.get('lapsCompleted')
                 if (not active(car) or car.get('underYellow')
                         or str(car.get('pitState') or '').strip().casefold() not in ('', 'none', '0')
                         or not finite(ve) or not 0 <= ve <= 1
