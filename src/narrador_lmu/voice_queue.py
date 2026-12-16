@@ -87,6 +87,11 @@ class VoiceQueue:
                     self._counts[outcome] += 1
                     self._active = self._cancel = None
 
+    def retain_pending(self, key):
+        """Keep only the current editorial story; do not interrupt active speech."""
+        with self._condition:
+            self._pending = [item for item in self._pending if item.key == key]
+
     def snapshot(self):
         with self._condition:
             return dict(active=self._active is not None, pending=len(self._pending),
