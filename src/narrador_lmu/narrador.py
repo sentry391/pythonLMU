@@ -808,6 +808,29 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
         stop.wait(3.0)
 
 
+def voice_output_state(server):
+    """Keep the text visible until audio playback has been confirmed."""
+    result = dict(output_mode='text', requested_output_mode='text', voice_health='disabled')
+    preferences = getattr(server, 'voice_preferences', None)
+    if preferences is None:
+        return result
+    try:
+        requested = preferences()
+        mode = requested.mode
+        if mode not in ('text', 'voice', 'both'):
+            return result
+        result['requested_output_mode'] = mode
+        if mode == 'text':
+            return result
+        live_voice = getattr(server, 'live_voice', None)
+        health = live_voice.output_health(requested) if live_voice is not None else 'starting'
+        result['voice_health'] = health
+        result['output_mode'] = mode if health == 'ready' else 'text'
+    except Exception:
+        result['voice_health'] = 'failed'
+    return result
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=self.path.split('?')[0]
@@ -827,15 +850,7 @@ class Handler(BaseHTTPRequestHandler):
                         data.pop('secondary',None)
                 data['settings']=read_settings()
                 data['source']=getattr(self.server, 'source_mode', 'unknown')
-            preferences = getattr(self.server, 'voice_preferences', None)
-            data['output_mode'] = 'text'
-            if preferences is not None:
-                try:
-                    mode = preferences().mode
-                    if mode in ('text', 'voice', 'both'):
-                        data['output_mode'] = mode
-                except Exception:
-                    pass  # Retain visible captions if configuration is unavailable.
+            data.update(voice_output_state(self.server))
             self.send_body(200,'application/json',json.dumps(data,ensure_ascii=False).encode())
         else:
             self.send_body(404,'text/plain',b'Not found')
