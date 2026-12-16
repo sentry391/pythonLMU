@@ -48,6 +48,9 @@ def test_replay_and_session_changes_clear_old_speech():
     ("1,00 s", "un segundo"),
     ("0,00 s", "cero segundos"),
     ("8 ms", "8 milisegundos"),
+    ("1243 ms", "un segundo y 243 milisegundos"),
+    ("2000 ms", "2 segundos"),
+    ("0 ms", "cero milisegundos"),
     ("1 ms", "un milisegundo"),
     ("P16 de GT3, VE 72%, coche 728, reloj 12:34:56.", "P16 de GT3, VE 72%, coche 728, reloj 12:34:56."),
 ])
