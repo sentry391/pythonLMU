@@ -32,6 +32,16 @@ class TimedTests(unittest.TestCase):
         self.assertEqual(read(d,25,board(230.5,25))['title'],'MEJOR VUELTA PERSONAL')
         self.assertEqual(read(d,28,board(230.5,25))['title'],'TIEMPOS DE SESIÓN')
 
+    def test_personal_best_spoken_uses_unrounded_gain_and_clear_sequence(self):
+        d=StoryDirector()
+        read(d,10,board(231.2,24))
+        read(d,13,board(230.957,25))
+        result=read(d,16,board(230.957,25))
+        self.assertEqual(result['title'],'MEJOR VUELTA PERSONAL')
+        self.assertIn('0,24 s',result['story'])
+        self.assertIn('marca un tiempo de 3:50,957, mejorando su marca anterior en 243 ms.', result['voice_story'])
+        self.assertIn('del mejor tiempo de su categoría', result['voice_story'])
+
     def test_class_best(self):
         d=StoryDirector();read(d,10);read(d,13,board(229.9,25,1))
         news=read(d,16,board(229.9,25,1))
