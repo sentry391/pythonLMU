@@ -30,6 +30,8 @@ class VoiceQueue:
         self._error = None
         self._counts = dict(started=0, completed=0, cancelled=0, failed=0)
         self._last_duration_ms = None
+        self._last_started = None
+        self._last_finished = None
         self._worker = threading.Thread(target=self._run, name="narrator-voice", daemon=True)
         self._worker.start()
 
@@ -70,6 +72,7 @@ class VoiceQueue:
                 cancel = threading.Event()
                 self._active, self._cancel = item, cancel
                 self._counts['started'] += 1
+                self._last_started = dict(key=item.key, text=item.text, sequence=self._counts['started'])
                 self._seen[item.key] = self.clock() + 120
                 if len(self._seen) > 256:
                     del self._seen[next(iter(self._seen))]
@@ -85,6 +88,8 @@ class VoiceQueue:
                     self._last_duration_ms = round((time.perf_counter()-started)*1000, 1)
                     outcome = 'failed' if error else 'cancelled' if cancel.is_set() else 'completed'
                     self._counts[outcome] += 1
+                    self._last_finished = dict(self._last_started, outcome=outcome,
+                                               duration_ms=self._last_duration_ms)
                     self._active = self._cancel = None
 
     def retain_pending(self, key):
@@ -96,7 +101,9 @@ class VoiceQueue:
         with self._condition:
             return dict(active=self._active is not None, pending=len(self._pending),
                         error=self._error, closed=self._closed,
-                        counts=dict(self._counts), last_duration_ms=self._last_duration_ms)
+                        counts=dict(self._counts), last_duration_ms=self._last_duration_ms,
+                        last_started=dict(self._last_started) if self._last_started else None,
+                        last_finished=dict(self._last_finished) if self._last_finished else None)
 
     def clear(self):
         """Cancel speech and discard queued items on session change."""
