@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0-beta.7 — candidate for live Windows testing
+
+- Integrated optional offline Windows narration with text, voice and combined modes, priority scheduling, cancellation, and visible text fallback on speech errors. Actual audio and OBS routing require live validation.
+- Confirm replay entry before seeking; bounded confirmation grace and diagnostic reasons for failed startup. Remove unavailable replay targets and invalidate session history.
+- Enrich sporting stories and timed-session editorial memory; retain bounded rolling editorial and voice JSONL diagnostics.
+- Preserve contact evidence through brief connected live telemetry read misses; invalidate reused slots and stale histories. Native contact evidence remains experimental, with no automatic replay authority.
+- Validate timed LSTM labels; add read-only dataset audit, verified-session partitioning, and bounded per-label weighting for optional adaptive observation. No new deployed model or authority over camera selection.
+- Windows Python 3.12 source ZIP; no new third-party dependencies. Keep Beta 6 and previous recordings. Live audio, replay recovery and actual CPU/FPS impact are not yet validated.
+
 ## 2.1.0-beta.6 — public beta baseline, usable and in active development
 
 - Maintainer reports the current version is functional and suitable for use. Windows CI and source packaging succeeded on `9c94e34`. Continue collecting live feedback; this remains a prerelease, not a final stable version. NarradorLMU 0.15 is the optional companion distribution.
