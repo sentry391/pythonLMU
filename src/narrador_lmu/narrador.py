@@ -12,6 +12,7 @@ from collections import deque
 from .position_news import PositionNews
 from .timed_news import TimedNews, fmt_lap
 from .energy_news import EnergyNews
+from .resources import resource_text
 from .secondary_news import SecondaryNews, class_gap
 from .sporting_memory import SportingMemory
 from .pace_news import PaceNews
@@ -291,8 +292,7 @@ def build_story(session, standings, director=None):
     pits = director.pits.observe(session, groups, green, active) if director else []
     secondary=(director.secondary.choose(session, groups, subject, excluded, active, race, timed, memory, pace, pits, director.memory.summaries(groups, active) if green else (), primary_title=title)
                if director else None)
-    ve=subject.get('veFraction')
-    return dict(voice_story=voice_story,secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=f'{ve*100:.0f}%' if number(ve) and 0<=ve<=1 else '—',focus=focus['name'] if focus else '',status='live')
+    return dict(voice_story=voice_story,secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=resource_text(subject, 've'),fuel=resource_text(subject, 'fuel'),focus=focus['name'] if focus else '',status='live')
 
 
 
@@ -304,7 +304,7 @@ def build_incident_story(base, incident, car):
              else f'Se ha registrado un accidente de {name}. Clasificación del detector: {severity.lower()}.')
     return dict(base, title='INCIDENTE REGISTRADO', story=story, name=name,
                 category=clean(car.get('carClass')), vehicle=clean(car.get('vehicleName')),
-                rank='—', ve='—', metric='Daños' if estimated else severity,
+                rank='—', ve='—', fuel='—', metric='Daños' if estimated else severity,
                 detail='Gravedad estimada' if estimated else 'Clasificación del detector',
                 secondary=None, incident_id=incident['eventId'])
 
@@ -774,7 +774,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                         entry = kind == 'entry'
                         data = dict(data, title='BOXES TRAS INCIDENTE' if entry else 'REGRESO A PISTA TRAS INCIDENTE',
                                     name=name, category=key[2], vehicle=clean(car.get('vehicleName')),
-                                    rank=f'P{rank}', ve='—', metric='BOXES' if entry else 'EN PISTA',
+                                    rank=f'P{rank}', ve='—', fuel='—', metric='BOXES' if entry else 'EN PISTA',
                                     detail='Estado confirmado por LMU', secondary=None,
                                     story=f'{name} ha entrado en boxes tras el incidente registrado.' if entry else
                                     f'{name} ha regresado a pista tras su visita a boxes posterior al incidente; ocupa P{rank} de {key[2]}.')
@@ -784,7 +784,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                         name = clean(car.get('driverName'))
                         data = dict(data, title='EVOLUCIÓN TRAS INCIDENTE', name=name,
                                     category=key[2], vehicle=clean(car.get('vehicleName')),
-                                    rank=f'P{after}', ve='—', metric=f'P{before} → P{after}',
+                                    rank=f'P{after}', ve='—', fuel='—', metric=f'P{before} → P{after}',
                                     detail='Clasificación de categoría', secondary=None,
                                     story=f'{name} ha pasado de P{before} a P{after} de {key[2]} desde el incidente registrado.')
                         consequences.mark_shown(key, session['currentEventTime'], after)
