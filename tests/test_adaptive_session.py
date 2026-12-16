@@ -127,3 +127,23 @@ def test_timed_weight_counts_ignore_unknown_labels_and_reset():
     fresh = ScratchLearner("qualifying")
     assert not fresh.label_positive.any()
     assert not fresh.label_negative.any()
+
+
+def test_weight_diagnostics_are_serializable_and_match_policy():
+    import json
+    pytest.importorskip("torch")
+    engine = AdaptiveSession(ScratchLearner)
+    engine.reset("practice", "diagnostics")
+    learner = engine.learner
+    learner.label_positive[:] = [10, 0, 9]
+    learner.label_negative[:] = [100, 100, 100]
+    report = json.loads(json.dumps(engine.stats(), allow_nan=False))
+    heads = report["training_weights"]["heads"]
+    assert heads["personal_best"]["active"]
+    weights = heads["personal_best"]["weights"]
+    assert weights["positive"] / weights["negative"] == pytest.approx(10)
+    assert not heads["first_time"]["active"]
+    assert not heads["class_best"]["active"]
+    assert heads["first_time"]["weights"] == {"positive": 1.0, "negative": 1.0}
+    engine.reset("race", "race-diagnostics")
+    assert engine.stats()["training_weights"] == {"policy": "unweighted", "heads": {}}
