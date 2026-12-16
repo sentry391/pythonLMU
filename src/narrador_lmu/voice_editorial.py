@@ -96,6 +96,11 @@ class VoiceEditorial:
                      data.get('incident_id'), data.get('metric'), data.get('replay_kind'))
         key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode('utf-8')).hexdigest()
         self.queue.retain_pending(key)
+        # Incident/replay overrides may reuse a live story dictionary.
+        # Only the matching live personal-best headline can use this variant.
+        variant = data.get("voice_story")
+        if status == "live" and title == "MEJOR VUELTA PERSONAL" and isinstance(variant, str) and variant.strip():
+            text = variant
         return self.queue.submit(key, spoken_story(text), priority=priority, ttl=12)
 
     def reset(self):
