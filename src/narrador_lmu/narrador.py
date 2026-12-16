@@ -171,6 +171,7 @@ def build_story(session, standings, director=None):
     energy_event = director.energy.observe(session, groups, green, active,
         higher_priority=bool(position_event or timed_event)) if director else None
     excluded = set()
+    voice_story = None
     if timed_event:
         subject = timed_event['subject']
         kind = timed_event['kind']
@@ -187,7 +188,12 @@ def build_story(session, standings, director=None):
         elif kind == 'personal':
             title = 'MEJOR VUELTA PERSONAL'
             gain = fmt_gap(old-timed_event['best']) if old-timed_event['best'] >= .01 else f'{(old-timed_event["best"])*1000:.0f} ms'
-            story = f'{name} mejora su mejor tiempo en {gain}: {metric} ({cls}).'
+            story = f'{name} marca {metric} en {cls}, mejorando su marca anterior en {gain}.'
+            # The spoken improvement uses original timing precision, not the
+            # two-decimal visual gap. Keep the two facts explicitly distinct.
+            exact_gain = round((old-timed_event['best'])*1000)
+            voice_story = f'{name}, de la categoría {cls}, marca un tiempo de {metric}, mejorando su marca anterior en {exact_gain} ms.'
+            voice_prefix_length = len(story)
         else:
             title = 'PRIMER TIEMPO REGISTRADO'
             story = f'{name} registra su primer tiempo en {cls}: {metric}.'
@@ -205,6 +211,8 @@ def build_story(session, standings, director=None):
         if gap is not None and kind in ('personal', 'grid_gain', 'first'):
             benchmark_gap = fmt_gap(gap) if gap >= .01 else f'{gap*1000:.0f} ms'
             story += f' Está a {benchmark_gap} del mejor tiempo de su categoría.'
+        if voice_story is not None:
+            voice_story += story[voice_prefix_length:]
         if director:
             director.timed.extend_reading_window(reading_seconds(story))
     elif position_event:
@@ -282,7 +290,7 @@ def build_story(session, standings, director=None):
     secondary=(director.secondary.choose(session, groups, subject, excluded, active, race, timed, memory, pace, pits, director.memory.summaries(groups, active) if green else (), primary_title=title)
                if director else None)
     ve=subject.get('veFraction')
-    return dict(secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=f'{ve*100:.0f}%' if number(ve) and 0<=ve<=1 else '—',focus=focus['name'] if focus else '',status='live')
+    return dict(voice_story=voice_story,secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=f'{ve*100:.0f}%' if number(ve) and 0<=ve<=1 else '—',focus=focus['name'] if focus else '',status='live')
 
 
 
