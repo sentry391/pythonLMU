@@ -32,6 +32,7 @@ class EmbeddedNarrator:
             self.server = narrador.ThreadingHTTPServer(('127.0.0.1', 8765), narrador.Handler)
             self.server.source_mode = 'embedded'
             self.server.voice_preferences = self.voice_preferences
+            self.server.live_voice = self.live_voice
             self._old_settings = narrador.SETTINGS
             if self.settings_path is not None:
                 from pathlib import Path
