@@ -276,9 +276,9 @@ def build_story(session, standings, director=None):
                 if benchmark:
                     relation, rival, gap = benchmark
                     if relation == 'advantage':
-                        story += f' Supera el tiempo de {rival} por {gap}.'
+                        story = f'Supera el mejor tiempo de {rival} por {gap}.'
                     else:
-                        story += f' Está a {gap} del mejor tiempo de {rival}.'
+                        story = f'Está a {gap} del mejor tiempo de {rival}.'
         else:
             metric=f'P{subject["rank"]}'
             detail='Posición de categoría'
