@@ -40,7 +40,7 @@ def spoken_story(text):
             if fraction:
                 # Preserve a fractional millisecond rather than round it.
                 return whole + "," + fraction + " milisegundos"
-            return "un milisegundo" if int(whole) == 1 else whole + " milisegundos"
+            return _spoken_duration(int(whole)) if int(whole) else "cero milisegundos"
         return _spoken_duration(int(whole) * 1000 + int((fraction or "").ljust(3, "0")))
 
     return _DURATION.sub(duration, _LAP.sub(lap, text))
