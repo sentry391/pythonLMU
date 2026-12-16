@@ -37,6 +37,10 @@ def make_narrator_provider(race_data, live_allowed, replay_snapshot=None, incide
             if (r.ve_available and isinstance(v, (int, float))
                     and not isinstance(v, bool) and math.isfinite(v) and 0 <= v <= 1):
                 car["veFraction"] = v
+            fuel = r.fuel_fraction
+            if (r.fuel_available and type(fuel) in (int, float)
+                    and math.isfinite(fuel) and 0 < fuel <= 1):
+                car['fuelFraction'] = fuel
             cars.append(car)
         incidents = []
         if incident_snapshot is not None:
