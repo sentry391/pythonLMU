@@ -188,7 +188,7 @@ def build_story(session, standings, director=None):
         elif kind == 'personal':
             title = 'MEJOR VUELTA PERSONAL'
             gain = fmt_gap(old-timed_event['best']) if old-timed_event['best'] >= .01 else f'{(old-timed_event["best"])*1000:.0f} ms'
-            story = f'{name} marca {metric} en {cls}, mejorando su marca anterior en {gain}.'
+            story = f'{name} marca {metric} en {cls}. Mejora en {gain}.'
             # The spoken improvement uses original timing precision, not the
             # two-decimal visual gap. Keep the two facts explicitly distinct.
             exact_gain = round((old-timed_event['best'])*1000)
