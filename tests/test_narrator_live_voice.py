@@ -55,3 +55,17 @@ def test_rapid_mode_reversal_replaces_closed_queue():
     voice.observe(1, {"status": "waiting"})
     assert voice.queue is new
     assert voice.diagnostic_snapshot()["counts"]["cancelled"] == 1
+
+
+def test_voice_diagnostics_include_worker_text_and_outcome():
+    queue = Mock()
+    started = dict(key="lap", text="un minuto y 23 segundos", sequence=1)
+    finished = dict(started, outcome="completed", duration_ms=500)
+    queue.snapshot.return_value = dict(error=None, last_started=started, last_finished=finished)
+    voice = LiveVoice(lambda: VoicePreferences("both"), engine=Mock(),
+                      queue_factory=Mock(return_value=queue))
+    voice.observe(1, dict(status="live", title="MEJOR VUELTA PERSONAL",
+                          name="Piloto", story="Mejora confirmada"))
+    result = voice.diagnostic_snapshot()
+    assert result["last_started"] == started
+    assert result["last_finished"] == finished
