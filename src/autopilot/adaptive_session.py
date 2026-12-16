@@ -170,6 +170,8 @@ class ScratchLearner:
         self.head = nn.Linear(32, len(HEADS[mode]))
         self.parameters = list(self.encoder.parameters()) + list(self.head.parameters())
         self.optimizer = torch.optim.Adam(self.parameters, lr=1e-4)
+        self.label_positive = np.zeros(len(HEADS[mode]), dtype=np.int64)
+        self.label_negative = np.zeros(len(HEADS[mode]), dtype=np.int64)
 
     def _forward(self, x):
         torch = self.torch
@@ -190,7 +192,23 @@ class ScratchLearner:
         self.head.train()
         torch = self.torch
         prediction = self._forward(torch.as_tensor(x))
-        loss = (prediction - torch.as_tensor(y)).square()[torch.as_tensor(known)].mean()
+        errors = (prediction - torch.as_tensor(y)).square()
+        mask = torch.as_tensor(known)
+        if self.mode != "race":
+            from autopilot.timed_label_weights import label_weights
+            # Only resolved training labels contribute to counts. Evaluation
+            # in AdaptiveSession remains unweighted and precedes this update.
+            self.label_positive += np.sum(known & (y > 0), axis=0)
+            self.label_negative += np.sum(known & (y == 0), axis=0)
+            weights = np.ones_like(y, dtype=np.float32)
+            for i, (p, n) in enumerate(zip(self.label_positive, self.label_negative)):
+                # Do not amplify a head from a handful of rare examples.
+                if min(p, n) < 10:
+                    continue
+                plan = label_weights(int(p), int(n))
+                weights[:, i] = np.where(y[:, i] > 0, plan["positive"], plan["negative"])
+            errors = errors * torch.as_tensor(weights)
+        loss = errors[mask].mean()
         if not torch.isfinite(loss):
             raise RuntimeError("Non-finite adaptive loss")
         self.optimizer.zero_grad()
