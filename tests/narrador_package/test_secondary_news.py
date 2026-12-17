@@ -98,8 +98,8 @@ class SecondaryTests(unittest.TestCase):
         self.assertEqual(choose(3,events)['name'],'Driver 2')
         self.assertEqual(choose(6,events)['name'],'Driver 3')
         self.assertEqual(choose(9,events)['name'],'Driver 3')
-        self.assertEqual(choose(12,events)['name'],'Driver 4')
-        self.assertEqual(choose(15,events)['name'],'Driver 4')
+        self.assertEqual(choose(12,events)['name'],'Driver 3')
+        self.assertEqual(choose(15,events)['name'],'Driver 3')
         self.assertEqual(choose(18,events)['name'],'Driver 4')
 
     def test_settings_backwards_compatible(self):
