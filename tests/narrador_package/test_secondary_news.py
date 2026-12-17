@@ -83,6 +83,25 @@ class SecondaryTests(unittest.TestCase):
         self.assertIsNone(class_gap(a,dict(b,timeBehindNext=0)))
         self.assertIsNone(class_gap(a,dict(b,position=5)))
 
+    def test_simultaneous_pit_news_shortens_only_urgent_hold(self):
+        from narrador_lmu.secondary_news import SecondaryNews
+        d=SecondaryNews()
+        subject=dict(slot=1,name='Primary',cls='GT3',position=1,rank=1)
+        cars=[dict(slot=i,name=f'Driver {i}',cls='Hypercar',position=i,rank=i-1,
+                   lapsCompleted=24,pitting=True) for i in (2,3,4)]
+        events=[dict(kind='entry',subject=c,at=0,visits=1) for c in cars]
+        def choose(t, pits):
+            return d.choose(dict(DEMO_SESSION,currentEventTime=t),
+                            {'Hypercar':cars},subject,{1},lambda c: not c.get('pitting'),
+                            True,False,pits=pits)
+        self.assertEqual(choose(0,events)['name'],'Driver 2')
+        self.assertEqual(choose(3,events)['name'],'Driver 2')
+        self.assertEqual(choose(6,events)['name'],'Driver 3')
+        self.assertEqual(choose(9,events)['name'],'Driver 3')
+        self.assertEqual(choose(12,events)['name'],'Driver 4')
+        self.assertEqual(choose(15,events)['name'],'Driver 4')
+        self.assertEqual(choose(18,events)['name'],'Driver 4')
+
     def test_settings_backwards_compatible(self):
         self.assertIs(settings({})['secondary'],True)
         self.assertIs(settings({'secondary':False})['secondary'],False)
