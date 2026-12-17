@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0-beta.8 — experimental candidate for live Windows testing
+
+- Normalize terminal LMU driver states in narrator news and pit tracking.
+- Shorten secondary pit-news display only when at least two unseen transitions are queued.
+- Adapt live banner header wrapping, maximum height and delayed contraction to available space. Compact exact personal-best visual phrases while retaining the complete spoken story.
+- Browser/OBS visual validation is pending. Replay algorithm unchanged; multiplayer fuel/VE strategy validation remains pending. Earlier experimental narrator fuel display changes are included, not a validated strategy predictor.
+- Preserve the published Beta 7 package. No new runtime dependencies.
+
 ## 2.1.0-beta.7 — candidate for live Windows testing
 
 - Integrated optional offline Windows narration with text, voice and combined modes, priority scheduling, cancellation, and visible text fallback on speech errors. Actual audio and OBS routing require live validation.
