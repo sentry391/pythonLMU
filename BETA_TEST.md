@@ -1,6 +1,14 @@
-# PythonLMU 2.1.0-beta.7 — candidato para pruebas reales en Windows
+# PythonLMU 2.1.0-beta.8 — candidato experimental para pruebas reales en Windows
 
-Candidato experimental distribuido como código fuente. Mantener la Beta 6 funcional y sus datos por separado; no sustituirla hasta comprobar la Beta 7. Auto Session es la estrategia normal y el aprendizaje adaptativo continúa exclusivamente en observación.
+Candidato experimental distribuido como código fuente. Mantener la Beta 7 publicada y sus datos por separado; no sustituirla hasta comprobar la Beta 8. Auto Session es la estrategia normal y el aprendizaje adaptativo continúa exclusivamente en observación.
+
+## Validación visual prioritaria (beta.8)
+
+- Actualizar la fuente navegador de OBS y verificar la revisión del diseño en la página de configuración.
+- Probar a media pantalla y a 1280×720, 1920×1080 y 2560×1440. Comprobar nombres largos, tiempo íntegro, descripción, noticia secundaria, una o varias líneas y ausencia de recortes.
+- Comprobar el crecimiento inmediato y la reducción tras cinco segundos de menor altura necesaria. Revisar posición superior e inferior, transparencia y altura máxima.
+- Verificar que la noticia de mejora personal omite la repetición del nombre, categoría y tiempo cuando ya están en cabecera, pero la voz conserva los datos y la precisión original.
+- El predictor de estrategia multijugador sigue pendiente de validación. No utilizar esta candidata para afirmar que el combustible remoto es fiable. Mantener Beta 7 como referencia y cerrar una versión antes de abrir otra.
 
 ## Instalación segura
 
