@@ -17,6 +17,7 @@ from .secondary_news import SecondaryNews, class_gap
 from .sporting_memory import SportingMemory
 from .pace_news import PaceNews
 from .pit_news import PitNews
+from .driver_status import terminal_status
 from .bridge import read_bridge, decode_snapshot
 from .incident_news import IncidentNews, IncidentConsequences
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
@@ -141,7 +142,7 @@ def build_story(session, standings, director=None):
     race = mode.upper().startswith('RACE')
     timed = mode.upper().startswith(('PRACTICE', 'QUAL', 'WARMUP'))
     context = 'CARRERA' if race else 'CLASIFICACIÓN' if mode.upper().startswith('QUAL') else 'ENTRENAMIENTOS' if timed else mode
-    active = lambda c: not (c.get('pitting') or c.get('inGarageStall') or c.get('disconnected') or c.get('suspended')) and clean(c.get('finishStatus')).casefold() not in ('dnf','dq','dsq','retired','finished')
+    active = lambda c: not (c.get('pitting') or c.get('inGarageStall') or c.get('disconnected') or c.get('suspended')) and not terminal_status(c.get('finishStatus'))
     focused = [c for c in cars if c.get('focus') is True or c.get('hasFocus') is True]
     focus = focused[0] if len(focused)==1 else None
     pairs = []
