@@ -75,11 +75,26 @@ class PitTests(unittest.TestCase):
         for change in (dict(pitting=None),dict(inGarageStall=None),dict(inGarageStall=True),
                        dict(disconnected=True),dict(suspended=True),dict(underYellow=True),
                        dict(name='New driver'),dict(name='Slot 03'),dict(vehicleName='New vehicle'),
-                       dict(finishStatus='DNF')):
+                       dict(finishStatus='DNF'),dict(finishStatus='FSTAT_DNF'),
+                       dict(finishStatus='FSTAT_DQ'),dict(finishStatus='FSTAT_FINISHED')):
             p=PitNews(); visit(p)
             row=car(); row.update(change)
             self.assertFalse(p.observe(dict(DEMO_SESSION,currentEventTime=18),{'Hypercar':[row]},True,active))
             self.assertFalse(observe(p,21))
+
+    def test_terminal_car_does_not_generate_secondary_fact(self):
+        for status in ('FSTAT_DNF', 'FSTAT_DQ', 'FSTAT_FINISHED'):
+            c=car(pit=True, finishStatus=status)
+            subject=dict(car(),slot=1,cls='GT3',name='Other')
+            result=SecondaryNews().choose(DEMO_SESSION,{'Hypercar':[c]},subject,{1},active,True,False)
+            self.assertIsNone(result)
+
+    def test_finish_state_normalization(self):
+        from narrador_lmu.driver_status import terminal_status
+        for status in ('DNF',' FSTAT_DNF ','fstat_dq','FSTAT_FINISHED','DSQ','retired'):
+            self.assertTrue(terminal_status(status),status)
+        for status in ('FSTAT_NONE','NONE','',None):
+            self.assertFalse(terminal_status(status),status)
 
     def test_reset_on_gap_flag_or_lap_jump(self):
         for t,lap,green in ((30,24,True),(18,26,True),(18,23,True),(18,24,False),(12,24,True)):
