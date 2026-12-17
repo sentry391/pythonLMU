@@ -162,7 +162,7 @@ class SecondaryNews:
         # Under simultaneous pit activity, shorten only the transition hold.
         # Preserve readability and give unseen events priority before expiry.
         if urgent and (self.current not in candidates or self.current[0] not in ('pit_entry','pit_exit')
-                       or now-self.since>=6):
+                       or (len(urgent)>=2 and now-self.since>=6)):
             return show(min(urgent,key=lambda k:(k[-1],not candidates[k][1],k)))
         if self.current in candidates and now-self.since<12:
             return show(self.current)
