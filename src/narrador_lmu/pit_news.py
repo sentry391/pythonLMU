@@ -2,6 +2,7 @@
 import re
 from .sporting_memory import identity, valid_lap
 from .secondary_news import numeric
+from .driver_status import terminal_status
 
 
 class PitNews:
@@ -32,8 +33,7 @@ class PitNews:
                         or car.get('underYellow')
                         or re.fullmatch(r'(?:slot\s*#?\s*\d+|unknown)', car['name'], re.I)
                         or (not pit and not active(car))
-                        or str(car.get('finishStatus') or '').strip().casefold()
-                            in ('dnf','dq','dsq','retired','finished')):
+                        or terminal_status(car.get('finishStatus'))):
                     continue
                 lap = int(lap)
                 present.add(k)
