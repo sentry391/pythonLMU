@@ -3,6 +3,7 @@ import math
 from .timed_news import fmt_lap
 from .sporting_memory import identity
 from .resources import resource_fraction
+from .driver_status import terminal_status
 
 
 def numeric(v):
@@ -56,7 +57,7 @@ class SecondaryNews:
         def add(kind,c,title,metric,detail,priority,others=(),event_at=None):
             if any(x['slot'] in excluded for x in (c,*others)):
                 return
-            if c.get('disconnected') or c.get('suspended') or c.get('underYellow'):
+            if c.get('disconnected') or c.get('suspended') or c.get('underYellow') or terminal_status(c.get('finishStatus')):
                 return
             k=(kind,c['cls'],identity(c),tuple(identity(x) for x in others),event_at if event_at is not None else -1)
             if kind in ('pit_entry','pit_exit') and k in self.seen_events and k != self.current:
