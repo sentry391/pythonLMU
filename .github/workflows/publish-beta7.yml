@@ -1,0 +1,40 @@
+name: Publish verified Beta 7
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-beta7.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v2.1.0-beta.7
+      TARGET: 5cc795b3699d8262819bbd98fd3d0204fbd4ac7e
+      ARTIFACT: '16995303922'
+      RUN_ID: '49791578751'
+    steps:
+      - name: Verify and publish exact tested artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace it."
+            exit 0
+          fi
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" > artifact.json
+          jq -e --arg sha "$TARGET" --arg digest 'sha256:e0668c061a889d9d939b4f56b08ac6e13a9bedd4033e0d9302f20b9b007352ea' '.expired == false and .workflow_run.head_sha == $sha and .digest == $digest' artifact.json
+          gh run download "$RUN_ID" --name pythonLMU-windows-beta.7 --dir dist
+          cd dist
+          shopt -s nullglob
+          archives=(pythonLMU-2.1.0-beta.7-5cc795b*.zip)
+          test "${#archives[@]}" -eq 1
+          sha256sum -c "${archives[0]}.sha256"
+          gh release create "$TAG" "${archives[0]}" "${archives[0]}.sha256" \
+            --target "$TARGET" --prerelease --title "PythonLMU 2.1.0 Beta 7" \
+            --notes "Versión preliminar utilizable, probada en retransmisión por el usuario. Narrador integrado, información deportiva, detección de accidentes y repeticiones automáticas. Incluye repeticiones adaptativas, narrador integrado y diagnósticos locales. Paquete exacto del commit 5cc795b, validado en pruebas automatizadas y por el usuario. El desarrollo experimental de estrategia de combustible y VE queda fuera de esta versión. Distribución de código Python para Windows; no es un instalador autónomo."
