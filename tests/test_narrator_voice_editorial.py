@@ -153,3 +153,14 @@ def test_estimated_damage_is_not_announced_as_confirmed_accident():
     adapter = VoiceEditorial(queue)
     adapter.observe(("bridge", 1), dict(incident_story("live"), metric="Daños"))
     assert queue.submit.call_args.args[1] == "Contacto con daños de Piloto."
+
+
+@pytest.mark.parametrize("title", ["PRIMER TIEMPO REGISTRADO", "MEJOR VUELTA DE CATEGORÍA"])
+def test_new_timed_voice_variants_are_used_only_for_matching_live_titles(title):
+    queue = Mock()
+    adapter = VoiceEditorial(queue)
+    data = dict(story(title), voice_story="Tiempo confirmado de 1:45,123.")
+    adapter.observe(1, data)
+    assert queue.submit.call_args.args[1] == "Tiempo confirmado de un minuto, 45 segundos y 123 milisegundos."
+    adapter.observe(1, dict(data, title="INCIDENTE REGISTRADO", story="Incidente confirmado."))
+    assert queue.submit.call_args.args[1] == "Incidente confirmado."

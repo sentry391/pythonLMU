@@ -149,9 +149,9 @@ class VoiceEditorial:
         self.story_key = key
         self.queue.retain_pending(key)
         # Incident/replay overrides may reuse a live story dictionary.
-        # Only the matching live personal-best headline can use this variant.
+        # Only the timed headlines that build a distinct spoken variant may use it.
         variant = data.get("voice_story")
-        if status == "live" and title == "MEJOR VUELTA PERSONAL" and isinstance(variant, str) and variant.strip():
+        if status == "live" and title in ("MEJOR VUELTA PERSONAL", "MEJOR VUELTA DE CATEGORÍA", "PRIMER TIEMPO REGISTRADO") and isinstance(variant, str) and variant.strip():
             text = variant
         if incident is not None:
             name = data['name']

@@ -1,5 +1,5 @@
 import unittest
-from narrador_lmu.narrador import build_story, StoryDirector, DEMO_SESSION, DEMO_CARS
+from narrador_lmu.narrador import build_story, StoryDirector, DEMO_SESSION, DEMO_CARS, timed_voice_variant
 from narrador_lmu.timed_news import fmt_lap
 
 
@@ -47,7 +47,9 @@ class TimedTests(unittest.TestCase):
         result=read(d,16,board(230.957,25))
         self.assertEqual(result['title'],'MEJOR VUELTA PERSONAL')
         self.assertIn('0,24 s',result['story'])
-        self.assertIn('3:50,957. Gana 243 ms.', result['voice_story'])
+        self.assertIn('3:50,957.', result['voice_story'])
+        self.assertIn('243 ms.', result['voice_story'])
+        self.assertLess(result['voice_story'].index('3:50,957'), result['voice_story'].index('243 ms.'))
         self.assertNotIn('del mejor tiempo de su categoría', result['voice_story'])
         self.assertIn('del mejor tiempo de su categoría', result['story'])
 
@@ -60,7 +62,10 @@ class TimedTests(unittest.TestCase):
 
     def test_first_lap(self):
         d=StoryDirector();read(d,10,board(0,0));read(d,13,board(231.2,1))
-        self.assertEqual(read(d,16,board(231.2,1))['title'],'PRIMER TIEMPO REGISTRADO')
+        result=read(d,16,board(231.2,1))
+        self.assertEqual(result['title'],'PRIMER TIEMPO REGISTRADO')
+        self.assertIn(result['metric'],result['voice_story'])
+        self.assertNotIn('del mejor tiempo de su categoría',result['voice_story'])
 
     def test_invalid_or_unconfirmed_time(self):
         for changed in (board(230.5,24),board(230.5,26),board(230.5,25,lastLapTime=231.1),board(230.5,25,pitting=True),board(230.5,25,underYellow=True),board(230.5,25,driverName='Otro')):
@@ -146,6 +151,7 @@ class TimedTests(unittest.TestCase):
         result=read(d,16,board(229.9,25,1))
         self.assertEqual(result['title'],'MEJOR VUELTA DE CATEGORÍA')
         self.assertIn('segundo mejor tiempo de la categoría por 0,20 s',result['story'])
+        self.assertIn('Ventaja de 0,20 s sobre el segundo.',result['voice_story'])
 
     def test_single_timed_driver_has_no_runner_up_margin(self):
         d=StoryDirector()
@@ -221,3 +227,21 @@ class TimedTests(unittest.TestCase):
 
 if __name__=='__main__':unittest.main()
 
+
+class TimedVoiceVariantsTests(unittest.TestCase):
+    def test_variants_are_stable_and_preserve_exact_facts(self):
+        forms = set()
+        for millis in range(100, 160):
+            name, category, metric = 'Piloto', 'LMP2_ELMS', f'1:38,{millis}'
+            text = timed_voice_variant('personal', name, category, metric, 243)
+            self.assertEqual(text, timed_voice_variant('personal', name, category, metric, 243))
+            for fact in (name, category, metric, '243 ms'):
+                self.assertIn(fact, text)
+            forms.add(text.replace(metric, 'LAP'))
+        self.assertEqual(len(forms), 3)
+
+    def test_first_and_class_record_retain_lap_and_category(self):
+        for kind in ('first', 'class_best'):
+            text = timed_voice_variant(kind, 'Piloto', 'GT3', '1:45,123')
+            for fact in ('Piloto', 'GT3', '1:45,123'):
+                self.assertIn(fact, text)
