@@ -1,4 +1,5 @@
 """Optional speech output; never control the simulator."""
+from uuid import uuid4
 from .voice_editorial import VoiceEditorial
 from .voice_queue import VoiceQueue
 from .windows_voice import WindowsVoice
@@ -13,6 +14,7 @@ class LiveVoice:
         self.error = None
         self.closing = False
         self.generation = 0
+        self.run_id = uuid4().hex
         self.final_counts = dict(started=0, completed=0, cancelled=0, failed=0)
 
     def observe(self, identity, data):
@@ -51,7 +53,7 @@ class LiveVoice:
         counts = dict(self.final_counts)
         for key in counts:
             counts[key] += state.get('counts', {}).get(key, 0)
-        return dict(generation=self.generation, mode=self.config.mode if self.config else 'text',
+        return dict(run_id=self.run_id, generation=self.generation, mode=self.config.mode if self.config else 'text',
                     active=state.get('active', False), pending=state.get('pending', 0),
                     error=self.error or state.get('error'), counts=counts,
                     last_duration_ms=state.get('last_duration_ms'),
@@ -74,3 +76,4 @@ class LiveVoice:
             self.queue = self.adapter = self.config = None
         self.closing = False
         return True
+

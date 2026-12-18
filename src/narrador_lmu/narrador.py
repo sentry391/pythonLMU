@@ -196,8 +196,7 @@ def build_story(session, standings, director=None):
             # The spoken improvement uses original timing precision, not the
             # two-decimal visual gap. Keep the two facts explicitly distinct.
             exact_gain = round((old-timed_event['best'])*1000)
-            voice_story = f'{name}, de la categoría {cls}, marca un tiempo de {metric}, mejorando su marca anterior en {exact_gain} ms.'
-            voice_prefix_length = len(story)
+            voice_story = f'{name} mejora en {cls}: {metric}. Gana {exact_gain} ms.'
         else:
             title = 'PRIMER TIEMPO REGISTRADO'
             story = f'{name} registra su primer tiempo en {cls}: {metric}.'
@@ -215,8 +214,6 @@ def build_story(session, standings, director=None):
         if gap is not None and kind in ('personal', 'grid_gain', 'first'):
             benchmark_gap = fmt_gap(gap) if gap >= .01 else f'{gap*1000:.0f} ms'
             story += f' Está a {benchmark_gap} del mejor tiempo de su categoría.'
-        if voice_story is not None:
-            voice_story += story[voice_prefix_length:]
         if director:
             director.timed.extend_reading_window(reading_seconds(story))
     elif position_event:
@@ -307,7 +304,7 @@ def build_incident_story(base, incident, car):
                 category=clean(car.get('carClass')), vehicle=clean(car.get('vehicleName')),
                 rank='—', ve='—', fuel='—', metric='Daños' if estimated else severity,
                 detail='Gravedad estimada' if estimated else 'Clasificación del detector',
-                secondary=None, incident_id=incident['eventId'])
+                secondary=None, incident_id=incident['eventId'], incident_event_time=incident.get('eventTime'))
 
 
 def build_replay_story(replay, demo=False):
@@ -323,7 +320,7 @@ def build_replay_story(replay, demo=False):
              'La retransmisión muestra imágenes anteriores de la sesión.')
     return dict(status='demo_replay' if demo else 'replay', session='REPETICIÓN',
                 name=name or 'Repetición', title=title, story=story,
-                replay_kind=kind, replay_driver=name,
+                replay_kind=kind, replay_driver=name, incident_event_time=event_time,
                 replay_context=('Contacto con daños · gravedad estimada' if estimated and kind == 'incident' else
                                 'Accidente · ' + severity if severity else
                                 'Incidente registrado' if kind == 'incident' else ''),
@@ -637,12 +634,12 @@ class NarratorDiagnostics:
     def observe(self, data, elapsed_ms):
         secondary = data.get('secondary')
         secondary = {k: secondary[k] for k in ('title','name','category','rank','metric','detail') if k in secondary} if isinstance(secondary, dict) else None
-        signature = tuple(data.get(k) for k in ('status', 'title', 'name', 'category', 'rank', 'incident_id', 'reason', 'replay_kind', 'replay_driver', 'metric', 'story')) + (tuple(sorted(secondary.items())) if secondary else None,)
+        signature = tuple(data.get(k) for k in ('status', 'title', 'name', 'category', 'rank', 'incident_id', 'incident_event_time', 'reason', 'replay_kind', 'replay_driver', 'metric', 'story')) + (tuple(sorted(secondary.items())) if secondary else None,)
         if signature == self.last and self.write_error is None:
             return
         if signature != self.last:
             self.last = signature
-            row = {k: data[k] for k in ('status', 'title', 'name', 'category', 'rank', 'clock', 'story', 'reason', 'incident_id', 'replay_kind', 'replay_driver', 'metric') if k in data}
+            row = {k: data[k] for k in ('status', 'title', 'name', 'category', 'rank', 'clock', 'story', 'reason', 'incident_id', 'incident_event_time', 'replay_kind', 'replay_driver', 'metric') if k in data}
             if secondary:
                 row['secondary'] = secondary
             row['processing_ms'] = round(elapsed_ms, 3)
@@ -921,3 +918,4 @@ def main():
     finally:stop.set();server.server_close();thread.join(timeout=7)
 
 if __name__=='__main__':main()
+

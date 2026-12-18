@@ -69,3 +69,12 @@ def test_voice_diagnostics_include_worker_text_and_outcome():
     result = voice.diagnostic_snapshot()
     assert result["last_started"] == started
     assert result["last_finished"] == finished
+
+
+
+def test_voice_diagnostics_distinguish_runtime_instances():
+    first = LiveVoice(lambda: VoicePreferences())
+    second = LiveVoice(lambda: VoicePreferences())
+    run_id = first.diagnostic_snapshot()["run_id"]
+    assert run_id == first.diagnostic_snapshot()["run_id"]
+    assert run_id != second.diagnostic_snapshot()["run_id"]
