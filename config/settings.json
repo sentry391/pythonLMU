@@ -48,10 +48,5 @@
     "consistency": 1.0,
     "volatility": 1.0
   },
-  "autopilot_preferred_cars": [],
-  "overlay_settings": {
-    "opacity": 0.85,
-    "pos_x": 361.0,
-    "pos_y": 107.0
-  }
+  "autopilot_preferred_cars": []
 }
