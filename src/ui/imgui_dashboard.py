@@ -900,26 +900,6 @@ class ImGuiDashboard:
 
     def _panel_overlay(self):
         self._refresh()
-        st = self.b.state
-        os_ = st.overlay_settings or {}
-        opacity = float(os_.get("opacity", 0.85))
-        pos_x = float(os_.get("pos_x", 12.0))
-        pos_y = float(os_.get("pos_y", 50.0))
-
-        imgui.text_colored((0.35, 0.80, 1.0, 1.0), "Ajustes status overlay")
-        imgui.separator()
-        changed, v = imgui.slider_float("Opacidad", opacity, 0.1, 1.0, "%.2f")
-        if changed:
-            self.b.set_overlay_opacity(v)
-        changed, v = imgui.slider_float("Pos X", pos_x, 0.0, 2000.0, "%.0f")
-        if changed:
-            self.b.set_overlay_position("pos_x", v)
-        changed, v = imgui.slider_float("Pos Y", pos_y, 0.0, 2000.0, "%.0f")
-        if changed:
-            self.b.set_overlay_position("pos_y", v)
-        imgui.separator()
-        imgui.text_disabled("El indicador DIRECTO/REPETICION se muestra en la cabecera.")
-        imgui.separator()
         self._panel_narrator()
 
     def _panel_narrator(self):
@@ -943,6 +923,8 @@ class ImGuiDashboard:
         if error:
             imgui.text_wrapped(error)
         imgui.text("Config: http://127.0.0.1:8765/")
+        if imgui.button("Abrir configuración del narrador"):
+            self.b.open_narrator_config()
         imgui.text("OBS: http://127.0.0.1:8765/overlay")
         diagnostics = self.b.narrator_diagnostics_status()
         if diagnostics['error']:
