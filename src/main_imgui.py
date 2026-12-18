@@ -78,7 +78,7 @@ class UiState:
         self.replay_queue = []
         self.incidents = []
         self.pinned = None
-        self.focused_slot = 0
+        self.focused_slot = -1
         self.focused_driver = ""
         self.last_status = ""
         self.cameras = []
@@ -916,7 +916,8 @@ class BroadcastBackend:
             st.incidents = [row for row in self._incidents
                             if self._mock or row.replay_generation == self._incident_generation]
         st.pinned = self.pinned_car.get_pinned_info()
-        st.focused_slot = self.client.last_focused_slot_id or 0
+        focused = self.client.last_focused_slot_id
+        st.focused_slot = focused if focused is not None else -1
         st.focused_driver = self.focused_driver_name
         st.last_status = self.last_status
         if manual_status.startswith('Replay pendiente:'):
@@ -1078,7 +1079,11 @@ class BroadcastBackend:
                 dt = 3.0
             self._last_tick = now
         try:
+            previous = self.replay_manager.manual_request_status()
             self.replay_manager.tick(dt, GameState(game_time=game_time))
+            status = self.replay_manager.manual_request_status()
+            if status and status != previous and not status.startswith('Replay pendiente:'):
+                self.last_status = status
         except Exception as e:
             logger.error(f"[Backend] Replay tick error: {e}")
 
@@ -1388,7 +1393,7 @@ class BroadcastBackend:
     def toggle_anchor_slot(self, slot_id):
         try:
             slot_id = int(slot_id)
-            car = self.race_data.get_car_by_slot(slot_id) if slot_id > 0 else None
+            car = self.race_data.get_car_by_slot(slot_id) if slot_id >= 0 else None
             if car is None:
                 self.last_status = f"Coche {slot_id} no encontrado"
                 return False
@@ -1546,8 +1551,10 @@ class BroadcastBackend:
         self.last_status = f"Manual replay: {seconds_back:.0f}s atras (driver {driver_id})"
 
     def repeat_last_replay(self):
-        self.replay_manager.repeat_last_manual_replay()
-        self.last_status = "Repitiendo ultimo replay"
+        if self.replay_manager.repeat_last_manual_replay():
+            self.last_status = "Repitiendo ultimo replay"
+        else:
+            self.last_status = self.replay_manager.manual_request_status() or "Replay no disponible"
 
     def abort_replay(self):
         self.replay_manager.abort_replay()

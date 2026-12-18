@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import re
+import time
 
 
 # Match the exact visual lap format and explicit time units, not arbitrary
@@ -73,7 +74,7 @@ PRIORITIES = {
     'MEJOR VUELTA DE CATEGORÍA': 60,
     'MEJORA EN CLASIFICACIÓN': 50,
     'MEJOR VUELTA PERSONAL': 40,
-    'PRIMER TIEMPO REGISTRADO': 30,
+    'PRIMER TIEMPO REGISTRADO': 40,  # Let routine lap announcements finish.
     'ESTRATEGIA ENERGÉTICA': 30,
 }
 
@@ -111,8 +112,15 @@ def _speech_name(text, name):
 
 class VoiceEditorial:
     """Cancel obsolete speech; allow a confirmed matching incident to finish."""
-    def __init__(self, queue):
+    GENERIC_REPLAY_INTERVAL = 90.0
+
+    def __init__(self, queue, *, clock=time.monotonic):
         self.queue = queue
+        self._clock = clock
+        self._session = None
+        self._generic_bridge = None
+        self._generic_until = 0.0
+        self._generic_handled = False
         self.context = None
         self.live_identity = None
         self.incident = None
@@ -129,6 +137,11 @@ class VoiceEditorial:
         context = (identity, status)
         incident = _incident_reference(identity, data)
         if context != self.context:
+            self._generic_handled = False
+            if status == 'live' and _confirmed_live_identity(identity):
+                if self._session is not None and self._session != identity:
+                    self._generic_until = 0.0
+                self._session = identity
             # The replay feed has no generation: retain history only if a
             # confirmed live session immediately precedes it on the same bridge.
             keep_seen = (self.live_identity is not None and
@@ -173,6 +186,14 @@ class VoiceEditorial:
         key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode('utf-8')).hexdigest()
         self.story_key = key
         self.queue.retain_pending(key)
+        generic = status == 'replay' and data.get('replay_kind') in ('manual', 'external')
+        if generic:
+            # Waiting frames reset the speech queue between manual replays.
+            # Keep the cooldown across those gaps and never announce mid-replay.
+            bridge = identity[0] if isinstance(identity, tuple) and identity else None
+            if self._generic_handled or (bridge == self._generic_bridge and self._clock() < self._generic_until):
+                self._generic_handled = True
+                return False
         # Incident/replay overrides may reuse a live story dictionary.
         # Only the timed headlines that build a distinct spoken variant may use it.
         variant = data.get("voice_story")
@@ -188,8 +209,13 @@ class VoiceEditorial:
                 text = f'Accidente de {name}.'
         confirmed = self.live_identity is not None and (incident is not None or
                     (status == 'live' and title in TIMED_TITLES))
-        return self.queue.submit(key, spoken_story(_speech_name(text, data.get('name'))),
-                                 priority=priority, ttl=12, confirmed=confirmed)
+        accepted = self.queue.submit(key, spoken_story(_speech_name(text, data.get('name'))),
+                                     priority=priority, ttl=12, confirmed=confirmed)
+        if generic and accepted:
+            self._generic_handled = True
+            self._generic_bridge = bridge
+            self._generic_until = self._clock() + self.GENERIC_REPLAY_INTERVAL
+        return accepted
 
     def reset(self):
         if self.context is not None:
