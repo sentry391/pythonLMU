@@ -922,9 +922,10 @@ class ImGuiDashboard:
                 self.b.set_narrator_enabled(True)
         if error:
             imgui.text_wrapped(error)
-        imgui.text("Config: http://127.0.0.1:8765/")
-        if imgui.button("Abrir configuración del narrador"):
-            self.b.open_narrator_config()
+        if status == "active":
+            imgui.text("Config: http://127.0.0.1:8765/")
+            if imgui.button("Abrir configuración del narrador"):
+                self.b.open_narrator_config()
         imgui.text("OBS: http://127.0.0.1:8765/overlay")
         diagnostics = self.b.narrator_diagnostics_status()
         if diagnostics['error']:
