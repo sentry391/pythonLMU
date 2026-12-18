@@ -86,3 +86,16 @@ jobs:
             }
           }
           JS
+      - name: Check narrator geometry in Chromium
+        run: |
+          export NARRATOR_CHROME="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -n "$NARRATOR_CHROME"
+          node tests/check_narrator_layout.mjs
+      - name: Upload narrator layout measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: narrator-layout-results
+          path: narrator-layout-results.json
+          retention-days: 7
+          if-no-files-found: warn
