@@ -149,6 +149,11 @@ class LmuClient:
                 data = resp.json()
                 standings = []
                 for entry in data:
+                    if not isinstance(entry, dict):
+                        continue
+                    slot = entry.get("slotId", entry.get("slotID"))
+                    if type(slot) is not int or slot < 0:
+                        continue
                     # Parse carVelocity if present
                     car_velocity = None
                     if entry.get("carVelocity"):
@@ -190,7 +195,7 @@ class LmuClient:
                     fuel_ok = valid_numeric("fuelFraction", 1.0)
                     battery_ok = valid_numeric("batteryPercent", 100.0)
                     standing = DriverStanding(
-                        slot_id=entry.get("slotId", entry.get("slotID", 0)),
+                        slot_id=slot,
                         driver_name=clean_driver_name(entry.get("driverName", "")),
                         car_class=car_class_str,
                         position=entry.get("position", 0),
@@ -305,7 +310,7 @@ class LmuClient:
                         is_focused=entry.get("focus", False),
                         is_player=entry.get("player", False),
                     )
-                    if standing.slot_id > 0 and standing.driver_name:
+                    if standing.driver_name:
                         standings.append(standing)
                 
                 # Calculate position_in_class for each standing

@@ -558,6 +558,8 @@ class ReplayManager:
             self._manual_status = f'Replay rechazado: {reason}'
             self._diag("manual_rejected", event, reason=reason)
             return False
+        if not self._check_manual_history(event):
+            return False
         if self._state not in (ReplayState.IDLE, ReplayState.COOLDOWN):
             self.abort_replay()
             if self._state == ReplayState.RETURNING_TO_LIVE:
@@ -572,6 +574,24 @@ class ReplayManager:
         self._manual_status = f'Replay aceptado: {event.driver_name}'
         self._diag("manual_accepted", event)
         return True
+
+    def _check_manual_history(self, event, *, lead_in=None, deferred=False):
+        """Keep a recorded incident tied to its original footage, including the lead-in."""
+        if not event.requires_recorded_target or event.automatic_incident:
+            return True
+        if lead_in is None:
+            lead_in = self._event_timing(event)[1]
+        live = self._current_game_time
+        earliest = max(0.0, live - self._config.max_replay_depth)
+        if (math.isfinite(live) and math.isfinite(event.game_time)
+                and 0 < event.game_time <= live and max(0.0, event.game_time - lead_in) >= earliest):
+            return True
+        if deferred:
+            self._cancel_pending_manual('outside_history')
+        else:
+            self._diag('manual_rejected', event, reason='outside_history', earliest=earliest)
+        self._manual_status = 'Repetición fuera del historial disponible'
+        return False
 
     def _cancel_pending_manual(self, reason):
         pending, self._pending_manual = self._pending_manual, None
@@ -600,11 +620,7 @@ class ReplayManager:
         if reason is not None:
             self._cancel_pending_manual(reason)
             return False
-        # Do not silently clamp a deferred request to unrelated footage.
-        if (not math.isfinite(event.game_time) or event.game_time <= 0
-                or event.game_time > self._current_game_time
-                or event.game_time - self._event_timing(event)[1] < max(0, self._current_game_time - self._config.max_replay_depth)):
-            self._cancel_pending_manual('outside_history')
+        if not self._check_manual_history(event, deferred=True):
             return False
         self._pending_manual = None
         if self._begin_replay(event):
@@ -616,17 +632,17 @@ class ReplayManager:
             self._diag('manual_rejected', event, reason='startup_not_accepted')
         return True
 
-    def repeat_last_manual_replay(self) -> None:
+    def repeat_last_manual_replay(self) -> bool:
         self._cancel_pending_manual('superseded')
-        if self._last_manual_event.driver_id < 0:
-            return
-        if not self._target_allowed(self._last_manual_event):
-            return
+        self._manual_status = ''
+        event = self._last_manual_event
+        if event.driver_id < 0 or not self._target_allowed(event) or not self._check_manual_history(event):
+            return False
         if self._state != ReplayState.IDLE:
             self.abort_replay()
             if self._state == ReplayState.RETURNING_TO_LIVE:
-                return
-        self._begin_replay(self._last_manual_event)
+                return False
+        return self._begin_replay(event)
 
     def abort_replay(self) -> None:
         self._cancel_pending_manual('aborted')
@@ -748,6 +764,9 @@ class ReplayManager:
                 return
             if self._timer >= SEEK_DELAY:
                 lead_in = self._active_lead_in
+                if not self._check_manual_history(self._current_event, lead_in=lead_in):
+                    self._abort_startup("outside_history")
+                    return
                 target_time = max(0.0, self._current_event.game_time - lead_in)
                 latest = self._current_game_time
                 earliest = max(0.0, self._current_game_time - self._config.max_replay_depth)

@@ -152,7 +152,7 @@ def build_story(session, standings, director=None):
             continue
         name, cls = clean(r.get('driverName')), clean(r.get('carClass'))
         slot = r.get('slotId', r.get('slotID'))
-        if name and cls and positive_int(r.get('position')) and positive_int(slot):
+        if name and cls and positive_int(r.get('position')) and type(slot) is int and slot >= 0:
             cars.append(dict(r, name=name, cls=cls, slot=slot))
     if not cars or len({c['slot'] for c in cars}) != len(cars):
         raise ValueError('Clasificación ausente o incoherente')
@@ -404,13 +404,16 @@ class StoryDirector:
         current = next((c for c in candidates if signature(c) == self.editorial_current), None)
         if current is not None and now-self.editorial_since < 12:
             return current
-        fresh = [c for c in candidates if signature(c) not in self.editorial_seen]
+        # Once the field has been covered, rotate the least recently seen
+        # active cars instead of holding a single card for the full 180 s.
+        alternatives = [c for c in candidates if c is not current]
+        fresh = [c for c in alternatives if signature(c) not in self.editorial_seen]
         if fresh:
             chosen = min(fresh, key=lambda c: (signature(c)[-1] is None, c['slot'] != preferred['slot'], c['rank'], c['slot']))
-        elif current is not None:
+        elif current is not None and (not alternatives or now-self.editorial_since < 24):
             return current
         else:
-            chosen = min(candidates, key=lambda c: (self.editorial_seen.get(signature(c), -1e9), c['rank'], c['slot']))
+            chosen = min(alternatives, key=lambda c: (self.editorial_seen.get(signature(c), -1e9), c['rank'], c['slot']))
         sig = signature(chosen)
         self.editorial_current, self.editorial_since = sig, now
         self.editorial_seen[sig] = now

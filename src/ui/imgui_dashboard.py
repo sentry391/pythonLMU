@@ -1224,10 +1224,10 @@ class ImGuiDashboard:
 
         for idx, inc in enumerate(filtered):
             imgui.table_next_row()
-            slot = int(getattr(inc, "driver_id", 0) or 0)
-            car = self.b.race_data.get_car_by_slot(slot) if slot > 0 else None
+            slot = getattr(inc, "driver_id", None)
+            car = self.b.race_data.get_car_by_slot(slot) if type(slot) is int and slot >= 0 else None
             driver = self.b.driver_name_for(inc)
-            number = getattr(car, "display_car_number", str(slot)) if car else str(slot)
+            number = getattr(car, "display_car_number", str(slot)) if car else str(slot if slot is not None else "-")
 
             sev = int(getattr(inc, "severity", 0) or 0)
             sev_color = SEVERITY_COLORS[sev] if 0 <= sev < 4 else (1, 1, 1, 1)

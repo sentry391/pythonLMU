@@ -368,7 +368,7 @@ class RaceDataService:
     def get_focused_car(self) -> Optional[RaceCar]:
         """Get currently focused car"""
         focused_slot = self._client.last_focused_slot_id
-        if focused_slot:
+        if focused_slot is not None and focused_slot >= 0:
             return self.get_car_by_slot(focused_slot)
         return None
     
