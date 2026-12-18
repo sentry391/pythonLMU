@@ -117,6 +117,28 @@ def practice_benchmark(subject, group):
     return relation, rival['name'], fmt_gap(delta)
 
 
+def timed_voice_variant(kind, name, category, metric, gain_ms=None):
+    """Stable lexical variety for the same confirmed event, without changing facts."""
+    variants = {
+        'personal': (
+            f'{name} mejora en {category}: {metric}. Gana {gain_ms} ms.',
+            f'Nueva mejor vuelta de {name} en {category}: {metric}. Recorta {gain_ms} ms.',
+            f'{name} baja su marca en {category} a {metric}. Mejora {gain_ms} ms.',
+        ),
+        'first': (
+            f'{name} registra su primer tiempo en {category}: {metric}.',
+            f'Primer tiempo de {name} en {category}: {metric}.',
+        ),
+        'class_best': (
+            f'{name} marca el mejor tiempo de {category}: {metric}.',
+            f'Nueva referencia en {category}: {name} con {metric}.',
+            f'{name} logra la mejor vuelta de {category}: {metric}.',
+        ),
+    }[kind]
+    key = json.dumps([kind, name, category, metric, gain_ms], ensure_ascii=False)
+    return variants[int(hashlib.sha256(key.encode('utf-8')).hexdigest()[:8], 16) % len(variants)]
+
+
 def build_story(session, standings, director=None):
     if not isinstance(session, dict) or not isinstance(standings, list):
         raise ValueError('Datos no válidos')
@@ -186,6 +208,7 @@ def build_story(session, standings, director=None):
         if kind == 'class_best':
             title = 'MEJOR VUELTA DE CATEGORÍA'
             story = f'{name} marca el mejor tiempo de {cls}: {metric}.'
+            voice_story = timed_voice_variant(kind, name, cls, metric)
         elif kind == 'grid_gain':
             title = 'MEJORA EN CLASIFICACIÓN'
             story = f'{name} pasa de P{timed_event["old_rank"]} a P{subject["rank"]} de {cls} con {metric}.'
@@ -196,14 +219,16 @@ def build_story(session, standings, director=None):
             # The spoken improvement uses original timing precision, not the
             # two-decimal visual gap. Keep the two facts explicitly distinct.
             exact_gain = round((old-timed_event['best'])*1000)
-            voice_story = f'{name} mejora en {cls}: {metric}. Gana {exact_gain} ms.'
+            voice_story = timed_voice_variant(kind, name, cls, metric, exact_gain)
         else:
             title = 'PRIMER TIEMPO REGISTRADO'
             story = f'{name} registra su primer tiempo en {cls}: {metric}.'
+            voice_story = timed_voice_variant(kind, name, cls, metric)
         margin = timed_event.get('lead_margin')
         if kind == 'class_best' and margin is not None:
             margin_text = fmt_gap(margin) if margin >= .01 else f'{margin*1000:.0f} ms'
             story += f' Supera el segundo mejor tiempo de la categoría por {margin_text}.'
+            voice_story += f' Ventaja de {margin_text} sobre el segundo.'
         progression = timed_event.get('progression')
         if (progression and progression[3] >= 2 and progression[2] == timed_event['best']
                 and progression[1] == subject.get('lapsCompleted')):
