@@ -124,7 +124,7 @@ class ImGuiDashboard:
         rp.callbacks.load_additional_fonts = self._load_fonts
         rp.callbacks.show_menus = self._panel_menus
         rp.callbacks.show_status = self._panel_status_bar
-        rp.callbacks.post_render_dockable_windows = self._draw_status_overlay
+        rp.callbacks.post_render_dockable_windows = self._after_dockable_windows
 
         rp.docking_params = self._layout_params()
         rp.ini_folder_type = hello_imgui.IniFolderType.app_user_config_folder
@@ -938,11 +938,11 @@ class ImGuiDashboard:
             from datetime import datetime
             saved = datetime.fromtimestamp(diagnostics['saved']).strftime('%H:%M:%S')
             imgui.text(f"Registros guardados: {diagnostics['count']}/400")
-            imgui.text("Ultima escritura: " + saved)
+            imgui.text("Última escritura: " + saved)
         if imgui.button("Abrir registros del narrador"):
             self.b.open_narrator_logs()
 
-        if imgui.collapsing_header("Configuracion de voz (experimental)"):
+        if imgui.collapsing_header("Configuración de voz (experimental)"):
             self._panel_narrator_voice()
 
     def _panel_narrator_voice(self):
@@ -960,11 +960,21 @@ class ImGuiDashboard:
             imgui.text_disabled("La voz local es experimental.")
             if imgui.button("Detectar voces instaladas"):
                 controls.discover()
-            options = [("", "Espanol (automatico)")]
+            options = [("", "Español (automático)")]
             options += [(v["name"], f'{v["name"]} ({v["culture"]})')
                         for v in snapshot["voices"]]
             selected = next((label for name, label in options if name == prefs["voice"]),
                             prefs["voice"])
+            # Keep long Windows voice names readable even in a narrow dock.
+            style = imgui.get_style()
+            available = imgui.get_content_region_avail().x
+            label_width = imgui.calc_text_size("Voz").x + style.item_inner_spacing.x
+            width = max(1.0, min(available - label_width, 440.0))
+            preview_space = width - imgui.get_frame_height() - 2 * style.frame_padding.x
+            if imgui.calc_text_size(selected).x > preview_space:
+                imgui.text_wrapped(selected)
+                selected = "Cambiar voz"
+            imgui.set_next_item_width(width)
             if imgui.begin_combo("Voz##narrator_voice", selected):
                 for name, label in options:
                     if imgui.selectable(label, prefs["voice"] == name)[0]:
@@ -987,7 +997,7 @@ class ImGuiDashboard:
                 if imgui.button("Escuchar voz de prueba"):
                     controls.preview()
             else:
-                imgui.text_disabled("Selecciona Solo texto para probar la voz sin solapamientos.")
+                imgui.text_wrapped("Para probar la voz, selecciona «Solo texto».")
         elif snapshot["state"] == "discovering":
             imgui.text_disabled("Buscando voces...")
         else:
@@ -1257,15 +1267,14 @@ class ImGuiDashboard:
             f"{st.replay_state_name}  |  Cooldown: {st.replay_cooldown_remaining:.0f}s"
         )
 
-    # -------------------------------------------------------- status overlay
-    def _draw_status_overlay(self):
+    # ---------------------------------------------------------- post-render
+    def _after_dockable_windows(self):
         if os.environ.get("LMU_IMGUI_SMOKE") == "1":
             self._smoke_frames += 1
             if self._smoke_frames >= 30 and self._rp is not None:
                 self._rp.app_shall_exit = True
         else:
             self._draw_manifest_welcome()
-        # The docked status bar already shows live/replay and focused driver.
 
     def _draw_manifest_welcome(self):
         welcome = self._manifest

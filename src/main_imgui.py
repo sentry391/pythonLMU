@@ -96,7 +96,6 @@ class UiState:
         self.camera_interval = 10.0
         self.camera_min_cooldown = 8.0
         self.cam_active_name = "CIRCUITO"
-        self.overlay_settings = {"opacity": 0.85, "pos_x": 12.0, "pos_y": 50.0}
 
 
 class BroadcastBackend:
@@ -955,7 +954,6 @@ class BroadcastBackend:
         except Exception:
             pass
         st.cam_active_name = self.camera_autopilot.current_camera
-        st.overlay_settings = self._get_overlay_settings()
         self.state = st
 
     def _collect_autopilot_stats(self):
@@ -1618,35 +1616,6 @@ class BroadcastBackend:
             if car and car.driver_name:
                 return car.driver_name
         return f"Slot {slot}"
-
-    # ------------------------------------------------------------- overlay
-    def _get_overlay_settings(self):
-        default = {"opacity": 0.85, "pos_x": 12.0, "pos_y": 50.0}
-        try:
-            cur = self.settings.get("overlay_settings", default)
-            merged = dict(default)
-            merged.update(cur or {})
-            return merged
-        except Exception:
-            return dict(default)
-
-    def _update_overlay_setting(self, key, value):
-        try:
-            cur = self._get_overlay_settings()
-            if cur.get(key) == value:
-                return
-            cur[key] = value
-            self.settings.set("overlay_settings", cur)
-            self._schedule_settings_save()
-        except Exception as e:
-            logger.error(f"[Backend] Overlay setting error: {e}")
-
-    def set_overlay_opacity(self, value):
-        self._update_overlay_setting("opacity", max(0.0, min(1.0, float(value))))
-
-    def set_overlay_position(self, key, value):
-        if key in ("pos_x", "pos_y"):
-            self._update_overlay_setting(key, float(value))
 
     # ---------------------------------------------------------------- links
     def open_control_panel(self):
