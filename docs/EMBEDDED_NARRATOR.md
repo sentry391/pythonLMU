@@ -6,10 +6,13 @@ un segundo programa. No añade dependencias de ejecución.
 
 1. Cierra el NarradorLMU independiente si está abierto (puerto local 8765).
 2. Inicia PythonLMU con start.bat.
-3. En el panel Overlays, pulsa Activar narrador. Puedes desactivarlo y volver
-   a activarlo durante la sesión sin reiniciar PythonLMU.
-4. En OBS conserva http://127.0.0.1:8765/overlay.
-5. Ajustes del banner: http://127.0.0.1:8765/.
+3. En la pestaña **Overlay**, pulsa **Activar narrador** si está desactivado.
+4. Si ya tienes la fuente de navegador en OBS, conserva su dirección. Para
+   añadirla en el mismo equipo, pulsa **Copiar URL de OBS** y pega la
+   dirección en la fuente de navegador. Si falla la copia, escribe
+   `http://127.0.0.1:8765/overlay`. Puedes copiarla con el narrador apagado.
+5. Con el narrador activo, pulsa **Abrir configuración del narrador** para
+   ajustar el cartel en `http://127.0.0.1:8765/`.
 
 El lanzador start_narrator.bat es opcional: inicia PythonLMU con el narrador
 activado. El modo integrado consume el proveedor local de datos en memoria;
@@ -22,7 +25,7 @@ El modo autónomo de consola todavía no incluye este controlador.
 
 ## Voz local experimental
 
-En Overlays, abre **Configuracion de voz (experimental)**. Selecciona Solo texto, Solo voz o Texto y voz. La voz usa System.Speech de Windows, sin servicios de nube ni paquetes nuevos. En Solo texto puedes seleccionar una voz instalada y pulsar Escuchar voz de prueba. Ajusta volumen y velocidad antes de activar la voz en directo. Si no hay una voz española compatible instalada, selecciona una voz disponible o conserva Solo texto. En Solo voz, el banner vuelve a mostrarse si la reproducción no está confirmada o falla. Comprueba en OBS la captura del dispositivo de audio de Windows; la voz no se transmite como audio de la fuente de navegador.
+En **Overlay**, abre **Configuración de voz (experimental)**. Selecciona Solo texto, Solo voz o Texto y voz. La voz usa System.Speech de Windows, sin servicios de nube ni paquetes nuevos. En Solo texto puedes seleccionar una voz instalada y pulsar Escuchar voz de prueba. Ajusta volumen y velocidad antes de activar la voz en directo. Si no hay una voz española compatible instalada, selecciona una voz disponible o conserva Solo texto. En Solo voz, el banner vuelve a mostrarse si la reproducción no está confirmada o falla. Comprueba en OBS la captura del dispositivo de audio de Windows; la voz no se transmite como audio de la fuente de navegador.
 
 Usa Abrir registros del narrador para localizar el JSON y los historiales rotativos, incluso cuando Windows redirige el perfil de Python. Los registros pueden incluir nombres de pilotos.
 

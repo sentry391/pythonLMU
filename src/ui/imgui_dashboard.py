@@ -81,6 +81,9 @@ class ImGuiDashboard:
         "Balanced", "Leader Only", "Max Action", "Whole Grid", "Custom", "Auto Session",
     ]
 
+    _obs_copy_until = 0.0
+    _obs_copy_label = ""
+
     def __init__(self, backend):
         self.b = backend
         self._last_refresh = 0.0
@@ -926,7 +929,7 @@ class ImGuiDashboard:
             imgui.text("Config: http://127.0.0.1:8765/")
             if imgui.button("Abrir configuración del narrador"):
                 self.b.open_narrator_config()
-        imgui.text("OBS: http://127.0.0.1:8765/overlay")
+        self._narrator_obs_source()
         diagnostics = self.b.narrator_diagnostics_status()
         if diagnostics['error']:
             imgui.text_wrapped("Error de escritura: " + diagnostics['error'])
@@ -944,6 +947,31 @@ class ImGuiDashboard:
 
         if imgui.collapsing_header("Configuración de voz (experimental)"):
             self._panel_narrator_voice()
+
+    def _narrator_obs_source(self):
+        # The source URL is useful for setup even when the narrator is off.
+        url = "http://127.0.0.1:8765/overlay"
+        address = "OBS: " + url
+        action = "Copiar URL de OBS"
+        style = imgui.get_style()
+        width = imgui.calc_text_size(action).x + 2 * style.frame_padding.x
+        inline = (imgui.calc_text_size(address).x + style.item_spacing.x + width
+                  <= imgui.get_content_region_avail().x)
+        if inline:
+            imgui.align_text_to_frame_padding()
+        imgui.text_wrapped(address)
+        if inline:
+            imgui.same_line()
+        label = self._obs_copy_label if time.monotonic() < self._obs_copy_until else action
+        if imgui.button(label + "###copy_narrator_obs", (width, 0)):
+            try:
+                imgui.set_clipboard_text(url)
+                copied = imgui.get_clipboard_text() == url
+            except Exception:
+                # Clipboard access can fail when another application holds it.
+                copied = False
+            self._obs_copy_label = "URL copiada" if copied else "Error al copiar"
+            self._obs_copy_until = time.monotonic() + 2.5
 
     def _panel_narrator_voice(self):
         controls = self.b.narrator_voice_controls()

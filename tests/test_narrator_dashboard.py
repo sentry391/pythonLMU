@@ -10,6 +10,37 @@ from services.settings_service import SettingsService
 from ui import imgui_dashboard
 
 
+def obs_gui():
+    gui = Mock()
+    gui.get_style.return_value = SimpleNamespace(
+        frame_padding=SimpleNamespace(x=6), item_spacing=SimpleNamespace(x=8))
+    gui.calc_text_size.side_effect = lambda text: SimpleNamespace(x=len(text) * 7)
+    gui.get_content_region_avail.return_value = SimpleNamespace(x=300)
+    return gui
+
+
+@pytest.mark.parametrize("outcome", ["copied", "unavailable", "mismatch"])
+def test_obs_copy_feedback(monkeypatch, outcome):
+    gui = obs_gui()
+    gui.button.side_effect = [True, False, False]
+    url = "http://127.0.0.1:8765/overlay"
+    gui.get_clipboard_text.return_value = url if outcome == "copied" else ""
+    if outcome == "unavailable":
+        gui.set_clipboard_text.side_effect = RuntimeError("Clipboard unavailable")
+    clock = Mock()
+    clock.monotonic.side_effect = [10.0, 10.0, 11.0, 13.0]
+    monkeypatch.setattr(imgui_dashboard, "imgui", gui)
+    monkeypatch.setattr(imgui_dashboard, "time", clock)
+    panel = imgui_dashboard.ImGuiDashboard.__new__(imgui_dashboard.ImGuiDashboard)
+    for _ in range(3):
+        panel._narrator_obs_source()
+    gui.set_clipboard_text.assert_called_once_with(url)
+    assert gui.get_clipboard_text.call_count == (0 if outcome == "unavailable" else 1)
+    result = "URL copiada" if outcome == "copied" else "Error al copiar"
+    labels = [c.args[0].split("###")[0] for c in gui.button.call_args_list]
+    assert labels == ["Copiar URL de OBS", result, "Copiar URL de OBS"]
+
+
 @pytest.mark.parametrize("status, action", [
     ("active", "Desactivar narrador"),
     ("inactive", "Activar narrador"),
@@ -18,7 +49,7 @@ from ui import imgui_dashboard
     ("stopping", None),
 ])
 def test_overlay_tab_keeps_only_narrator_controls(monkeypatch, status, action):
-    gui = Mock()
+    gui = obs_gui()
     gui.button.side_effect = lambda label, *args: label == "Abrir configuración del narrador"
     gui.collapsing_header.return_value = True
     monkeypatch.setattr(imgui_dashboard, "imgui", gui)
@@ -27,9 +58,11 @@ def test_overlay_tab_keeps_only_narrator_controls(monkeypatch, status, action):
     backend.narrator_diagnostics_status.return_value = {
         "error": "", "active": False, "saved": None, "count": 0
     }
-    dashboard = SimpleNamespace(b=backend, _refresh=Mock(), _panel_narrator_voice=Mock())
-    dashboard._panel_narrator = lambda: imgui_dashboard.ImGuiDashboard._panel_narrator(dashboard)
-    imgui_dashboard.ImGuiDashboard._panel_overlay(dashboard)
+    dashboard = imgui_dashboard.ImGuiDashboard.__new__(imgui_dashboard.ImGuiDashboard)
+    dashboard.b = backend
+    dashboard._refresh = Mock()
+    dashboard._panel_narrator_voice = Mock()
+    dashboard._panel_overlay()
 
     dashboard._refresh.assert_called_once()
     gui.slider_float.assert_not_called()
@@ -38,7 +71,9 @@ def test_overlay_tab_keeps_only_narrator_controls(monkeypatch, status, action):
         assert call(action) in gui.button.call_args_list
     else:
         gui.text_disabled.assert_any_call("Transicion en curso")
-    assert call("OBS: http://127.0.0.1:8765/overlay") in gui.text.call_args_list
+    assert call("OBS: http://127.0.0.1:8765/overlay") in gui.text_wrapped.call_args_list
+    gui.set_clipboard_text.assert_not_called()
+    gui.get_clipboard_text.assert_not_called()
     assert call("Abrir registros del narrador") in gui.button.call_args_list
     config = call("Abrir configuración del narrador")
     if status == "active":
@@ -76,6 +111,7 @@ def test_narrator_panel_imgui_frame(monkeypatch, tmp_path, width, mode):
     wrapped = gui.text_wrapped
     bounds = {}
     previews = {}
+    rows = {}
 
     def expand(label):
         gui.set_next_item_open(True)
@@ -89,10 +125,12 @@ def test_narrator_panel_imgui_frame(monkeypatch, tmp_path, width, mode):
 
     def measure_wrapped(message):
         wrapped(message)
+        rows[message] = gui.get_item_rect_min().y
         bounds[message] = (gui.get_item_rect_min().x, gui.get_item_rect_max().x)
 
     def measure(label, *args):
         pressed = button(label, *args)
+        rows[label] = gui.get_item_rect_min().y
         bounds[label] = (gui.get_item_rect_min().x, gui.get_item_rect_max().x)
         return pressed
 
@@ -123,10 +161,15 @@ def test_narrator_panel_imgui_frame(monkeypatch, tmp_path, width, mode):
                 "Abrir registros del narrador", "Detectar voces instaladas",
                 "Modo##narrator_output", "Voz##narrator_voice"} <= bounds.keys()
         assert ("Escuchar voz de prueba" in bounds) == (mode == "text")
+        address = "OBS: http://127.0.0.1:8765/overlay"
+        copy = "Copiar URL de OBS###copy_narrator_obs"
         if width == 320:
+            assert rows[copy] > rows[address]
             assert voice in bounds
             assert previews["Voz##narrator_voice"] == "Cambiar voz"
         else:
+            assert abs(rows[copy] - rows[address]) <= gui.get_style().frame_padding.y + 1
+            assert bounds[copy][0] > bounds[address][1]
             assert voice not in bounds
             assert previews["Voz##narrator_voice"] == voice
         for label, (left, right) in bounds.items():
