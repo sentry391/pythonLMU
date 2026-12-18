@@ -43,6 +43,7 @@ class SecondaryNews:
         self.waiting={}
         self.category_last={}
         self.seen_events={}
+        self.last_content={}
 
     def choose(self, session, groups, subject, excluded, active, race, timed, memory=None, pace=(), pits=(), summaries=(), primary_title=""):
         now=session['currentEventTime']
@@ -140,11 +141,16 @@ class SecondaryNews:
         # visit by the same car is a different fact, not a recycled headline.
         self.seen_events={k:t for k,t in self.seen_events.items() if now-t<=120}
         self.last={k:t for k,t in self.last.items() if now-t<=120}
+        self.last_content={k:v for k,v in self.last_content.items() if now-v[1]<=90}
         self.category_last={k:t for k,t in self.category_last.items() if now-t<=120}
         self.waiting={k:self.waiting.get(k,now) for k in candidates}
         if not candidates:
             self.current=self.since=None
             return None
+
+        def fact(k):
+            info=candidates[k][2]
+            return (info['metric'],info['rank'],info['detail'])
 
         def show(k):
             if k != self.current:
@@ -153,6 +159,8 @@ class SecondaryNews:
                 self.current,self.since=k,now
                 self.waiting[k]=now
             self.category_last[k[1]]=now
+            if timed and not race and k[0] in ('best','timed_gap','laps'):
+                self.last_content[k]=(fact(k),now)
             if k[0] in ('pit_entry','pit_exit'):
                 self.seen_events[k]=now
             return candidates[k][2]
@@ -181,7 +189,12 @@ class SecondaryNews:
                           or (k[0]=='energy' and primary_title=='ESTRATEGIA ENERGÉTICA')
                           or (k[0] in ('best','timed_gap') and primary_title=='MEJOR VUELTA DE CATEGORÍA'))
             penalty = 1 if same_theme else 0
-            return (priority + penalty - min(8,int(age//24)),
-                    penalty, not different_class, self.category_last.get(k[1],-1e9),
+            # A recently displayed, unchanged timed fact is less informative
+            # than a comparable new one. It remains eligible as a fallback.
+            previous = self.last_content.get(k)
+            stale = 2 if timed and not race and previous and previous[0]==fact(k) else 0
+            return (priority + penalty + stale - min(8,int(age//24)),
+                    penalty + stale, not different_class, self.category_last.get(k[1],-1e9),
                     self.last.get(k,-1e9),k)
         return show(min(pool,key=rank))
+

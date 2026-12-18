@@ -130,7 +130,7 @@ def test_same_incident_finishes_through_replay():
     assert queue.submit.call_args.args[1] == "Accidente de Piloto."
     assert live["story"] == "Aviso técnico largo."
     adapter.observe(("bridge", None), incident_story("replay"))
-    queue.clear.assert_called_with(preserve_active_key=incident_key)
+    queue.clear.assert_called_with(preserve_active_key=incident_key, preserve_confirmed=True)
     assert queue.submit.call_args.args[1] == "Repetición del incidente de Piloto."
 
 
@@ -145,7 +145,10 @@ def test_unrelated_or_unconfirmed_replay_still_cancels(identity, event_time, nam
     adapter = VoiceEditorial(queue)
     adapter.observe(("bridge", 1), incident_story("live"))
     adapter.observe(identity, incident_story("replay", event_time, name))
-    queue.clear.assert_called_with()
+    if identity[0] == "bridge":
+        queue.clear.assert_called_with(preserve_confirmed=True)
+    else:
+        queue.clear.assert_called_with()
 
 
 def test_estimated_damage_is_not_announced_as_confirmed_accident():
@@ -164,3 +167,37 @@ def test_new_timed_voice_variants_are_used_only_for_matching_live_titles(title):
     assert queue.submit.call_args.args[1] == "Tiempo confirmado de un minuto, 45 segundos y 123 milisegundos."
     adapter.observe(1, dict(data, title="INCIDENTE REGISTRADO", story="Incidente confirmado."))
     assert queue.submit.call_args.args[1] == "Incidente confirmado."
+
+
+def test_confirmed_event_history_survives_replay_but_not_new_live_generation():
+    queue = Mock()
+    adapter = VoiceEditorial(queue)
+    live = story()
+    adapter.observe(("bridge", 1), live)
+    first = queue.submit.call_args
+    assert first.kwargs["confirmed"]
+    adapter.observe(("bridge", None), incident_story("replay", 100.0))
+    replay = queue.submit.call_args
+    assert replay.kwargs["confirmed"]
+    adapter.observe(("bridge", 1), live)
+    queue.clear.assert_called_with(preserve_confirmed=True)
+    assert queue.submit.call_args.args[0] == first.args[0]
+    adapter.observe(("bridge", None), incident_story("replay", 100.0))
+    assert queue.submit.call_args.args[0] == replay.args[0]
+    adapter.observe(("bridge", None), incident_story("replay", 101.0))
+    assert queue.submit.call_args.args[0] != replay.args[0]
+    adapter.observe(("bridge", 2), live)
+    queue.clear.assert_called_with()
+
+
+def test_manual_and_unconfirmed_replays_do_not_mark_durable_history():
+    queue = Mock()
+    adapter = VoiceEditorial(queue)
+    adapter.observe(("bridge", 1), story())
+    adapter.observe(("bridge", None), story("IMÁGENES EN REPETICIÓN", "replay"))
+    assert not queue.submit.call_args.kwargs["confirmed"]
+    adapter.observe(("bridge", None), incident_story("replay", None))
+    assert not queue.submit.call_args.kwargs["confirmed"]
+    adapter.reset()
+    adapter.observe(("bridge", None), incident_story("replay"))
+    assert not queue.submit.call_args.kwargs["confirmed"]

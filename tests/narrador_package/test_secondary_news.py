@@ -106,3 +106,24 @@ class SecondaryTests(unittest.TestCase):
         self.assertIs(settings({})['secondary'],True)
         self.assertIs(settings({'secondary':False})['secondary'],False)
         self.assertIs(settings({'secondary':'false'})['secondary'],True)
+
+
+    def test_timed_secondary_prefers_changed_fact_over_recent_identical_fact(self):
+        from narrador_lmu.secondary_news import SecondaryNews
+        d=SecondaryNews()
+        primary=dict(slot=1,name='Primary',cls='GT3',position=1,rank=1,bestLapTime=100)
+        others=[dict(slot=i,name=f'Driver {i}',cls='GT3',position=i,rank=i,bestLapTime=100+i)
+                for i in (2,3,4)]
+        def choose(t, excluded=()):
+            return d.choose(dict(DEMO_SESSION,currentEventTime=t,session='QUALIFY1'),
+                            {'GT3':[primary,*others]},primary,{1,*excluded},lambda c: True,
+                            False,True)
+        self.assertEqual(choose(0)['name'],'Driver 2')
+        for t in (3,6,9,12):
+            result=choose(t)
+        self.assertEqual(result['name'],'Driver 3')
+        for t in range(15,54,3):
+            self.assertEqual(choose(t,(2,3))['name'],'Driver 4')
+        others[1]['bestLapTime']=102.5
+        self.assertEqual(choose(54)['name'],'Driver 3')
+        self.assertEqual(choose(57)['metric'],'+2,50 s')

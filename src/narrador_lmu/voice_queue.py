@@ -10,6 +10,7 @@ class Speech:
     text: str
     priority: int
     expires: float
+    confirmed: bool = False
 
 
 class VoiceQueue:
@@ -35,7 +36,7 @@ class VoiceQueue:
         self._worker = threading.Thread(target=self._run, name="narrator-voice", daemon=True)
         self._worker.start()
 
-    def submit(self, key, text, priority=0, ttl=20):
+    def submit(self, key, text, priority=0, ttl=20, confirmed=False):
         if not isinstance(key, str) or not key or not isinstance(text, str) or not text.strip():
             return False
         if not isinstance(priority, int) or not isinstance(ttl, (int, float)) or not 0 < ttl <= 60:
@@ -44,11 +45,15 @@ class VoiceQueue:
             if self._closed:
                 return False
             now = self.clock()
-            self._seen = {k:v for k,v in self._seen.items() if v > now}
+            self._seen = {k:v for k,v in self._seen.items() if v[0] > now}
             self._pending = [item for item in self._pending if item.expires > now]
-            if key in self._seen or (self._active and self._active.key == key) or any(i.key == key for i in self._pending):
+            if key in self._seen:
+                # A continuously displayed story stays deduplicated.
+                self._seen[key] = (now + 120, self._seen[key][1])
                 return False
-            item = Speech(key, text.strip()[:1000], priority, now + ttl)
+            if (self._active and self._active.key == key) or any(i.key == key for i in self._pending):
+                return False
+            item = Speech(key, text.strip()[:1000], priority, now + ttl, confirmed is True)
             self._pending.append(item)
             self._pending.sort(key=lambda i: -i.priority)
             self._pending = self._pending[:8]
@@ -73,7 +78,7 @@ class VoiceQueue:
                 self._active, self._cancel = item, cancel
                 self._counts['started'] += 1
                 self._last_started = dict(key=item.key, text=item.text, sequence=self._counts['started'])
-                self._seen[item.key] = self.clock() + 120
+                self._seen[item.key] = (self.clock() + 120, item.confirmed)
                 if len(self._seen) > 256:
                     del self._seen[next(iter(self._seen))]
             error = None
@@ -105,11 +110,15 @@ class VoiceQueue:
                         last_started=dict(self._last_started) if self._last_started else None,
                         last_finished=dict(self._last_finished) if self._last_finished else None)
 
-    def clear(self, preserve_active_key=None):
-        """Discard queued items; optionally finish one precisely matched active story."""
+    def clear(self, preserve_active_key=None, preserve_confirmed=False):
+        """Discard queued items; retain only verified event keys within the same session."""
         with self._condition:
             self._pending.clear()
-            self._seen.clear()
+            if preserve_confirmed:
+                now = self.clock()
+                self._seen = {k:v for k,v in self._seen.items() if v[1] and v[0] > now}
+            else:
+                self._seen.clear()
             if self._cancel is not None and (not self._active or self._active.key != preserve_active_key):
                 self._cancel.set()
 

@@ -59,6 +59,10 @@ def spoken_story(text):
     return _DURATION.sub(duration, _LAP.sub(lap, text))
 
 
+TIMED_TITLES = frozenset(('MEJOR VUELTA PERSONAL', 'MEJOR VUELTA DE CATEGORÍA',
+                          'PRIMER TIEMPO REGISTRADO', 'MEJORA EN CLASIFICACIÓN'))
+
+
 PRIORITIES = {
     'INCIDENTE REGISTRADO': 100,
     'CAMBIO DE LIDERATO': 80,
@@ -72,6 +76,12 @@ PRIORITIES = {
     'PRIMER TIEMPO REGISTRADO': 30,
     'ESTRATEGIA ENERGÉTICA': 30,
 }
+
+
+def _confirmed_live_identity(identity):
+    return (isinstance(identity, tuple) and len(identity) == 2
+            and isinstance(identity[0], str) and bool(identity[0])
+            and type(identity[1]) is int and identity[1] >= 0)
 
 
 def _incident_reference(identity, data):
@@ -104,6 +114,7 @@ class VoiceEditorial:
     def __init__(self, queue):
         self.queue = queue
         self.context = None
+        self.live_identity = None
         self.incident = None
         self.story_key = None
 
@@ -118,14 +129,26 @@ class VoiceEditorial:
         context = (identity, status)
         incident = _incident_reference(identity, data)
         if context != self.context:
+            # The replay feed has no generation: retain history only if a
+            # confirmed live session immediately precedes it on the same bridge.
+            keep_seen = (self.live_identity is not None and
+                         ((status == 'live' and identity == self.live_identity) or
+                          (status == 'replay' and isinstance(identity, tuple)
+                           and len(identity) == 2 and identity[0] == self.live_identity[0])))
             # The replay feed drops its live generation. Only a precise incident
             # match across this one live-to-replay transition preserves speech.
             if (self.context is not None and self.context[1] == 'live'
                     and status == 'replay' and incident is not None
                     and incident == self.incident and self.story_key is not None):
-                self.queue.clear(preserve_active_key=self.story_key)
+                self.queue.clear(preserve_active_key=self.story_key, preserve_confirmed=keep_seen)
+            elif keep_seen:
+                self.queue.clear(preserve_confirmed=True)
             else:
                 self.queue.clear()
+            if status == 'live':
+                self.live_identity = identity if _confirmed_live_identity(identity) else None
+            elif not keep_seen:
+                self.live_identity = None
             self.context = context
         self.incident = incident
         self.story_key = None
@@ -145,6 +168,8 @@ class VoiceEditorial:
         signature = (status, title, data.get('name'), data.get('category'),
                      data.get('incident_id'), data.get('metric'), data.get('replay_kind'),
                      data.get('incident_event_time'))
+        if status == 'replay' and incident is not None:
+            signature = (status, incident)
         key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode('utf-8')).hexdigest()
         self.story_key = key
         self.queue.retain_pending(key)
@@ -161,11 +186,15 @@ class VoiceEditorial:
                 text = f'Contacto con daños de {name}.'
             else:
                 text = f'Accidente de {name}.'
-        return self.queue.submit(key, spoken_story(_speech_name(text, data.get('name'))), priority=priority, ttl=12)
+        confirmed = self.live_identity is not None and (incident is not None or
+                    (status == 'live' and title in TIMED_TITLES))
+        return self.queue.submit(key, spoken_story(_speech_name(text, data.get('name'))),
+                                 priority=priority, ttl=12, confirmed=confirmed)
 
     def reset(self):
         if self.context is not None:
             self.queue.clear()
         self.context = None
+        self.live_identity = None
         self.incident = None
         self.story_key = None
