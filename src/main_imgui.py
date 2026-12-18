@@ -564,6 +564,9 @@ class BroadcastBackend:
     def narrator_diagnostics_status(self):
         return self.embedded_narrator.diagnostics_status()
 
+    def open_narrator_config(self):
+        self._open_overlay_url("http://127.0.0.1:8765/")
+
     def open_narrator_logs(self):
         try:
             self.embedded_narrator.open_diagnostics_folder()
