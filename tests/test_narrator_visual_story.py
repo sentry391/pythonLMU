@@ -40,3 +40,51 @@ class VisualStoryTests(unittest.TestCase):
             capture_output=True, check=True, encoding='utf-8', timeout=10,
         )
         self.assertEqual(json.loads(result.stdout), [expected for _, expected in cases])
+
+
+
+class RankLayoutTests(unittest.TestCase):
+    def test_primary_and_secondary_category_share_position_column(self):
+        from html.parser import HTMLParser
+
+        class Layout(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.stack = []
+                self.elements = {}
+                self.ids = []
+
+            def handle_starttag(self, tag, attrs):
+                if tag in ('area', 'base', 'br', 'col', 'embed', 'hr', 'img',
+                           'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'):
+                    return
+                attrs = dict(attrs)
+                entry = (tag, attrs.get('id'), attrs.get('class', '').split())
+                if entry[1]:
+                    self.ids.append(entry[1])
+                    self.elements[entry[1]] = (entry, tuple(self.stack))
+                self.stack.append(entry)
+
+            def handle_endtag(self, tag):
+                for i in range(len(self.stack)-1, -1, -1):
+                    if self.stack[i][0] == tag:
+                        del self.stack[i:]
+                        break
+
+        parser = Layout()
+        parser.feed(BANNER.read_text(encoding='utf-8'))
+        for rank, category, name, row in (
+            ('rank', 'category', 'name', 'subject'),
+            ('secondaryRank', 'secondaryMeta', 'secondaryName', 'secondaryIdentity'),
+        ):
+            rank_parents = parser.elements[rank][1]
+            category_parents = parser.elements[category][1]
+            name_parents = parser.elements[name][1]
+            self.assertEqual(rank_parents, category_parents)
+            self.assertIn('rankBlock', rank_parents[-1][2])
+            self.assertIn(row, rank_parents[-2][2])
+            self.assertNotIn('rankBlock', name_parents[-1][2])
+            self.assertLess(parser.ids.index(rank), parser.ids.index(category))
+            self.assertLess(parser.ids.index(category), parser.ids.index(name))
+            for element_id in (rank, category, name):
+                self.assertEqual(parser.ids.count(element_id), 1)
