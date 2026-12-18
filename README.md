@@ -2,16 +2,14 @@
 
 Python broadcasting system for Le Mans Ultimate with ImGui, autonomous camera and driver selection, incident detection, replays and web overlays.
 
-## 2.1.0-beta.6 — public beta baseline (usable, in active development)
+## 2.1.0-beta.9 — experimental Windows candidate
 
-This Windows/Python 3.12 source distribution is intended for practical broadcasting use. The project maintainer reports successful use; the frozen beta.6 commit passed the Windows CI and packaging workflows. It is not a final stable release or a guarantee of reliability in every LMU/OBS setup.
+The published Beta 7 remains the working reference reported by the maintainer. Beta 9 is a source distribution for evaluating narrator speech, compact OBS banners, incident/replay narration transitions, secondary-news rotation and diagnostics. Actual Windows audio and live LMU/OBS presentation still require testing.
 
 - Automatic driver and camera direction, incident replays, multiclass standings and web overlays.
-- Persistent user settings and optional local read-only integration with NarradorLMU 0.15 (separate distribution).
+- Integrated optional local narrator (no separate installation required).
 - Adaptive learning remains experimental and observational; no automatic hybrid camera control is enabled.
-- Start with DEMO, retain a known working installation and back up your user profile. See [BETA_TEST.md](BETA_TEST.md) for installation, limitations and diagnostic guidance.
-
-Validated source: [`9c94e34`](https://github.com/sentry391/pythonLMU/commit/9c94e34fb05e693ca45ce37da89228e49d0cba86). [Windows tests](https://github.com/sentry391/pythonLMU/actions/runs/47657612798) · [Windows source package](https://github.com/sentry391/pythonLMU/actions/runs/47657885000) (temporary Actions artifact).
+- Start with DEMO, retain the previous installation and back up the shared user profile. See [BETA_TEST.md](BETA_TEST.md), [CHANGELOG.md](CHANGELOG.md) and [docs/EMBEDDED_NARRATOR.md](docs/EMBEDDED_NARRATOR.md).
 
 ## Windows / Python 3.12
 

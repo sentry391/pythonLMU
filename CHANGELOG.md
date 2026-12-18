@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0-beta.9 — experimental candidate for live Windows testing
+
+- Shorter, varied Spanish narration for timed events; keep original personal-best lap and improvement precision and verified category-record margins. Omit numeric account suffixes in speech only.
+- Let a confirmed matching incident announcement finish when its replay begins; cancel obsolete speech on unrelated transitions. Preserve recent confirmed-event deduplication through replays within the same known live session, not across a new session.
+- Compact redundant first-lap and class-record banner text only when the header presents the same facts, restoring the full story if the header remains clipped. Prefer changed secondary timed facts while retaining existing pit-transition priorities.
+- Add a voice-runtime ID and raw incident time to local diagnostics, without changing the existing recording locations.
+- No new runtime dependencies or changes to simulator camera/replay control. Real Windows speech audio, OBS layout and live LMU behavior are still pending validation. The multiplayer strategy predictor remains experimental.
+- Source ZIP only (Python 3.12 for Windows); preserve the published Beta 7 and back up the shared user profile before testing.
+
 ## 2.1.0-beta.8 — experimental candidate for live Windows testing
 
 - Normalize terminal LMU driver states in narrator news and pit tracking.
