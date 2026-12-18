@@ -111,3 +111,40 @@ def test_matched_incident_finishes_before_replay_without_stale_pending():
     finally:
         engine.release.set()
         assert queue.close()
+
+
+def test_confirmed_seen_history_and_continuous_story_deduplication():
+    class ImmediateEngine:
+        def speak(self, text, cancel):
+            pass
+
+    import time
+    now = [0.0]
+    queue = VoiceQueue(ImmediateEngine(), clock=lambda: now[0])
+
+    def wait_done(count):
+        deadline = time.monotonic() + 2
+        while queue.snapshot()["counts"]["completed"] < count:
+            assert time.monotonic() < deadline
+            time.sleep(.001)
+
+    try:
+        assert queue.submit("lap", "lap", confirmed=True)
+        wait_done(1)
+        now[0] = 100
+        assert not queue.submit("lap", "lap", confirmed=True)
+        now[0] = 200
+        assert not queue.submit("lap", "lap", confirmed=True)
+        assert queue.submit("manual", "replay")
+        wait_done(2)
+        queue.clear(preserve_confirmed=True)
+        assert not queue.submit("lap", "lap", confirmed=True)
+        assert queue.submit("manual", "replay")
+        wait_done(3)
+        assert queue.submit("different-lap", "new lap", confirmed=True)
+        wait_done(4)
+        queue.clear()
+        assert queue.submit("lap", "lap", confirmed=True)
+        wait_done(5)
+    finally:
+        assert queue.close()
