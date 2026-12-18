@@ -1,0 +1,75 @@
+name: Publish verified Beta 9
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-beta9.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency: publish-verified-beta9
+jobs:
+  publish:
+    if: github.repository == 'sentry391/pythonLMU' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v2.1.0-beta.9
+      TARGET: 38cb315193a4ab91c1ed4b4e23e764ea6101a78d
+      ARTIFACT: '17248189992'
+      RUN_ID: '50348431337'
+      ARCHIVE: pythonLMU-2.1.0-beta.9-38cb315.zip
+      SHA256: 453b5a624656091e1b19520fc7c24f646baba7375325366478dbddcb3b0c35a9
+    steps:
+      - name: Verify tested distribution and publish prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists. Leaving it unchanged."
+            exit 0
+          fi
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" |
+            jq -e --arg tag "refs/tags/$TAG" --arg sha "$TARGET" 'all(.[]; .ref != $tag or .object.sha == $sha)'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" |
+            jq -e --arg sha "$TARGET" --arg run "$RUN_ID" --arg digest 'sha256:98708ff714d7e27162c3b1a33a66443de5fa4bbf47c7c798d0b7b2226e1939e2' '
+              .expired == false and .workflow_run.head_sha == $sha and
+              (.workflow_run.id | tostring) == $run and .digest == $digest and .name == "pythonLMU-windows-beta.9"'
+          gh run download "$RUN_ID" --name pythonLMU-windows-beta.9 --dir dist
+          cd dist
+          echo "$SHA256  $ARCHIVE" | sha256sum --check -
+          test "$(tr -d '\r' < "$ARCHIVE.sha256")" = "$SHA256  $ARCHIVE"
+          unzip -tq "$ARCHIVE"
+          cat > notes.md <<'NOTES'
+          Versión preliminar de PythonLMU para Windows con NarradorLMU integrado. Corresponde al paquete probado del commit `38cb315`.
+
+          ### Cambios desde la beta 7
+
+          - Carteles de OBS más compactos, con la categoría bajo la posición y ajustes de texto en ambos paneles.
+          - Acceso directo a la configuración del narrador y a la URL de OBS desde la aplicación.
+          - Menos interrupciones entre avisos de tiempos y mejor continuidad de la voz al pasar a la repetición de un incidente.
+          - Rotación de pilotos en entrenamientos y un intervalo de 90 segundos entre avisos genéricos de repeticiones manuales o externas.
+          - Reconocimiento del identificador de coche 0 y aviso cuando una repetición solicitada queda fuera del historial.
+
+          ### Instalación
+
+          Descarga `pythonLMU-2.1.0-beta.9-38cb315.zip` y descomprímelo en una carpeta nueva. Requiere Python 3.12 para Windows. Ejecuta `install.bat` y después `start.bat`. Las versiones comparten el perfil de usuario. Guarda una copia de los ajustes y cierra la anterior antes de arrancar la beta 9.
+
+          La voz local sigue siendo experimental. Se incluye el archivo `.sha256` para comprobar la descarga.
+          NOTES
+          gh release create "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" \
+            --target "$TARGET" --prerelease --title "PythonLMU 2.1.0 Beta 9" --notes-file notes.md
+      - name: Check published tag, prerelease status and downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$TARGET"
+          gh release view "$TAG" --json isDraft,isPrerelease,assets,url |
+            jq -e --arg file "$ARCHIVE" 'select(.isDraft == false and .isPrerelease and
+              ([.assets[].name] | sort) == [$file, ($file + ".sha256")]) | .url'
+          gh release download "$TAG" --dir verify --pattern "$ARCHIVE" --pattern "$ARCHIVE.sha256"
+          cd verify
+          echo "$SHA256  $ARCHIVE" | sha256sum --check -
+          test "$(tr -d '\r' < "$ARCHIVE.sha256")" = "$SHA256  $ARCHIVE"
