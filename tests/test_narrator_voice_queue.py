@@ -75,3 +75,39 @@ def test_diagnostics_record_exact_started_text_and_cancellation():
     assert finished["text"] == "normal"
     assert finished["outcome"] == "cancelled"
     assert finished["duration_ms"] >= 0
+
+
+
+def test_matched_incident_finishes_before_replay_without_stale_pending():
+    class ControlledEngine:
+        started = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+        calls = []
+        cancelled = None
+
+        def speak(self, text, cancel):
+            self.calls.append(text)
+            if text == "incident":
+                self.started.set()
+                self.release.wait(2)
+                self.cancelled = cancel.is_set()
+            else:
+                self.finished.set()
+
+    engine = ControlledEngine()
+    queue = VoiceQueue(engine)
+    try:
+        assert queue.submit("a", "incident", priority=100)
+        assert engine.started.wait(2)
+        assert queue.submit("stale", "stale")
+        queue.clear(preserve_active_key="a")
+        assert queue.snapshot()["pending"] == 0
+        assert queue.submit("b", "replay", priority=100)
+        engine.release.set()
+        assert engine.finished.wait(2)
+        assert engine.cancelled is False
+        assert engine.calls == ["incident", "replay"]
+    finally:
+        engine.release.set()
+        assert queue.close()

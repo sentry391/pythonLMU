@@ -111,3 +111,45 @@ def test_category_alias_keeps_original_editorial_data():
     assert queue.submit.call_args.args[1] == "Mejor tiempo de LMP2 de ELMS: un minuto, 23 segundos y 861 milisegundos."
     assert data["category"] == "LMP2_ELMS"
     assert data["story"] == "Mejor tiempo de LMP2_ELMS: 1:23,861."
+
+
+
+def incident_story(status, event_time=123.25, name="Piloto#2770"):
+    return dict(status=status, title="INCIDENTE REGISTRADO", name=name,
+                story="Aviso técnico largo.", metric="Grave", incident_event_time=event_time,
+                incident_id="id-1" if status == "live" else None,
+                replay_kind="incident" if status == "replay" else None)
+
+
+def test_same_incident_finishes_through_replay():
+    queue = Mock()
+    adapter = VoiceEditorial(queue)
+    live = incident_story("live")
+    adapter.observe(("bridge", 1), live)
+    incident_key = queue.submit.call_args.args[0]
+    assert queue.submit.call_args.args[1] == "Accidente de Piloto."
+    assert live["story"] == "Aviso técnico largo."
+    adapter.observe(("bridge", None), incident_story("replay"))
+    queue.clear.assert_called_with(preserve_active_key=incident_key)
+    assert queue.submit.call_args.args[1] == "Repetición del incidente de Piloto."
+
+
+@pytest.mark.parametrize("identity,event_time,name", [
+    (("bridge", None), 123.26, "Piloto#2770"),
+    (("other", None), 123.25, "Piloto#2770"),
+    (("bridge", None), 123.25, "Piloto#1234"),
+    (("bridge", None), None, "Piloto#2770"),
+])
+def test_unrelated_or_unconfirmed_replay_still_cancels(identity, event_time, name):
+    queue = Mock()
+    adapter = VoiceEditorial(queue)
+    adapter.observe(("bridge", 1), incident_story("live"))
+    adapter.observe(identity, incident_story("replay", event_time, name))
+    queue.clear.assert_called_with()
+
+
+def test_estimated_damage_is_not_announced_as_confirmed_accident():
+    queue = Mock()
+    adapter = VoiceEditorial(queue)
+    adapter.observe(("bridge", 1), dict(incident_story("live"), metric="Daños"))
+    assert queue.submit.call_args.args[1] == "Contacto con daños de Piloto."

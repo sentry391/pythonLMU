@@ -105,12 +105,12 @@ class VoiceQueue:
                         last_started=dict(self._last_started) if self._last_started else None,
                         last_finished=dict(self._last_finished) if self._last_finished else None)
 
-    def clear(self):
-        """Cancel speech and discard queued items on session change."""
+    def clear(self, preserve_active_key=None):
+        """Discard queued items; optionally finish one precisely matched active story."""
         with self._condition:
             self._pending.clear()
             self._seen.clear()
-            if self._cancel is not None:
+            if self._cancel is not None and (not self._active or self._active.key != preserve_active_key):
                 self._cancel.set()
 
     def close(self, timeout=3):
@@ -122,3 +122,4 @@ class VoiceQueue:
             self._condition.notify_all()
         self._worker.join(timeout)
         return not self._worker.is_alive()
+

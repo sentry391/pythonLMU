@@ -1,6 +1,7 @@
 """Read only final published editorial stories, never raw simulator data."""
 import hashlib
 import json
+import math
 import re
 
 
@@ -73,11 +74,38 @@ PRIORITIES = {
 }
 
 
+def _incident_reference(identity, data):
+    """Match only the same bridge instance, full driver name and raw incident time."""
+    if not isinstance(identity, tuple) or len(identity) != 2 or not identity[0]:
+        return None
+    status = data.get('status')
+    if status == 'replay' and data.get('replay_kind') != 'incident':
+        return None
+    if status == 'live' and (data.get('title') != 'INCIDENTE REGISTRADO' or not data.get('incident_id')):
+        return None
+    name = data.get('name')
+    at = data.get('incident_event_time')
+    if not isinstance(name, str) or not name.strip() or type(at) not in (int, float) or not math.isfinite(at) or at < 0:
+        return None
+    return (identity[0], name.strip().casefold(), at)
+
+
+def _speech_name(text, name):
+    """Strip a numeric account suffix only from the known driver name in speech."""
+    if isinstance(name, str):
+        spoken = re.sub(r'#\d+$', '', name).strip()
+        if spoken and spoken != name:
+            return text.replace(name, spoken)
+    return text
+
+
 class VoiceEditorial:
-    """Optional adapter. A session or replay transition cancels old speech."""
+    """Cancel obsolete speech; allow a confirmed matching incident to finish."""
     def __init__(self, queue):
         self.queue = queue
         self.context = None
+        self.incident = None
+        self.story_key = None
 
     def observe(self, identity, data):
         if not isinstance(data, dict):
@@ -88,9 +116,19 @@ class VoiceEditorial:
             self.reset()
             return False
         context = (identity, status)
+        incident = _incident_reference(identity, data)
         if context != self.context:
-            self.queue.clear()
+            # The replay feed drops its live generation. Only a precise incident
+            # match across this one live-to-replay transition preserves speech.
+            if (self.context is not None and self.context[1] == 'live'
+                    and status == 'replay' and incident is not None
+                    and incident == self.incident and self.story_key is not None):
+                self.queue.clear(preserve_active_key=self.story_key)
+            else:
+                self.queue.clear()
             self.context = context
+        self.incident = incident
+        self.story_key = None
         text = data.get('story')
         if not isinstance(text, str) or not text.strip():
             self.queue.retain_pending(None)
@@ -105,17 +143,29 @@ class VoiceEditorial:
                 self.queue.retain_pending(None)
                 return False
         signature = (status, title, data.get('name'), data.get('category'),
-                     data.get('incident_id'), data.get('metric'), data.get('replay_kind'))
+                     data.get('incident_id'), data.get('metric'), data.get('replay_kind'),
+                     data.get('incident_event_time'))
         key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode('utf-8')).hexdigest()
+        self.story_key = key
         self.queue.retain_pending(key)
         # Incident/replay overrides may reuse a live story dictionary.
         # Only the matching live personal-best headline can use this variant.
         variant = data.get("voice_story")
         if status == "live" and title == "MEJOR VUELTA PERSONAL" and isinstance(variant, str) and variant.strip():
             text = variant
-        return self.queue.submit(key, spoken_story(text), priority=priority, ttl=12)
+        if incident is not None:
+            name = data['name']
+            if status == 'replay':
+                text = f'Repetición del incidente de {name}.'
+            elif data.get('metric') == 'Daños':
+                text = f'Contacto con daños de {name}.'
+            else:
+                text = f'Accidente de {name}.'
+        return self.queue.submit(key, spoken_story(_speech_name(text, data.get('name'))), priority=priority, ttl=12)
 
     def reset(self):
         if self.context is not None:
             self.queue.clear()
         self.context = None
+        self.incident = None
+        self.story_key = None

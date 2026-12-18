@@ -47,8 +47,9 @@ class TimedTests(unittest.TestCase):
         result=read(d,16,board(230.957,25))
         self.assertEqual(result['title'],'MEJOR VUELTA PERSONAL')
         self.assertIn('0,24 s',result['story'])
-        self.assertIn('marca un tiempo de 3:50,957, mejorando su marca anterior en 243 ms.', result['voice_story'])
-        self.assertIn('del mejor tiempo de su categoría', result['voice_story'])
+        self.assertIn('3:50,957. Gana 243 ms.', result['voice_story'])
+        self.assertNotIn('del mejor tiempo de su categoría', result['voice_story'])
+        self.assertIn('del mejor tiempo de su categoría', result['story'])
 
     def test_class_best(self):
         d=StoryDirector();read(d,10);read(d,13,board(229.9,25,1))
@@ -219,3 +220,4 @@ class TimedTests(unittest.TestCase):
         self.assertEqual(fmt_lap(119.9999),'2:00,000')
 
 if __name__=='__main__':unittest.main()
+
