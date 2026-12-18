@@ -1,14 +1,16 @@
-# PythonLMU 2.1.0-beta.8 — candidato experimental para pruebas reales en Windows
+# PythonLMU 2.1.0-beta.9 — candidato experimental para pruebas reales en Windows
 
-Candidato experimental distribuido como código fuente. Mantener la Beta 7 publicada y sus datos por separado; no sustituirla hasta comprobar la Beta 8. Auto Session es la estrategia normal y el aprendizaje adaptativo continúa exclusivamente en observación.
+Candidato experimental distribuido como código fuente. Mantener la Beta 7 publicada como referencia funcional. Auto Session es la estrategia normal y el aprendizaje adaptativo continúa exclusivamente en observación. No ejecutar dos versiones a la vez: comparten el perfil personal.
 
-## Validación visual prioritaria (beta.8)
+## Validación prioritaria (beta.9)
 
-- Actualizar la fuente navegador de OBS y verificar la revisión del diseño en la página de configuración.
-- Probar a media pantalla y a 1280×720, 1920×1080 y 2560×1440. Comprobar nombres largos, tiempo íntegro, descripción, noticia secundaria, una o varias líneas y ausencia de recortes.
-- Comprobar el crecimiento inmediato y la reducción tras cinco segundos de menor altura necesaria. Revisar posición superior e inferior, transparencia y altura máxima.
-- Verificar que la noticia de mejora personal omite la repetición del nombre, categoría y tiempo cuando ya están en cabecera, pero la voz conserva los datos y la precisión original.
-- El predictor de estrategia multijugador sigue pendiente de validación. No utilizar esta candidata para afirmar que el combustible remoto es fiable. Mantener Beta 7 como referencia y cerrar una versión antes de abrir otra.
+- Cerrar Beta 7 sin desinstalarla y hacer una copia del perfil personal, incluidos ajustes y logs. En instalaciones de Python de Microsoft Store puede estar redirigido; el botón **Abrir registros del narrador** abre la ubicación efectiva.
+- Actualizar la fuente navegador de OBS y verificar la revisión del diseño en la página de configuración. Probar a media pantalla y a 1280×720, 1920×1080 y 2560×1440. Revisar nombres largos, tiempo íntegro, descripción, noticia secundaria, una o varias líneas y ausencia de recortes.
+- Comprobar el crecimiento inmediato y la reducción tras cinco segundos de menor altura necesaria, y revisar posición, transparencia y altura máxima. En las noticias de tiempos, verificar que los datos duplicados desaparecen solo cuando siguen legibles en la cabecera.
+- Escuchar Texto y voz durante entrenamientos y comprobar la variedad de frases, el tiempo de vuelta, la mejora en milisegundos y el anuncio de récords. Los tiempos visuales conservan la precisión anterior.
+- Comprobar la transición entre aviso de accidente y repetición del mismo incidente, la cancelación de noticias obsoletas, y que un incidente distinto del mismo piloto sigue siendo narrado. Volver al directo y comprobar que las noticias ya anunciadas no se repiten innecesariamente.
+- Revisar la rotación secundaria cuando cambian tiempos o vueltas. Conservar los tres archivos de diagnóstico del narrador (JSON y dos historiales JSONL) y capturas si aparece algún cartel recortado.
+- No activar funciones nuevas de aprendizaje ni el detector experimental para esta prueba. El predictor de estrategia multijugador sigue pendiente de validación; no asumir que el combustible remoto es fiable.
 
 ## Instalación segura
 
@@ -45,7 +47,7 @@ Candidato experimental distribuido como código fuente. Mantener la Beta 7 publi
 2. Mantener la fuente OBS http://127.0.0.1:8765/overlay. En Configuracion de voz (experimental), seleccionar Solo texto y probar una voz instalada.
 3. Activar Texto y voz. Verificar el sonido del dispositivo de audio de Windows en OBS y que el comentario se corresponda con la noticia publicada. La fuente de navegador no transporta el audio del sintetizador.
 4. Seleccionar Solo voz. El texto se conserva hasta que se confirme una reproducción satisfactoria; ante un error de voz debe reaparecer. Cambiar varias veces de modo, sin audio solapado.
-5. Durante una repetición, comprobar que el comentario anterior no continúe narrando datos del directo. Volver a solicitar una repetición manual y verificar que no se invierte el modo durante la entrada.
+5. Durante una repetición, comprobar que los comentarios de directo obsoletos se cancelan; el aviso del mismo incidente confirmado puede terminar. Volver a solicitar una repetición manual y verificar que no se invierte el modo durante la entrada.
 6. Pulsar Abrir registros del narrador y conservar narrator_diagnostics.json y los archivos narrator_diagnostics_history_*.jsonl y narrator_voice_history_*.jsonl.
 
 La detección nativa de contactos permanece experimental, desactivada por defecto. No activar un nuevo modelo para probar voz o repeticiones.

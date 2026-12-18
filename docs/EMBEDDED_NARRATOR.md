@@ -30,4 +30,4 @@ Si el puerto 8765 está ocupado o no se puede iniciar el servicio, el panel
 muestra el error. Cierra el servicio que ocupa el puerto y pulsa Restablecer
 narrador antes de volver a activarlo. No arranques simultáneamente ambas variantes.
 
-La Beta 7 es candidata a pruebas reales, no una versión estable. Conserva la Beta 6 para volver atrás.
+La Beta 9 es candidata experimental a pruebas reales. Conserva la Beta 7 publicada para volver atrás y no ejecutes ambas simultáneamente. La voz y el aspecto de OBS deben comprobarse en una retransmisión real.
