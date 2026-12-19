@@ -10,7 +10,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class BridgeUnavailable(ValueError):
-    pass
+    def __init__(self, message, *, instance=None):
+        super().__init__(message)
+        self.instance = instance
 
 
 OPENER = build_opener(ProxyHandler({}), NoRedirect())
@@ -30,6 +32,10 @@ def decode_snapshot(payload):
             raise BridgeUnavailable('Repetición sin confirmar')
         return (instance, None), None, replay
     if payload.get('status') != 'live':
+        instance = payload.get('instance')
+        if (payload.get('status') in ('not_live', 'waiting')
+                and isinstance(instance, str) and 0 < len(instance) <= 128):
+            raise BridgeUnavailable('Directo no confirmado', instance=instance)
         raise BridgeUnavailable('Directo no confirmado')
     instance, generation, age = (payload.get(k) for k in ('instance', 'generation', 'age_s'))
     if (not isinstance(instance, str) or not instance or len(instance) > 128

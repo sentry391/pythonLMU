@@ -18,7 +18,8 @@ from .sporting_memory import SportingMemory
 from .pace_news import PaceNews
 from .pit_news import PitNews
 from .driver_status import terminal_status
-from .bridge import read_bridge, decode_snapshot
+from .bridge import BridgeUnavailable, read_bridge, decode_snapshot
+from .replay_memory import ReplayMemory
 from .incident_news import IncidentNews, IncidentConsequences
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 
@@ -192,6 +193,7 @@ def build_story(session, standings, director=None):
         higher_priority=bool(position_event or timed_event)) if director else None
     excluded = set()
     voice_story = None
+    duel = None
     if timed_event:
         subject = timed_event['subject']
         kind = timed_event['kind']
@@ -281,6 +283,7 @@ def build_story(session, standings, director=None):
         detail=f'Diferencia con {a["name"]}'
         if director:
             director.set_battle_reading_window(story)
+            duel = director.confirmed_duel(title, a, b, closing)
     else:
         subject=focus or min(cars,key=lambda c:c['position'])
         if timed and director:
@@ -307,9 +310,11 @@ def build_story(session, standings, director=None):
     memory = director.memory.observe(session, groups, green) if director else {}
     pace = director.pace.observe(session, groups, green, active) if director else []
     pits = director.pits.observe(session, groups, green, active) if director else []
+    if director:
+        director.resume_facts()
     secondary=(director.secondary.choose(session, groups, subject, excluded, active, race, timed, memory, pace, pits, director.memory.summaries(groups, active) if green else (), primary_title=title)
                if director else None)
-    return dict(voice_story=voice_story,secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=resource_text(subject, 've'),fuel=resource_text(subject, 'fuel'),focus=focus['name'] if focus else '',status='live')
+    return dict(_duel=duel,voice_story=voice_story,secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=resource_text(subject, 've'),fuel=resource_text(subject, 'fuel'),focus=focus['name'] if focus else '',status='live')
 
 
 
@@ -360,6 +365,8 @@ class StoryDirector:
         self.reset()
 
     def reset(self):
+        self.live_identity = self.checkpoint = None
+        self.resumed = False
         self.timed.reset()
         self.energy.reset()
         self.secondary.reset()
@@ -371,6 +378,28 @@ class StoryDirector:
         self.editorial_seen = {}
         self.positions.reset()
         self.reset_trends()
+
+    def pause_live(self, instance, *, replay=False):
+        now = time.monotonic()
+        saved = self.checkpoint
+        if self.live_identity is not None and self.memory.clock is not None:
+            saved = ReplayMemory(self.live_identity, self.memory, self.pits, now)
+        self.reset()
+        if saved is not None and saved.valid(instance, now):
+            if replay:
+                saved.confirmed = True
+                saved.last_replay = now
+            self.checkpoint = saved
+
+    def begin_live(self, identity):
+        if self.live_identity is not None and self.live_identity != identity:
+            self.reset()
+        self.live_identity = identity
+
+    def resume_facts(self):
+        saved, self.checkpoint = self.checkpoint, None
+        self.resumed = (saved is not None and
+                        saved.restore(self.live_identity, self.memory, self.pits, time.monotonic()))
 
     def practice_subject(self, session, cars, preferred, active):
         """Rotate fresh, verified session facts instead of following every camera cut."""
@@ -558,6 +587,20 @@ class StoryDirector:
     def pair_key(a, b):
         # Driver swaps and slot reuse are not continuous observations.
         return (a['cls'], a['slot'], a['name'], b['slot'], b['name'])
+
+    def confirmed_duel(self, title, ahead, behind, closing):
+        # Trust only the final selected pair after three advancing samples.
+        history = self.history.get(self.pair_key(ahead, behind), ())
+        if len(history) < 3 or history[-1][0] != self.clock:
+            return None
+        recent = list(history)[-3:]
+        if not closing and (recent[-1][0]-recent[0][0] < 6 or any(gap > 1.2 for _, gap in recent)):
+            return None
+        drivers = sorted((c['slot'], c['name'], str(c.get('vehicleName') or ''))
+                         for c in (ahead, behind))
+        # Do not key speech on changing gaps, rank, title or running order.
+        token = hashlib.sha256(json.dumps([ahead['cls'], drivers]).encode()).hexdigest()
+        return (title, token, ahead['name'], ahead['rank'])
 
     def set_battle_reading_window(self, story):
         # Only lengthen the current window as the live wording evolves.
@@ -780,16 +823,17 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                     data['status']='demo'
             elif provider is not None or bridge_port is not None:
                 identity, session, cars = (decode_snapshot(provider()) if provider is not None else read_bridge(bridge_port))
-                if identity != bridge_identity:
-                    director.reset()
-                    bridge_identity = identity
+                bridge_identity = identity
                 if session is None:
                     consequences.pause_for_replay(identity[0])
-                    director.reset()
+                    director.pause_live(identity[0], replay=True)
                     incident_news.replay(identity[0], cars)
                     data = build_replay_story(cars)
                 else:
+                    director.begin_live(identity)
                     data = build_story(session, cars, director)
+                    if consequences.replay_paused and not director.resumed:
+                        consequences.reset()
                     loss = consequences.observe(identity, session, cars)
                     pit = consequences.observe_pits(cars, session['currentEventTime'])
                     event = incident_news.choose(identity, session, cars)
@@ -821,7 +865,8 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
             else:
                 data=build_story(fetch('sessioninfo'),fetch('standings'),director)
             with LOCK:
-                STATE,STAMP=data,time.monotonic()
+                # Speech metadata stays local even if an incident replaces the story.
+                STATE,STAMP={k:v for k,v in data.items() if k != '_duel'},time.monotonic()
             if live_voice is not None:
                 live_voice.observe(bridge_identity, data)
             if diagnostics:
@@ -829,8 +874,12 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                 if live_voice is not None:
                     diagnostics.observe_voice(live_voice)
         except (OSError,ValueError,TypeError,KeyError,RuntimeError) as e:
-            director.reset()
-            consequences.reset()
+            if isinstance(e, BridgeUnavailable) and e.instance:
+                director.pause_live(e.instance)
+                consequences.pause_for_replay(e.instance)
+            else:
+                director.reset()
+                consequences.reset()
             if live_voice is not None:
                 live_voice.reset()
             if provider is not None or bridge_port is not None:
