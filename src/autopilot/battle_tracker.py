@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import datetime
 from time import monotonic
+from threading import Lock
 from typing import Dict, List, Optional
 from dataclasses import dataclass, field
 
@@ -69,6 +70,7 @@ class BattleTracker:
     def __init__(self, battle_threshold_seconds: float = 1.2):
         self._battles: Dict[int, Battle] = {}
         self._car_to_battle: Dict[int, int] = {}
+        self._lock = Lock()
         self._crossings = {}
         self._battle_threshold = battle_threshold_seconds
         self._pack_sizes: Dict[int, int] = {}
@@ -87,6 +89,11 @@ class BattleTracker:
         return adapt_to_race_car(car)
     
     def update_battles(self, cars: List[RaceCar], car_metrics: Dict = None):
+        # Dashboard and director may refresh the same tracker concurrently.
+        with self._lock:
+            self._update(cars)
+
+    def _update(self, cars):
         """Reconcile existing rivals before assigning the closest free neighbours."""
         groups = defaultdict(list)
         for raw in cars or ():
@@ -181,7 +188,8 @@ class BattleTracker:
 
     def get_pack_size(self, slot_id: int) -> int:
         """Return number of close sporting rivals including the car itself."""
-        return self._pack_sizes.get(slot_id, 0)
+        with self._lock:
+            return self._pack_sizes.get(slot_id, 0)
 
     def _get_gap(self, car_a: RaceCar, car_b: RaceCar) -> float:
         if ClassMapper.normalize(car_a.car_class_raw or "") != ClassMapper.normalize(car_b.car_class_raw or ""):
@@ -190,22 +198,20 @@ class BattleTracker:
 
     def get_battle_for_car(self, car_id: int) -> Optional[Battle]:
         """Get active battle involving a specific car"""
-        battle_id = self._car_to_battle.get(car_id)
-        if battle_id in self._battles:
-            battle = self._battles[battle_id]
-            if battle.is_active:
-                return battle
-        return None
-    
+        with self._lock:
+            battle = self._battles.get(self._car_to_battle.get(car_id))
+            return battle if battle and battle.is_active else None
+
     def get_all_active_battles(self) -> List[Battle]:
         """Get all active battles"""
-        return [b for b in self._battles.values() if b.is_active]
-    
+        with self._lock:
+            return [b for b in self._battles.values() if b.is_active]
+
     def get_intense_battles(self) -> List[Battle]:
         """Get all intense battles"""
-        return [b for b in self._battles.values() if b.is_active and b.is_intense]
-    
+        return [b for b in self.get_all_active_battles() if b.is_intense]
+
     def __str__(self) -> str:
-        active = len([b for b in self._battles.values() if b.is_active])
-        intense = len(self.get_intense_battles())
-        return f"BattleTracker: {active} active, {intense} intense"
+        battles = self.get_all_active_battles()
+        intense = sum(b.is_intense for b in battles)
+        return f"BattleTracker: {len(battles)} active, {intense} intense"

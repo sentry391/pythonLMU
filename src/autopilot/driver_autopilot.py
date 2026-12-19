@@ -1069,7 +1069,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
             return random.choice(top5) if top5 else None
         
         # Check if should change from current focus
-        if self._last_focus_slot and self._last_focus_slot > 0:
+        if self._last_focus_slot is not None and self._last_focus_slot >= 0:
             current_score = 0
             for c in candidates:
                 if c.slot_id == self._last_focus_slot:
@@ -1314,7 +1314,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     self._evaluate_current_decision()
                 
                 # Check minimum interval before making changes
-                if self._last_focus_slot and self._last_focus_change_time:
+                if self._last_focus_slot is not None and self._last_focus_change_time:
                     elapsed = (datetime.now() - self._last_focus_change_time).total_seconds()
                     if elapsed < self._interval and not self._current_focus_in_pits():
                         # Still in minimum interval, just sleep and continue
@@ -1429,7 +1429,7 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
                     
                     # Check if current focused car is pitting - force switch if in boxes
                     current_car_is_pitting = self._current_focus_in_pits()
-                    if self._last_focus_slot and self._last_focus_slot > 0:
+                    if self._last_focus_slot is not None and self._last_focus_slot >= 0:
                         # Get current car data
                         cars_all = self.get_cars_from_buffer()
                         for c in cars_all:

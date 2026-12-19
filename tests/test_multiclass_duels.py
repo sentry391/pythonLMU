@@ -154,3 +154,24 @@ class FocusTests(unittest.TestCase):
             event=self.story([2],gap=1.30 if t<6 else 1.15,at=t,director=d,first=gap)
         self.assertEqual(event['category'],'Hypercar')
         self.assertEqual(event['title'],'RECORTA DISTANCIAS')
+
+
+class ShotProtectionTests(unittest.TestCase):
+    def test_slot_zero_gets_the_same_minimum_shot(self):
+        from datetime import datetime
+        from types import SimpleNamespace
+        from autopilot.driver_autopilot_core import DriverAutopilotCore
+        pilot = SimpleNamespace(_last_focus_slot=0, _last_focus_change_time=datetime.now(),
+                                _random_mode=False, _get_min_stay_time=lambda: 5,
+                                _sporting_shot_minimum=lambda slot: 12)
+        self.assertFalse(DriverAutopilotCore._should_change_car(pilot, 0, 3, 100, 40))
+
+    def test_parallel_reads_do_not_count_the_same_lap_twice(self):
+        from concurrent.futures import ThreadPoolExecutor
+        tracker = BattleTracker()
+        tracker.update_battles([car(0,1,0),car(1,2,.25)])
+        def refresh(_):
+            tracker.update_battles([car(0,1,0,11),car(1,2,.25,11)])
+            return tracker.get_battle_for_car(0).laps_battling
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            self.assertEqual(list(executor.map(refresh, range(60))), [1]*60)

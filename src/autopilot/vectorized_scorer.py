@@ -106,7 +106,7 @@ class VectorizedScorer:
         pitting_penalty = pitting * 30
         
         focus_adjustment = np.ones(n, dtype=np.float32)
-        if focus_slot:
+        if focus_slot is not None:
             focus_mask = slot_ids == focus_slot
             focus_adjustment = np.where(focus_mask,
                 np.where(focus_time_seconds < 5, 0.6,
