@@ -607,9 +607,10 @@ class StoryDirector:
             candidates[k][0],k))
         # Break close decisions in favour of either participant on camera.
         # Keep the reading window, rotation and closing-trend priority above.
-        if focus is not None:
+        if focus is not None and focus['slot'] not in (chosen[1], chosen[3]):
             best = candidates[chosen]
             visible = [k for k in pool if candidates[k][3] == best[3]
+                       and (candidates[k][1]['rank'] == 1) == (best[1]['rank'] == 1)
                        and candidates[k][0] <= best[0] + .30
                        and focus['slot'] in (k[1], k[3])]
             if visible:

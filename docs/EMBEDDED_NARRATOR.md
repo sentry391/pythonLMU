@@ -34,7 +34,7 @@ muestra el error. Cierra el servicio que ocupa el puerto y pulsa Restablecer
 narrador antes de volver a activarlo. No arranques simultáneamente ambas variantes.
 
 En la beta 10, al elegir una nueva lucha de carrera, el narrador favorece al piloto enfocado
-si participa en un duelo de tendencia comparable y la diferencia no supera en más de
+si participa en un duelo de tendencia y prioridad deportiva comparables y la diferencia no supera en más de
 0,30 s a la de la alternativa. La preferencia se aplica tanto al perseguidor como al
 piloto que defiende la posición. Se respetan la rotación, el tiempo de lectura y
 la prioridad de los incidentes y cambios de posición. El narrador no mueve la cámara.

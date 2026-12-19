@@ -148,6 +148,13 @@ class FocusTests(unittest.TestCase):
             self.assertEqual(self.story([0],at=t,director=d)['category'],'GT3')
         self.assertEqual(self.story([2],at=12,director=d)['category'],'Hypercar')
 
+    def test_camera_does_not_demote_a_lead_battle_to_a_lower_position(self):
+        for slot in (1, 2):
+            cars = [car(0,1,0), car(1,2,.75), car(2,3,1.35)]
+            data = [dict(row(c), focus=c.slot_id == slot) for c in cars]
+            result = build_story(DEMO_SESSION, data, StoryDirector())
+            self.assertEqual(result['title'], 'LUCHA POR EL LIDERATO')
+
     def test_confirmed_approach_outranks_focus(self):
         d=StoryDirector()
         for t,gap in [(0,1.8),(3,1.6),(6,1.4)]:
