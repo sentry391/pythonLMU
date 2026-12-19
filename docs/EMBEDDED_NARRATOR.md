@@ -39,4 +39,14 @@ si participa en un duelo de tendencia y prioridad deportiva comparables y la dif
 piloto que defiende la posición. Se respetan la rotación, el tiempo de lectura y
 la prioridad de los incidentes y cambios de posición. El narrador no mueve la cámara.
 
+## Luchas y regreso al directo
+
+Con la voz activada, el narrador espera al menos tres lecturas de la pareja en carrera y seis segundos de seguimiento. Un acercamiento debe mostrar una reducción sostenida de la distancia. La frase identifica a los dos pilotos y su categoría. Los tiempos visuales se actualizan de forma independiente.
+
+Entre avisos de lucha se dejan al menos 15 segundos. Una pareja ya anunciada debe llevar dos minutos sin aparecer como lucha confirmada en el cartel principal para poder anunciarse de nuevo. Los accidentes y los cambios de posición tienen prioridad.
+
+Una repetición confirmada puede conservar hasta dos minutos los puestos iniciales observados, el número de cambios de líder confirmados y las visitas a boxes registradas. El sistema admite esperas de hasta 12 segundos en la transición. Al volver, comprueba la identidad de la sesión, la categoría, el coche y el piloto. Si cambia la composición de una categoría, se descarta su referencia de posiciones. Las visitas se conservan por piloto y coche.
+
+El progreso compara posiciones observadas. No implica que se haya visto un adelantamiento. Se vuelven a medir el ritmo, el tiempo en cabeza y las diferencias. Los movimientos de entrada y salida de boxes requieren observaciones nuevas.
+
 La Beta 10 es candidata experimental a pruebas reales. Conserva la Beta 9 publicada para volver atrás y no ejecutes ambas simultáneamente. La voz y el aspecto de OBS deben comprobarse en una retransmisión real.

@@ -4,6 +4,9 @@ Candidato experimental distribuido como código fuente. Mantener la Beta 9 publi
 
 ## Validación prioritaria (beta.10)
 
+- Con Texto y voz, escuchar una lucha estable y un acercamiento entre otros dos pilotos. Deben oírse los nombres y la categoría. Comprobar que la variación de la diferencia no provoca nuevas lecturas y que un cambio de liderato tiene prioridad.
+- Tras una repetición corta en la misma carrera, comprobar que el progreso conserva la posición de referencia y que las visitas confirmadas a boxes siguen contabilizadas. La duración del liderato y el cálculo de ritmo se miden de nuevo desde el directo. Un cambio de sesión debe borrar el historial anterior.
+
 - En carrera multiclase con Auto Session, observar dos rivales de la misma categoría. Si otro coche de esa categoría se intercala, comprobar la nueva pareja. Un doblado o un coche de otra clase no debe provocar un duelo falso.
 - Observar el cruce de meta de dos rivales a menos de medio segundo. La intensidad se acumula por vueltas compartidas. Mientras sus contadores difieran, se suspende la lucha y se espera hasta tres segundos para conservar su historial.
 - Con dos duelos de tendencia comparable, comprobar si el siguiente cartel favorece al coche enfocado cuando su diferencia está como máximo tres décimas por encima de la alternativa o es menor. El cartel actual conserva su tiempo de lectura. Comprobar también un cambio de líder y un regreso desde una repetición.

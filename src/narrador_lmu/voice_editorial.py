@@ -110,14 +110,48 @@ def _speech_name(text, name):
     return text
 
 
+def _duel_announcement(data):
+    meta = data.get('_duel')
+    if not isinstance(meta, tuple) or len(meta) != 4 or data.get('status') != 'live':
+        return None
+    title, token, ahead, rank = meta
+    if title != data.get('title') or not isinstance(token, str) or type(rank) is not int or rank < 1:
+        return None
+    names = []
+    for value in (ahead, data.get('name')):
+        if not isinstance(value, str):
+            return None
+        name = _speech_name(value, value)
+        if not name or re.fullmatch(r'slot\s*#?\s*\d+|unknown|#\d+', name, re.I):
+            return None
+        names.append(name)
+    leader, chaser = names
+    category = data.get('category')
+    if leader.casefold() == chaser.casefold() or not category:
+        return None
+    if title == 'RECORTA DISTANCIAS':
+        text = f'En {category}, {chaser} recorta distancias con {leader}.'
+    elif rank == 1 and title == 'LUCHA POR EL LIDERATO':
+        text = f'{chaser} presiona a {leader} por el liderato de {category}.'
+    elif title == f'LUCHA POR LA POSICIÓN {rank}':
+        text = f'En {category}, {leader} y {chaser} se disputan la posición {rank}.'
+    else:
+        return None
+    return token, text
+
+
 class VoiceEditorial:
     """Cancel obsolete speech; allow a confirmed matching incident to finish."""
     GENERIC_REPLAY_INTERVAL = 90.0
+    DUEL_INTERVAL = 15.0
+    PAIR_INTERVAL = 120.0
 
     def __init__(self, queue, *, clock=time.monotonic):
         self.queue = queue
         self._clock = clock
         self._session = None
+        self._duels = {}
+        self._next_duel = 0.0
         self._generic_bridge = None
         self._generic_until = 0.0
         self._generic_handled = False
@@ -141,6 +175,8 @@ class VoiceEditorial:
             if status == 'live' and _confirmed_live_identity(identity):
                 if self._session is not None and self._session != identity:
                     self._generic_until = 0.0
+                    self._duels.clear()
+                    self._next_duel = 0.0
                 self._session = identity
             # The replay feed has no generation: retain history only if a
             # confirmed live session immediately precedes it on the same bridge.
@@ -170,6 +206,24 @@ class VoiceEditorial:
             self.queue.retain_pending(None)
             return False
         title = data.get('title')
+        duel = _duel_announcement(data) if self.live_identity is not None else None
+        if duel:
+            token, message = duel
+            key = 'duel-' + token
+            self.queue.retain_pending(key)
+            now = self._clock()
+            self._duels = {k:v for k,v in self._duels.items() if v > now}
+            if token in self._duels:
+                # A continuous battle stays silent even beyond two minutes.
+                self._duels[token] = now + self.PAIR_INTERVAL
+                return False
+            if now < self._next_duel:
+                return False
+            accepted = self.queue.submit(key, spoken_story(message), priority=25, ttl=6)
+            if accepted:
+                self._duels[token] = now + self.PAIR_INTERVAL
+                self._next_duel = now + self.DUEL_INTERVAL
+            return accepted
         if status == 'replay':
             priority = 100
         else:
