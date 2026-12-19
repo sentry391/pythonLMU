@@ -1,7 +1,7 @@
 """List or preview offline voices without starting LMU."""
 import argparse
 import threading
-from .windows_voice import WindowsVoice
+from .neural_voice import HybridVoice as WindowsVoice
 
 
 def main():
