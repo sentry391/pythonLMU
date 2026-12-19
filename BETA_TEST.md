@@ -4,7 +4,7 @@ Candidato experimental distribuido como código fuente. Mantener la Beta 9 publi
 
 ## Validación prioritaria (beta.10)
 
-- Con ambas automatizaciones activas, pulsa Persecución y espera varios intervalos de cámara. Cambia de piloto a mano y comprueba que el control de cámara permanece en manual. Vuelve a Auto. Repite la prueba reactivando el director. Comprueba también un regreso de repetición.
+- Con el director activo, elige Persecución, pulsa el nombre de un piloto y prueba Next best. Auto debe seguir marcado, ambos automatismos deben continuar activos y el botón debe seguir indicando Detener director automático. Comprueba que pueden cambiar el coche y la cámara sin pulsar Auto. Repite al volver de una repetición. Con el director apagado, comprueba que la vista manual se conserva hasta que la liberes.
 - Al final de carrera comprueba CHECKERED en la fase 8 incluso por debajo del 100 %. En la clasificación de OBS comprueba HYPER y el intervalo dorado solo para P1, con algún coche doblado.
 
 - En OBS, actualiza la fuente de clasificación `http://127.0.0.1:8081/standings.html`. Comprueba LIVE en directo, REPLAY en una repetición automática, manual y externa, y LIVE al volver. Durante las transiciones puede aparecer EN ESPERA. Al cerrar el programa con la fuente aún abierta debe aparecer SIN CONEXIÓN. En una ejecución con `start_mock.bat` debe aparecer DEMO.

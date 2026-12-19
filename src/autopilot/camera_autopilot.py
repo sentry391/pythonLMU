@@ -669,11 +669,20 @@ class CameraAutopilot:
         # Manual camera set - disable cycling
         success = self._client.change_camera(camera, cycle=False)
         if success:
-            self._camera_view_known = True
-            self._current_camera = camera
-            self._last_switch_time = datetime.now()
-            logger.info(f"[CameraAutopilot] Manual camera set to {camera}")
+            self.note_manual_camera(camera)
         return success
+
+    def note_manual_camera(self, camera: str):
+        """Keep automatic decisions in sync with a successful operator cut."""
+        self._camera_view_known = True
+        self._current_camera = camera
+        self._last_switch_time = datetime.now()
+        self._last_camera_change_time = time.time()
+        self._pending_camera = None
+        self._pending_camera_count = 0
+        with self._focus_request_lock:
+            self._focus_request = None
+        logger.info(f"[CameraAutopilot] Manual camera set to {camera}")
     
     def on_flag_status_changed(self, phase: int, yellow_flag: int):
         """Handle flag status change from telemetry"""
