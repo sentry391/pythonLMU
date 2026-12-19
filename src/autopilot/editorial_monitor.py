@@ -9,6 +9,7 @@ import threading
 import uuid
 from autopilot.editorial_report import utc_now
 
+from narrador_lmu.race_gap import car_gap
 from models.class_mapper import ClassMapper
 from models.session_mode import classify_session, SessionMode
 from autopilot.lstm_training_recorder import LSTMTrainingRecorder
@@ -72,12 +73,8 @@ class EditorialMonitor:
         for group in groups.values():
             ordered = sorted(group, key=lambda car: car.position)
             for ahead, behind in zip(ordered, ordered[1:]):
-                a, b = ahead.time_behind_leader, behind.time_behind_leader
-                if (ahead.laps_completed != behind.laps_completed or not finite(a) or not finite(b)
-                        or a < 0 or b <= 0 or (a == 0 and ahead.position != 1)):
-                    continue
-                gap = b - a
-                if 0 < gap <= EditorialMonitor.APPROACH_GAP:
+                gap = car_gap(ahead, behind)
+                if gap is not None and gap <= EditorialMonitor.APPROACH_GAP:
                     pairs[(identity(ahead), identity(behind))] = gap
         return pairs
 
