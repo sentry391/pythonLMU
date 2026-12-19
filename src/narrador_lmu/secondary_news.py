@@ -1,5 +1,6 @@
 """Independent, read-only secondary facts from the same validated frame."""
 import math
+from .race_gap import race_gap
 from .timed_news import fmt_lap
 from .sporting_memory import identity
 from .resources import resource_fraction
@@ -20,16 +21,10 @@ def same_lap(a,b):
 
 
 def class_gap(a,b):
-    if not same_lap(a,b):
-        return None
-    if b['position']==a['position']+1 and b.get('lapsBehindNext')==0:
-        v=b.get('timeBehindNext')
-    elif a.get('lapsBehindLeader')==b.get('lapsBehindLeader')==0:
-        x,y=a.get('timeBehindLeader'),b.get('timeBehindLeader')
-        v=y-x if numeric(x) and numeric(y) and y>0 and (x>0 or a['position']==1) else None
-    else:
-        v=None
-    return v if numeric(v) and v>0 else None
+    return race_gap(a.get('position'), b.get('position'), a.get('lapsCompleted'), b.get('lapsCompleted'),
+                    b.get('lapsBehindNext'), b.get('timeBehindNext'),
+                    a.get('lapsBehindLeader'), b.get('lapsBehindLeader'),
+                    a.get('timeBehindLeader'), b.get('timeBehindLeader'))
 
 
 class SecondaryNews:

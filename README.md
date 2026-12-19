@@ -2,9 +2,9 @@
 
 Python broadcasting system for Le Mans Ultimate with ImGui, autonomous camera and driver selection, incident detection, replays and web overlays.
 
-## 2.1.0-beta.9 — experimental Windows candidate
+## 2.1.0-beta.10 — experimental Windows candidate
 
-The published Beta 7 remains the working reference reported by the maintainer. Beta 9 is a source distribution for evaluating narrator speech, compact OBS banners, incident/replay narration transitions, secondary-news rotation and diagnostics. Actual Windows audio and live LMU/OBS presentation still require testing.
+The published Beta 9 is the reference build. Beta 10 tracks adjacent rivals in each category, counts close laps per pair and gives the narrator a preference for a comparable duel involving the car in focus. Validate on a multiclass race with LMU and OBS before use in a broadcast.
 
 - Automatic driver and camera direction, incident replays, multiclass standings and web overlays.
 - Integrated optional local narrator (no separate installation required).

@@ -295,7 +295,9 @@ class DriverAutopilotCore:
         timed = DriverAutopilotCore._timed_protection_remaining(self, current_car_id)
         if timed is not None and timed > 0 and best_car_id != current_car_id:
             return False
-        if current_car_id == 0:
+        # Legacy callers can supply zero before any focus has been issued.
+        # Once focused, car zero gets the same minimum shot as every other car.
+        if current_car_id is None or (current_car_id == 0 and getattr(self, '_last_focus_slot', None) is None):
             return True
         
         if best_car_id == current_car_id:

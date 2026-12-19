@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-beta.10 — multiclass battles and narrator focus
+
+- Refresh adjacent rivals within each class, retain a duel through a position swap and release it when another class rival intervenes. Count consecutive intense laps once per pair. Allow up to three seconds for staggered finish-line crossings without reporting a battle on different laps.
+- Share gap validation across battle tracking, overtake prediction, coverage reports and narration. Prefer a valid direct interval to an overall predecessor, otherwise require compatible leader times. Include slot zero in overtake trends.
+- Prefer a comparable battle involving the single focused car. Preserve closing priority, reading time, category rotation and higher-priority news. This does not command a camera change or add spoken announcements.
+- Windows source candidate for live testing. Keep the published Beta 9 as a fallback.
+
 ## 2.1.0-beta.9 — experimental candidate for live Windows testing
 
 - Shorter, varied Spanish narration for timed events; keep original personal-best lap and improvement precision and verified category-record margins. Omit numeric account suffixes in speech only.

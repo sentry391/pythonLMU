@@ -173,20 +173,14 @@ def build_story(session, standings, director=None):
     if green:
         for group in groups.values():
             for a,b in zip(group,group[1:]):
-                if not active(a) or not active(b) or not number(a.get('lapsCompleted')) or a['lapsCompleted'] < 0 or int(a['lapsCompleted']) != a['lapsCompleted'] or a['lapsCompleted'] != b.get('lapsCompleted') or a.get('underYellow') or b.get('underYellow'):
+                if not active(a) or not active(b) or a.get('underYellow') or b.get('underYellow'):
                     continue
-                if b['position'] == a['position']+1 and b.get('lapsBehindNext') == 0:
-                    gap = b.get('timeBehindNext')
-                elif a.get('lapsBehindLeader') == b.get('lapsBehindLeader') == 0:
-                    ta,tb = a.get('timeBehindLeader'), b.get('timeBehindLeader')
-                    gap = tb-ta if number(ta) and number(tb) and tb>0 and (ta>0 or a['position']==1) else None
-                else:
-                    gap=None
+                gap = class_gap(a, b)
                 if number(gap) and 0<gap<=3.0:
                     pairs.append((gap,a,b))
     if director:
         previous_trends = dict(director.history)
-    selected = director.choose(session, pairs, green) if director else next(((g,a,b,False) for g,a,b in sorted(pairs,key=lambda p:p[0]) if g<=1.2),None)
+    selected = director.choose(session, pairs, green, focus=focus) if director else next(((g,a,b,False) for g,a,b in sorted(pairs,key=lambda p:p[0]) if g<=1.2),None)
     position_event = director.positions.observe(session, groups, green, active) if director else None
     if director:
         director.update_position_context(previous_trends, position_event, session, green)
@@ -569,7 +563,7 @@ class StoryDirector:
         # Only lengthen the current window as the live wording evolves.
         self.battle_reading_window = max(self.battle_reading_window, reading_seconds(story))
 
-    def choose(self, session, pairs, green):
+    def choose(self, session, pairs, green, *, focus=None):
         now = session['currentEventTime']
         key = (session['session'], session['trackName'], session.get('startEventTime'))
         if (not green or self.session != key or self.clock is None
@@ -611,6 +605,16 @@ class StoryDirector:
         chosen = min(pool,key=lambda k:(not candidates[k][3],
             self.class_last_shown.get(k[0],-1e9), candidates[k][1]["rank"] != 1,
             candidates[k][0],k))
+        # Break close decisions in favour of either participant on camera.
+        # Keep the reading window, rotation and closing-trend priority above.
+        if focus is not None and focus['slot'] not in (chosen[1], chosen[3]):
+            best = candidates[chosen]
+            visible = [k for k in pool if candidates[k][3] == best[3]
+                       and (candidates[k][1]['rank'] == 1) == (best[1]['rank'] == 1)
+                       and candidates[k][0] <= best[0] + .30
+                       and focus['slot'] in (k[1], k[3])]
+            if visible:
+                chosen = min(visible, key=lambda k: (candidates[k][0], k))
         if chosen!=self.current:
             if self.current is not None:
                 self.last_shown[self.current]=now

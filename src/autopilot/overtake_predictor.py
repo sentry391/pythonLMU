@@ -6,6 +6,7 @@ from datetime import datetime
 from loguru import logger
 
 from models.race_car import RaceCar, RaceCarProtocol, adapt_to_race_car
+from narrador_lmu.race_gap import car_gap
 from models.class_mapper import ClassMapper
 
 try:
@@ -132,10 +133,10 @@ class OvertakePredictor:
         chaser = self._ensure_protocol_compliance(chaser)
         leader = self._ensure_protocol_compliance(leader)
         
-        chaser_id = chaser.safe_get('slot_id', 0)
-        leader_id = leader.safe_get('slot_id', 0)
-        
-        if chaser_id <= 0 or leader_id <= 0:
+        chaser_id = chaser.safe_get('slot_id', -1)
+        leader_id = leader.safe_get('slot_id', -1)
+
+        if chaser_id < 0 or leader_id < 0 or chaser_id == leader_id:
             return
         
         gap = self._get_gap(chaser, leader)
@@ -374,12 +375,8 @@ class OvertakePredictor:
     
     def _get_gap(self, chaser: RaceCar, leader: RaceCar) -> float:
         """Get gap between two cars (chaser to leader)"""
-        chaser_behind = chaser.safe_get('time_behind_leader', 0.0)
-        leader_behind = leader.safe_get('time_behind_leader', 0.0)
-        
-        gap = chaser_behind - leader_behind
-        return max(0, gap) if gap < 999 else 0
-    
+        return car_gap(leader, chaser) or 0.0
+
     def get_all_predictions(
         self,
         cars: List[RaceCar],
@@ -398,6 +395,7 @@ class OvertakePredictor:
                 continue
             groups.setdefault(category, []).append(car)
 
+        current_pairs = set()
         for group in groups.values():
             ordered = sorted(group, key=lambda c: c.safe_get('position', 999))
             for leader, chaser in zip(ordered, ordered[1:]):
@@ -405,10 +403,14 @@ class OvertakePredictor:
                     continue
                 gap = self._get_gap(chaser, leader)
                 if 0 < gap < 5:
+                    current_pairs.add((chaser.slot_id, leader.slot_id))
                     prediction = self.predict_overtake(chaser, leader, calculate_trends)
                     if prediction.likelihood > 0.3:
                         predictions.append(prediction)
         
+        if calculate_trends:
+            for pair in self._gap_history.keys() - current_pairs:
+                del self._gap_history[pair]
         self._previous_predictions = predictions
         return predictions
     

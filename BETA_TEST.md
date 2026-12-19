@@ -1,10 +1,17 @@
-# PythonLMU 2.1.0-beta.9 — candidato experimental para pruebas reales en Windows
+# PythonLMU 2.1.0-beta.10 — candidato experimental para pruebas reales en Windows
 
-Candidato experimental distribuido como código fuente. Mantener la Beta 7 publicada como referencia funcional. Auto Session es la estrategia normal y el aprendizaje adaptativo continúa exclusivamente en observación. No ejecutar dos versiones a la vez: comparten el perfil personal.
+Candidato experimental distribuido como código fuente. Mantener la Beta 9 publicada como referencia funcional. Auto Session es la estrategia normal y el aprendizaje adaptativo continúa exclusivamente en observación. No ejecutar dos versiones a la vez: comparten el perfil personal.
 
-## Validación prioritaria (beta.9)
+## Validación prioritaria (beta.10)
 
-- Cerrar Beta 7 sin desinstalarla y hacer una copia del perfil personal, incluidos ajustes y logs. En instalaciones de Python de Microsoft Store puede estar redirigido; el botón **Abrir registros del narrador** abre la ubicación efectiva.
+- En carrera multiclase con Auto Session, observar dos rivales de la misma categoría. Si otro coche de esa categoría se intercala, comprobar la nueva pareja. Un doblado o un coche de otra clase no debe provocar un duelo falso.
+- Observar el cruce de meta de dos rivales a menos de medio segundo. La intensidad se acumula por vueltas compartidas. Mientras sus contadores difieran, se suspende la lucha y se espera hasta tres segundos para conservar su historial.
+- Con dos duelos de tendencia comparable, comprobar si el siguiente cartel favorece al coche enfocado cuando su diferencia está como máximo tres décimas por encima de la alternativa o es menor. El cartel actual conserva su tiempo de lectura. Comprobar también un cambio de líder y un regreso desde una repetición.
+- Si se desea registrar las cámaras, iniciar con `start.bat --camera-diagnostics`. Anotar la hora de cualquier discrepancia y conservar los registros del narrador y los informes de `reports/editorial`.
+
+## Comprobaciones de regresión de la beta 9
+
+- Cerrar Beta 9 sin desinstalarla y hacer una copia del perfil personal, incluidos ajustes y logs. En instalaciones de Python de Microsoft Store puede estar redirigido; el botón **Abrir registros del narrador** abre la ubicación efectiva.
 - Actualizar la fuente navegador de OBS y verificar la revisión del diseño en la página de configuración. Probar a media pantalla y a 1280×720, 1920×1080 y 2560×1440. Revisar nombres largos, tiempo íntegro, descripción, noticia secundaria, una o varias líneas y ausencia de recortes.
 - Comprobar el crecimiento inmediato y la reducción tras cinco segundos de menor altura necesaria, y revisar posición, transparencia y altura máxima. En las noticias de tiempos, verificar que los datos duplicados desaparecen solo cuando siguen legibles en la cabecera.
 - Escuchar Texto y voz durante entrenamientos y comprobar la variedad de frases, el tiempo de vuelta, la mejora en milisegundos y el anuncio de récords. Los tiempos visuales conservan la precisión anterior.
@@ -28,7 +35,7 @@ Candidato experimental distribuido como código fuente. Mantener la Beta 7 publi
 - Verificar que DEMO no altera los ajustes del modo real. Cerrar una versión antes de abrir otra: el perfil personal no está diseñado para escrituras concurrentes.
 - Si aparece un incidente de piloto no identificado o desconectado, debe quedar en el historial pero no iniciar una repetición automática ni una repetición solicitada desde ese incidente. El registro de replay indicará el motivo del descarte. Se comprueba identidad y generación de la sesión a partir de datos recientes, no se garantiza que LMU conserve el vídeo.
 - El botón Vaciar cola elimina las repeticiones pendientes sin abortar la actual ni borrar el historial. La Beta 7 añade un margen de confirmación de entrada de dos segundos, con reintentos limitados y diagnósticos de cancelación.
-- Conservar la Beta 6 para volver atrás si fuera necesario. Cerrar una versión antes de abrir otra; ambas pueden utilizar el mismo perfil personal.
+- Conservar la Beta 9 para volver atrás si fuera necesario. Cerrar una versión antes de abrir otra porque comparten el perfil personal.
 
 ## Prueba inicial
 
@@ -56,8 +63,8 @@ La detección nativa de contactos permanece experimental, desactivada por defect
 
 - Auto Session: comprobar que al cambiar de piloto la cámara responde al interés deportivo y no introduce cortes innecesarios. No se exige cambiar de cámara en cada enfoque.
 - Tras una repetición, comprobar que el directo recupera un coche en pista cuando existen candidatos disponibles, incluso si el protagonista entra en boxes.
-- El observador integrado guarda automáticamente `logs/camera_observed_*.jsonl`. No hace falta ejecutar el BAT de captura externo ni consultar manualmente la API.
-- Comparar fluidez y rendimiento de LMU/OBS con la versión anterior. Si hay degradación, conservar el registro y volver a Beta 6. El observador solo consulta; todavía no controla variantes de cámara.
+- Con la opción `--camera-diagnostics`, el observador integrado guarda `logs/camera_observed_*.jsonl`. No hace falta ejecutar el BAT de captura externo ni consultar manualmente la API.
+- Comparar fluidez y rendimiento de LMU/OBS con la versión anterior. Si hay degradación, conservar el registro y volver a Beta 9. El observador solo consulta; todavía no controla variantes de cámara.
 - No es necesario activar aprendizaje para probar estas correcciones. Los registros de cámaras son independientes de la recopilación de entrenamiento.
 
 ## Diagnóstico al terminar
