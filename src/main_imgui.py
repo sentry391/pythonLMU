@@ -1087,13 +1087,13 @@ class BroadcastBackend:
         except Exception as e:
             logger.error(f"[Backend] Replay tick error: {e}")
 
-    def _overlay_broadcast_status(self, session, standings):
+    def _overlay_broadcast_status(self, standings):
         """Use the same cached confirmations as the narrator, even with voice off."""
         if self._mock:
             return "demo"
         if self.replay_manager.narrator_replay_snapshot() is not None:
             return "replay"
-        if (session and standings and self.race_data.automatic_control_allowed()
+        if (standings and self.race_data.automatic_control_allowed()
                 and self.replay_manager.narrator_live_allowed()):
             return "live"
         return "waiting"
@@ -1126,10 +1126,9 @@ class BroadcastBackend:
                     for s in standings
                 ])
             session = self.race_data.get_latest_session_info()
-            status = self._overlay_broadcast_status(session, standings)
             if session:
                 self.overlay_server.update_session({
-                    "broadcast_status": status,
+                    "broadcast_status": self._overlay_broadcast_status(standings),
                     "session_type": getattr(session, "session", "") or "",
                     "track_name": getattr(session, "track_name", "") or "",
                     "yellow_flag": getattr(session, "yellow_flag_state", "") or "",
@@ -1139,7 +1138,8 @@ class BroadcastBackend:
                     "remaining": getattr(session, "time_remaining_in_game_phase", 0) or 0,
                 })
             else:
-                self.overlay_server.update_session({"broadcast_status": status})
+                # Clear a previous session even before replay tracking is available.
+                self.overlay_server.update_session({"broadcast_status": "demo" if self._mock else "waiting"})
             focused = self.race_data.get_focused_car()
             if focused:
                 self.overlay_server.update_focused_car({
