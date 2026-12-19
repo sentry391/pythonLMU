@@ -14,8 +14,8 @@ let tick;
 ctx.poll = callback => { tick = callback; };
 vm.runInContext(html.split('<script>')[1].split('</script>')[0], ctx);
 
-const cars = ['Leader', 'LAP', '+1.125', '-', '', null, undefined, '<b>1</b>'].map(
-    (gap_leader, i) => ({position:i+1, driver_name:'Pilot', car_class:'GT3', gap_leader}));
+const cars = ['Leader', 'LAP', '+1L', '+1.125', '-', '', null, undefined, '<b>1</b>'].map(
+    (gap_leader, i) => ({position:i+1, driver_name:'Pilot', car_class:['Hypercar','HYPERCAR_ELMS'][i] || 'GT3', gap_leader}));
 async function check(session, standings, label, state) {
     ctx.api = async path => path === 'session' ? session : standings;
     await tick();
@@ -24,7 +24,11 @@ async function check(session, standings, label, state) {
 }
 const live = {broadcast_status:'live'};
 await check(live, cars, 'LIVE', 'live');
-assert.equal(nodes.rows.innerHTML.match(/class="col-gap gap-lead"/g).length, cars.length);
+assert.equal(nodes.rows.innerHTML.match(/class="col-gap gap-lead"/g).length, cars.length - 1);
+assert.equal(nodes.rows.innerHTML.match(/gap-leader/g).length, 1);
+assert.ok(nodes.rows.innerHTML.includes('gap-leader">Leader</div>'));
+assert.equal(nodes.rows.innerHTML.match(/>HYPER<\/span>/g).length, 2);
+assert.ok(nodes.rows.innerHTML.includes('>GT3</span>'));
 assert.ok(nodes.rows.innerHTML.includes('&lt;b&gt;1&lt;/b&gt;'));
 await check({broadcast_status:'waiting'}, cars, 'EN ESPERA', 'waiting');
 await check({broadcast_status:'replay'}, cars, 'REPLAY', 'replay');

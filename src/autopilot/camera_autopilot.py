@@ -91,7 +91,8 @@ class CameraAutopilot:
         self._last_evaluation_time: float = 0
         self._last_camera_change_time: float = 0
         
-        # Paused state (for replays)
+        # Serialize operator presets with an automatic switch already in flight.
+        self.command_lock = threading.Lock()
         self._paused = False
         
         # Statistics
@@ -201,7 +202,11 @@ class CameraAutopilot:
     
     def resume(self):
         """Resume the autopilot after pause"""
+        with self._focus_request_lock:
+            self._focus_request = None
+        self._camera_view_known = False
         self._paused = False
+        self._focus_wakeup.set()
         logger.info("[CameraAutopilot] Resumed")
     
     @property
@@ -633,7 +638,13 @@ class CameraAutopilot:
             return False
 
     def _switch_camera(self, camera: str) -> bool:
-        """Switch to a different camera"""
+        """Recheck the operator pause after any pending camera command."""
+        with self.command_lock:
+            if self.is_paused() or self._stop_event.is_set():
+                return False
+            return self._send_automatic_camera(camera)
+
+    def _send_automatic_camera(self, camera: str) -> bool:
         # CIRCUITO (ID 4) should have cycle=true, others cycle=false
         # SWINGMAN should not cycle - it's a specific broadcast angle
         cycle = (camera.upper() == "CIRCUITO")

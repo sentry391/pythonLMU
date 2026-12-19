@@ -55,7 +55,7 @@ async function tick() {
                 <div><span class="pos-badge ${posCls}">${esc(s.position)}</span></div>
                 <div><span class="cls-badge" style="background:${clsColor(esc(s.car_class))}">${clsShort(esc(s.car_class))}</span></div>
                 <div class="driver">${esc(s.driver_name)}${team}</div>
-                <div class="col-gap gap-lead">${esc(s.gap_leader)}</div>
+                <div class="col-gap gap-lead${s.position === 1 ? " gap-leader" : ""}">${esc(s.gap_leader)}</div>
                 <div class="col-gap ${gapNextCls}">${esc(gapNext)}</div>
                 <div class="col-best ${bestCls}">${esc(s.best_lap)}</div>
                 <div class="col-laps">${esc(s.laps_completed || 0)}</div>

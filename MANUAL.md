@@ -30,7 +30,9 @@ Las pestañas **All Classes**, **Hypercar**, **LMP2**, **LMP3**, **LMGT3** y **G
 | **Tyre** | Pulsa el compuesto para abrir o cerrar el detalle de neumáticos. |
 | **VE** | Porcentaje de energía virtual. El guion indica que falta ese dato. |
 
-En **Candidatos** puedes elegir otro piloto. Si el director sigue activo, puede cambiar de enfoque después de la selección manual.
+En **Candidatos** puedes elegir otro piloto. Al enfocar un coche a mano se pausa la selección automática de cámaras. El director de pilotos puede seguir cambiando de coche. Para mantener también el coche, usa **A**.
+
+En **En vivo**, la bandera **CHECKERED** aparece en las fases 8 y 11 de LMU o al alcanzar el 100 % de la sesión, aunque no coincidan ambas señales.
 
 ## Dirección y cámaras
 
@@ -47,7 +49,7 @@ En **Autopilotos → Configuración avanzada** puedes controlar por separado **D
 | **Whole Grid** | Cobertura de la parrilla completa. |
 | **Custom** | Ajustes propios en **Pesos personalizados**. |
 
-En **Camaras**, pulsa una cámara de la lista para seleccionarla. Marca **Auto** para salir de la selección manual y comprueba que el piloto automático de cámara esté activo. **Panel de Control** y **Vista Overlays** abren las páginas de LMU.
+En **Camaras**, pulsa **Capó**, **Parachoques**, **Persecución** o **Seguimiento lateral**. La selección manual pausa los cambios automáticos de cámara hasta que marques **Auto** o vuelvas a activar el director. Si el piloto de cámara ya estaba apagado, actívalo en **Configuración avanzada**. Si LMU rechaza el cambio, se conserva la selección anterior. **Panel de Control** y **Vista Overlays** abren las páginas de LMU.
 
 En **Feedback**, **GOOD** y **BAD** registran tu valoración. **Next best** pide el siguiente candidato y **Reset ML** reinicia el aprendizaje. En **Auto Session**, la selección de pilotos prescinde de **ML Learning**, **Random focus** y **LSTM**. Puedes mantener desactivadas las opciones de **Recopilación y aprendizaje experimental** durante la emisión. **Aprendizaje adaptativo (observación)** evalúa las decisiones sin controlar la realización.
 
@@ -70,6 +72,8 @@ En OBS, añade una fuente de **Navegador** por cada elemento que quieras emitir.
 | Clasificación | `http://127.0.0.1:8081/standings.html` |
 | Cartel del narrador | `http://127.0.0.1:8765/overlay` |
 | Configuración del narrador, para abrir en el navegador | `http://127.0.0.1:8765/` |
+
+La clasificación muestra **HYPER** para Hypercar y Hypercar ELMS. El intervalo del líder general aparece en dorado y en negrita.
 
 La clasificación consulta el estado de la emisión cada segundo. **LIVE** indica directo confirmado y **REPLAY** identifica una repetición confirmada, incluida una iniciada desde el simulador. **EN ESPERA** aparece en las transiciones o cuando faltan datos recientes. **SIN CONEXIÓN** indica que falla una de las consultas al servidor del overlay. **DEMO** identifica los datos simulados. La etiqueta describe la emisión y la tabla muestra los últimos datos recibidos.
 

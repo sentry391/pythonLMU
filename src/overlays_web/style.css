@@ -131,7 +131,7 @@ body.tower { align-items: flex-start; }
 .cls-badge {
     justify-self: center;
     display: inline-block;
-    width: 30px;
+    width: 36px;
     font-size: 8px;
     font-weight: 800;
     letter-spacing: 0.4px;
@@ -147,6 +147,7 @@ body.tower { align-items: flex-start; }
 
 .col-gap { text-align: right; font-family: Consolas, Menlo, monospace; font-size: 11px; }
 .gap-lead { color: #FFAA66; }
+.gap-leader { color: #FFD700; font-weight: 700; }
 .gap-next { color: #00BFFF; }
 .col-best { text-align: right; font-family: Consolas, Menlo, monospace; font-size: 10px; }
 .best-good { color: #BA55D3; }
