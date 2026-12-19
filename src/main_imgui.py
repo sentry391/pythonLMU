@@ -1179,6 +1179,12 @@ class BroadcastBackend:
             logger.warning(f"[Backend] Overlay push error: {e}")
 
     # -------------------------------------------------------------- actions
+    def _director_enabled(self):
+        # Use operator intent, including while workers restart after a replay.
+        requested = self.runtime_preferences.requested
+        return (requested["director_driver_requested"] and requested["director_camera_requested"]
+                and self._camera_manual is None)
+
     def focus_driver(self, slot_id):
         if slot_id is None or slot_id < 0:
             return
@@ -1187,7 +1193,7 @@ class BroadcastBackend:
                 self.last_status = "No se pudo enfocar el coche"
                 return False
             with self._lock:
-                if self._camera_manual is None:
+                if self._camera_manual is None and not self._director_enabled():
                     self.camera_autopilot.pause()
                     self._camera_manual = self._confirmed_camera = self.camera_autopilot.current_camera
             car = self.race_data.get_car_by_slot(slot_id)
@@ -1336,14 +1342,16 @@ class BroadcastBackend:
         self._select_manual_camera(name, lambda: self.camera_autopilot.set_camera(name))
 
     def _select_manual_camera(self, name, apply):
-        # Pause before scheduling work. Preserve the last confirmed choice if
-        # LMU rejects a preset. The UI never waits for the camera REST call.
+        # A director preview is one command, not a change of operating mode.
+        # Outside automatic direction the existing manual hold still applies.
         token = object()
         pilot = self.camera_autopilot
         with self._lock:
-            pilot.pause()
+            preview = self._director_enabled()
+            if not preview:
+                pilot.pause()
+                self._camera_manual = name
             self._camera_request = token
-            self._camera_manual = name
             self.last_status = f"Camera: {name}"
 
         def worker():
@@ -1358,12 +1366,15 @@ class BroadcastBackend:
                 with self._lock:
                     if self._camera_request is not token:
                         return
-                    if ok:
-                        self._confirmed_camera = name
-                    else:
-                        self._camera_manual = self._confirmed_camera
-                        if self._camera_manual is None:
-                            pilot.resume()
+                    self._camera_request = None
+                    if not preview:
+                        if ok:
+                            self._confirmed_camera = name
+                        else:
+                            self._camera_manual = self._confirmed_camera
+                            if self._camera_manual is None:
+                                pilot.resume()
+                    if not ok:
                         self.last_status = f"Camera: {name} (sin LMU o fallo)"
 
         threading.Thread(target=worker, daemon=True).start()
@@ -1477,7 +1488,13 @@ class BroadcastBackend:
     def focus_camera(self, camera_id, track_side_group=1):
         camera_id, group = int(camera_id), int(track_side_group)
         name = dict(CAMERA_PRESETS).get(camera_id, str(camera_id))
-        self._select_manual_camera(name, lambda: self.camera_system.apply_preset(camera_id, group))
+        def apply():
+            if not self.camera_system.apply_preset(camera_id, group):
+                return False
+            self.camera_autopilot.note_manual_camera(name)
+            return True
+
+        self._select_manual_camera(name, apply)
 
     def open_overlays(self):
         self._open_overlay_url(
@@ -1509,6 +1526,9 @@ class BroadcastBackend:
             next_candidates = [c for c in candidates if c.slot_id != current]
             if next_candidates:
                 best = next_candidates[0]
+                if self._director_enabled():
+                    self.focus_driver(best.slot_id)
+                    return
                 self.driver_autopilot._pinned_car.pin(
                     best.slot_id, best.driver_name, str(best.slot_id)
                 )

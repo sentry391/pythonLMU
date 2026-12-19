@@ -251,6 +251,9 @@ class DriverAutopilotCore:
     def notify_manual_focus_change(self, slot_id: int, car: RaceCar):
         """Notify autopilot of manual focus change."""
         self._last_focus_slot = slot_id
+        self._current_focus_car = car
+        self._last_focus_change_time = datetime.now()
+        self.current_focus_interest = None
         self._focus_change_count += 1
         
         if self._focus_change_count >= 3:

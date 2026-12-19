@@ -30,7 +30,7 @@ Las pestañas **All Classes**, **Hypercar**, **LMP2**, **LMP3**, **LMGT3** y **G
 | **Tyre** | Pulsa el compuesto para abrir o cerrar el detalle de neumáticos. |
 | **VE** | Porcentaje de energía virtual. El guion indica que falta ese dato. |
 
-En **Candidatos** puedes elegir otro piloto. Al enfocar un coche a mano se pausa la selección automática de cámaras. El director de pilotos puede seguir cambiando de coche. Para mantener también el coche, usa **A**.
+En **Candidatos** puedes elegir otro piloto. Con el director automático activo, al pulsar un nombre, avanzar o retroceder de piloto o usar **Next best**, verás el coche elegido. La selección automática de pilotos y cámaras continúa con su ritmo habitual. Para mantener un coche en pantalla, usa **A**.
 
 En **En vivo**, la bandera **CHECKERED** aparece en las fases 8 y 11 de LMU o al alcanzar el 100 % de la sesión, aunque no coincidan ambas señales.
 
@@ -49,7 +49,7 @@ En **Autopilotos → Configuración avanzada** puedes controlar por separado **D
 | **Whole Grid** | Cobertura de la parrilla completa. |
 | **Custom** | Ajustes propios en **Pesos personalizados**. |
 
-En **Camaras**, pulsa **Capó**, **Parachoques**, **Persecución** o **Seguimiento lateral**. La selección manual pausa los cambios automáticos de cámara hasta que marques **Auto** o vuelvas a activar el director. Si el piloto de cámara ya estaba apagado, actívalo en **Configuración avanzada**. Si LMU rechaza el cambio, se conserva la selección anterior. **Panel de Control** y **Vista Overlays** abren las páginas de LMU.
+En **Camaras**, pulsa **Capó**, **Parachoques**, **Persecución** o **Seguimiento lateral**. Con el director automático activo, el cambio de vista es puntual. **Auto** sigue marcado y ambos automatismos siguen activos. Con el director desactivado, la selección manual se mantiene hasta que marques **Auto** o actives el director. Si el piloto de cámara ya estaba apagado, actívalo en **Configuración avanzada**. Si LMU rechaza el cambio, se conserva la selección anterior. **Panel de Control** y **Vista Overlays** abren las páginas de LMU.
 
 En **Feedback**, **GOOD** y **BAD** registran tu valoración. **Next best** pide el siguiente candidato y **Reset ML** reinicia el aprendizaje. En **Auto Session**, la selección de pilotos prescinde de **ML Learning**, **Random focus** y **LSTM**. Puedes mantener desactivadas las opciones de **Recopilación y aprendizaje experimental** durante la emisión. **Aprendizaje adaptativo (observación)** evalúa las decisiones sin controlar la realización.
 
