@@ -3,6 +3,7 @@
  * No LMU, OBS, external network requests or runtime dependencies.
  * Run with NARRATOR_CHROME pointing to Chrome/Chromium if not on PATH.
  */
+import './check_standings.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

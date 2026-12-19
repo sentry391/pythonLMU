@@ -73,8 +73,11 @@ function clsColor(cls) {
     return CLASS_COLORS[key] || "#666666";
 }
 
+const CLASS_SHORT = {HYPERCAR: "HYPER", HYPERCAR_ELMS: "HYPER"};
+
 function clsShort(cls) {
-    return (cls || "?").slice(0, 6).toUpperCase();
+    const key = String(cls || "?").toUpperCase();
+    return CLASS_SHORT[key] || key.slice(0, 6);
 }
 
 function patch(selector, html) {

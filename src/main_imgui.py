@@ -204,6 +204,8 @@ class BroadcastBackend:
         self._session_cache = None
         self._session_cache_time = 0.0
         self._camera_manual = None
+        self._confirmed_camera = None
+        self._camera_request = None
         self.focused_driver_name = ""
         self.last_status = "Modo DEMO (sin LMU)" if mock else "Inicializando..."
         self.last_impact_text = ""
@@ -852,7 +854,8 @@ class BroadcastBackend:
             st.focused = None
 
         st.dap_active = bool(self.driver_autopilot.is_active)
-        st.cap_active = bool(self.camera_autopilot.is_active)
+        st.camera_manual = self._camera_manual
+        st.cap_active = bool(self.camera_autopilot.is_active) and st.camera_manual is None
         st.ml_enabled = bool(self.driver_autopilot.is_learning_enabled())
         st.random_mode = bool(getattr(self.driver_autopilot, "_random_mode", False))
         st.lstm_enabled = bool(getattr(self.driver_autopilot, "_lstm_enabled", False))
@@ -862,7 +865,7 @@ class BroadcastBackend:
         st.training_requested = requested["training_recording_requested"]
         st.adaptive_requested = requested["adaptive_learning_requested"]
         st.dap_requested = requested["director_driver_requested"]
-        st.cap_requested = requested["director_camera_requested"]
+        st.cap_requested = requested["director_camera_requested"] and st.camera_manual is None
         st.training_samples = self.training_recorder.total_samples + self.timed_training_recorder.total_samples
         st.adaptive_stats = self.adaptive_worker.stats()
         st.editorial_stats = self.editorial_monitor.stats()
@@ -923,7 +926,6 @@ class BroadcastBackend:
         if manual_status.startswith('Replay pendiente:'):
             st.last_status = manual_status
         st.cameras = list(self.cameras)
-        st.camera_manual = self._camera_manual
         st.last_impact_text = self.last_impact_text
 
         try:
@@ -1087,6 +1089,17 @@ class BroadcastBackend:
         except Exception as e:
             logger.error(f"[Backend] Replay tick error: {e}")
 
+    def _overlay_broadcast_status(self, standings):
+        """Use the same cached confirmations as the narrator, even with voice off."""
+        if self._mock:
+            return "demo"
+        if self.replay_manager.narrator_replay_snapshot() is not None:
+            return "replay"
+        if (standings and self.race_data.automatic_control_allowed()
+                and self.replay_manager.narrator_live_allowed()):
+            return "live"
+        return "waiting"
+
     def push_overlay_data(self):
         try:
             standings = self.race_data.get_latest_standings()
@@ -1117,6 +1130,7 @@ class BroadcastBackend:
             session = self.race_data.get_latest_session_info()
             if session:
                 self.overlay_server.update_session({
+                    "broadcast_status": self._overlay_broadcast_status(standings),
                     "session_type": getattr(session, "session", "") or "",
                     "track_name": getattr(session, "track_name", "") or "",
                     "yellow_flag": getattr(session, "yellow_flag_state", "") or "",
@@ -1125,6 +1139,9 @@ class BroadcastBackend:
                     "elapsed": getattr(session, "current_event_time", 0) or 0,
                     "remaining": getattr(session, "time_remaining_in_game_phase", 0) or 0,
                 })
+            else:
+                # Clear a previous session even before replay tracking is available.
+                self.overlay_server.update_session({"broadcast_status": "demo" if self._mock else "waiting"})
             focused = self.race_data.get_focused_car()
             if focused:
                 self.overlay_server.update_focused_car({
@@ -1166,13 +1183,20 @@ class BroadcastBackend:
         if slot_id is None or slot_id < 0:
             return
         try:
-            self.client.focus_driver(slot_id)
+            if not self.client.focus_driver(slot_id):
+                self.last_status = "No se pudo enfocar el coche"
+                return False
+            with self._lock:
+                if self._camera_manual is None:
+                    self.camera_autopilot.pause()
+                    self._camera_manual = self._confirmed_camera = self.camera_autopilot.current_camera
             car = self.race_data.get_car_by_slot(slot_id)
             # Manual focus is a learning signal: keep the timers/counters of the
             # autopilot in sync with what is actually on screen.
             self.driver_autopilot.notify_manual_focus_change(slot_id, car)
             if car and car.driver_name:
                 self.last_status = f"Focused: {car.driver_name}"
+            return True
         except Exception as e:
             logger.error(f"[Backend] Focus error: {e}")
 
@@ -1200,7 +1224,10 @@ class BroadcastBackend:
             self.last_status = "Repetición en curso: vuelve al directo antes de cambiar el director"
             return
         requested = self.runtime_preferences.requested
-        target = not (requested["director_driver_requested"] and requested["director_camera_requested"])
+        manual = getattr(self, "_camera_manual", None) is not None
+        target = manual or not (requested["director_driver_requested"] and requested["director_camera_requested"])
+        if manual:
+            self.set_camera_auto()
         self._request_pilot("director_driver_requested", self.driver_autopilot, target)
         self._request_pilot("director_camera_requested", self.camera_autopilot, target)
         self._apply_pending_runtime()
@@ -1226,6 +1253,13 @@ class BroadcastBackend:
         self._toggle_pilot("director_driver_requested", self.driver_autopilot)
 
     def toggle_cap(self):
+        if getattr(self, "_camera_manual", None) is not None:
+            if self.replay_manager.is_replay_active():
+                return
+            self.set_camera_auto()
+            self._request_pilot("director_camera_requested", self.camera_autopilot, True)
+            self._apply_pending_runtime()
+            return
         self._toggle_pilot("director_camera_requested", self.camera_autopilot)
 
     def set_mode(self, idx):
@@ -1299,16 +1333,38 @@ class BroadcastBackend:
             logger.error(f"[Backend] LSTM toggle error: {e}")
 
     def set_camera(self, name):
-        self._camera_manual = name
-        self.last_status = f"Camera: {name}"
+        self._select_manual_camera(name, lambda: self.camera_autopilot.set_camera(name))
+
+    def _select_manual_camera(self, name, apply):
+        # Pause before scheduling work. Preserve the last confirmed choice if
+        # LMU rejects a preset. The UI never waits for the camera REST call.
+        token = object()
+        pilot = self.camera_autopilot
+        with self._lock:
+            pilot.pause()
+            self._camera_request = token
+            self._camera_manual = name
+            self.last_status = f"Camera: {name}"
 
         def worker():
-            try:
-                ok = self.camera_autopilot.set_camera(name)
-                if not ok:
-                    self.last_status = f"Camera: {name} (sin LMU o fallo)"
-            except Exception as e:
-                logger.error(f"[Backend] Set camera error: {e}")
+            with pilot.command_lock:
+                if self._camera_request is not token:
+                    return
+                try:
+                    ok = apply()
+                except Exception as exc:
+                    logger.error(f"[Backend] Camera error: {exc}")
+                    ok = False
+                with self._lock:
+                    if self._camera_request is not token:
+                        return
+                    if ok:
+                        self._confirmed_camera = name
+                    else:
+                        self._camera_manual = self._confirmed_camera
+                        if self._camera_manual is None:
+                            pilot.resume()
+                        self.last_status = f"Camera: {name} (sin LMU o fallo)"
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1412,22 +1468,16 @@ class BroadcastBackend:
             return False
 
     def set_camera_auto(self):
-        self._camera_manual = None
-        self.last_status = "Camera: Auto"
+        with self._lock:
+            self._camera_request = None
+            self._camera_manual = self._confirmed_camera = None
+            self.camera_autopilot.resume()
+            self.last_status = "Camera: Auto"
 
     def focus_camera(self, camera_id, track_side_group=1):
-        name = dict(CAMERA_PRESETS).get(int(camera_id), str(camera_id))
-        self.last_status = f"Camera: {name}"
-
-        def worker():
-            try:
-                ok = self.camera_system.apply_preset(int(camera_id), int(track_side_group))
-                if not ok:
-                    self.last_status = f"Camera: {name} (sin LMU o fallo)"
-            except Exception as e:
-                logger.error(f"[Backend] Focus camera error: {e}")
-
-        threading.Thread(target=worker, daemon=True).start()
+        camera_id, group = int(camera_id), int(track_side_group)
+        name = dict(CAMERA_PRESETS).get(camera_id, str(camera_id))
+        self._select_manual_camera(name, lambda: self.camera_system.apply_preset(camera_id, group))
 
     def open_overlays(self):
         self._open_overlay_url(
@@ -1462,8 +1512,8 @@ class BroadcastBackend:
                 self.driver_autopilot._pinned_car.pin(
                     best.slot_id, best.driver_name, str(best.slot_id)
                 )
-                self.client.focus_driver(best.slot_id)
-                self.last_status = f"Cambiado a {best.driver_name} (feedback negativo)"
+                if self.focus_driver(best.slot_id):
+                    self.last_status = f"Cambiado a {best.driver_name} (feedback negativo)"
 
                 def unpin():
                     time.sleep(3)

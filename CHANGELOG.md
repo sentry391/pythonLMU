@@ -7,6 +7,8 @@
 - Prefer a comparable battle involving the single focused car. Preserve closing priority, reading time, category rotation and higher-priority news. The narrator does not command camera changes.
 - Announce sustained battles and closing gaps once per pair, with a quiet interval and a lower priority than incidents or position changes. Keep both names and the class in speech without account suffixes or constantly changing gaps.
 - Carry confirmed race baselines, observed leader change counts and pit visits across verified replays of up to two minutes. Reconfirm live order and restart continuous measurements after returning.
+- Refresh car coordinates and player flags in both in-place caches. The OBS timing tower now uses confirmed broadcast status, handles disconnection and uses a single gap-leader class. Update the Spanish manual to match the ImGui controls.
+- Recognize game phase 8 as finished. Hold manual camera and driver-focus choices against automatic camera switches until the operator releases them. Use HYPER for both Hypercar variants and highlight the overall leader only.
 - Windows source candidate for live testing. Keep the published Beta 9 as a fallback.
 
 ## 2.1.0-beta.9 — experimental candidate for live Windows testing

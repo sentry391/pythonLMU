@@ -135,6 +135,11 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
             # Keep snapshot selection and cache population atomic with updates.
             with self._cache_lock:
                 cached = self._get_cached(cache_key)
+                # The UI normally publishes once per second. A stalled producer
+                # must not leave LIVE or REPLAY on screen indefinitely.
+                if (path == '/api/session' and 'broadcast_status' in self.server.session_data
+                        and time() - self.server.session_updated_at > 3.0):
+                    cached = b'{"broadcast_status":"waiting"}'
                 if cached is None:
                     endpoints = {
                         '/api/standings': 'standings_data',
@@ -278,6 +283,7 @@ class OverlayServerService:
         # Data cache
         self._standings_data = {}
         self._session_data = {}
+        self._session_updated_at = 0.0
         self._focused_car_data = {}
         self._events_data = []
         self.narrator_provider = None
@@ -292,6 +298,7 @@ class OverlayServerService:
         self._server = ThreadingHTTPServer((self._host, self._port), self._handler)
         self._server.standings_data = self._standings_data
         self._server.session_data = self._session_data
+        self._server.session_updated_at = self._session_updated_at
         self._server.focused_car_data = self._focused_car_data
         self._server.events_data = self._events_data
         self._server.web_dir = self._web_dir
@@ -327,6 +334,9 @@ class OverlayServerService:
     def update_session(self, data: dict):
         """Update session data and invalidate cache"""
         with self._handler._cache_lock:
+            self._session_updated_at = time()
+            if self._server is not None:
+                self._server.session_updated_at = self._session_updated_at
             if self._session_data == data:
                 return
             data = deepcopy(data)

@@ -10,7 +10,7 @@
 <div class="panel tower-panel">
     <div class="tower-header">
         <h1>TIMING TOWER</h1>
-        <span id="liveTag" class="live-tag">LIVE</span>
+        <span id="liveTag" class="live-tag" data-state="waiting">EN ESPERA</span>
     </div>
     <div class="tower-cols">
         <span>POS</span>
@@ -27,14 +27,26 @@
 
 <script src="/app.js"></script>
 <script>
+function updateBroadcastTag(session, standings) {
+    const tag = document.getElementById("liveTag");
+    const labels = {live: "LIVE", replay: "REPLAY", demo: "DEMO",
+                    waiting: "EN ESPERA", offline: "SIN CONEXIÓN"};
+    let state = session && session.broadcast_status;
+    if (!session || !standings) state = "offline";
+    else if (!["live", "replay", "demo"].includes(state)) state = "waiting";
+    else if (state === "live" && !standings.length) state = "waiting";
+    tag.dataset.state = state;
+    setText("liveTag", labels[state]);
+}
+
 async function tick() {
     const [standings, session] = await Promise.all([api("standings"), api("session")]);
 
-    if (standings && standings.length) {
+    updateBroadcastTag(session, standings);
+    if (Array.isArray(standings) && standings.length) {
         let html = "";
         standings.forEach((s, i) => {
             const posCls = s.position === 1 ? "pos-1" : s.position === 2 ? "pos-2" : s.position === 3 ? "pos-3" : "pos-n";
-            const gapLeadCls = s.gap_leader === "Leader" || s.gap_leader === "LAP" ? "gap-lead" : "gap-lead";
             const bestCls = s.best_lap !== "---" && s.best_lap !== "-" ? "best-good" : "best-none";
             const gapNext = s.gap_next && s.gap_next !== "-" ? s.gap_next : "-";
             const gapNextCls = gapNext !== "-" ? "gap-next" : "best-none";
@@ -43,7 +55,7 @@ async function tick() {
                 <div><span class="pos-badge ${posCls}">${esc(s.position)}</span></div>
                 <div><span class="cls-badge" style="background:${clsColor(esc(s.car_class))}">${clsShort(esc(s.car_class))}</span></div>
                 <div class="driver">${esc(s.driver_name)}${team}</div>
-                <div class="col-gap ${gapLeadCls}">${esc(s.gap_leader)}</div>
+                <div class="col-gap gap-lead${s.position === 1 ? " gap-leader" : ""}">${esc(s.gap_leader)}</div>
                 <div class="col-gap ${gapNextCls}">${esc(gapNext)}</div>
                 <div class="col-best ${bestCls}">${esc(s.best_lap)}</div>
                 <div class="col-laps">${esc(s.laps_completed || 0)}</div>
@@ -67,10 +79,10 @@ async function tick() {
         if (session.yellow_flag && session.yellow_flag !== "NONE") {
             parts.push(`FCY:${session.yellow_flag}`);
         }
-        patch("footer", parts.map(esc).join("  │  "));
+        patch("footer", parts.length ? parts.map(esc).join("  │  ") : "ESPERANDO DATOS...");
     }
 
-    if (!standings) patch("footer", "SIN CONEXIÓN");
+    if (!session || !standings) patch("footer", "SIN CONEXIÓN");
 }
 poll(tick, 1000);
 </script>

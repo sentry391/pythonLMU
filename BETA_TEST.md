@@ -4,6 +4,11 @@ Candidato experimental distribuido como código fuente. Mantener la Beta 9 publi
 
 ## Validación prioritaria (beta.10)
 
+- Con ambas automatizaciones activas, pulsa Persecución y espera varios intervalos de cámara. Cambia de piloto a mano y comprueba que el control de cámara permanece en manual. Vuelve a Auto. Repite la prueba reactivando el director. Comprueba también un regreso de repetición.
+- Al final de carrera comprueba CHECKERED en la fase 8 incluso por debajo del 100 %. En la clasificación de OBS comprueba HYPER y el intervalo dorado solo para P1, con algún coche doblado.
+
+- En OBS, actualiza la fuente de clasificación `http://127.0.0.1:8081/standings.html`. Comprueba LIVE en directo, REPLAY en una repetición automática, manual y externa, y LIVE al volver. Durante las transiciones puede aparecer EN ESPERA. Al cerrar el programa con la fuente aún abierta debe aparecer SIN CONEXIÓN. En una ejecución con `start_mock.bat` debe aparecer DEMO.
+
 - Con Texto y voz, escuchar una lucha estable y un acercamiento entre otros dos pilotos. Deben oírse los nombres y la categoría. Comprobar que la variación de la diferencia no provoca nuevas lecturas y que un cambio de liderato tiene prioridad.
 - Tras una repetición corta en la misma carrera, comprobar que el progreso conserva la posición de referencia y que las visitas confirmadas a boxes siguen contabilizadas. La duración del liderato y el cálculo de ritmo se miden de nuevo desde el directo. Un cambio de sesión debe borrar el historial anterior.
 

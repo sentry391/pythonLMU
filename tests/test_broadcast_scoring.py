@@ -312,10 +312,14 @@ def test_failed_camera_switch_preserves_previous_angle_and_timestamp():
     from datetime import datetime, timedelta
     from autopilot.camera_autopilot import CameraAutopilot
     previous = datetime.now() - timedelta(seconds=30)
-    pilot = SimpleNamespace(_client=SimpleNamespace(change_camera=lambda *a, **k: False),
-                            _current_camera="SWINGMAN", _last_switch_time=previous,
-                            _feature_extractor=None)
-    assert CameraAutopilot._switch_camera(pilot, "CIRCUITO") is False
+    from unittest.mock import Mock
+    client = Mock()
+    client.change_camera.return_value = False
+    pilot = CameraAutopilot(client, SimpleNamespace(), learning_enabled=False)
+    pilot._current_camera = "SWINGMAN"
+    pilot._last_switch_time = previous
+    assert pilot._switch_camera("CIRCUITO") is False
+    client.change_camera.assert_called_once_with("CIRCUITO", cycle=True)
     assert pilot._current_camera == "SWINGMAN"
     assert pilot._last_switch_time == previous
 

@@ -264,7 +264,7 @@ class RaceDataService:
     
     def _copy_car_data(self, existing: RaceCar, new: RaceCar):
         """Copy data from new car to existing car"""
-        for field in ['driver_name', 'car_class_raw', 'position', 'laps_completed', 
+        for field in ['car_position', 'is_player', 'driver_name', 'car_class_raw', 'position', 'laps_completed', 
                       'last_lap_time', 'best_lap_time', 'lap_distance', 'sector', 
                       'pitting', 'penalties', 'vehicle_name', 'vehicle_filename',
                       'team_name', 'pit_stop_count', 'stint_laps', 'speed',
@@ -285,7 +285,7 @@ class RaceDataService:
     
     def _copy_standing_data(self, existing: DriverStanding, new: DriverStanding):
         """Copy data from new standing to existing standing"""
-        for field in ['driver_name', 'car_class', 'position', 'laps_completed',
+        for field in ['car_position', 'is_player', 'driver_name', 'car_class', 'position', 'laps_completed',
                       'last_lap_time', 'best_lap_time', 'lap_distance', 'sector',
                       'pitting', 'penalties', 'vehicle_name', 'vehicle_filename',
                       'team_name', 'pit_stop_count', 'stint_laps', 'speed',

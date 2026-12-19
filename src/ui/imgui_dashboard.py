@@ -357,7 +357,7 @@ class ImGuiDashboard:
 
         flag_color = (0.30, 0.95, 0.50, 1.0)
         flag_text = "LIVE"
-        if session.game_phase == 11 or session.race_completion_percent >= 100:
+        if session.game_phase in (8, 11) or session.race_completion_percent >= 100:
             flag_text = "CHECKERED"
             flag_color = (1.0, 1.0, 1.0, 1.0)
         elif session.yellow_flag_state:
@@ -892,7 +892,10 @@ class ImGuiDashboard:
                 self.b.focus_camera(cam_id, 1)
         imgui.separator()
         imgui.text("Status")
-        imgui.text(f"Camera: {st.cam_active_name}")
+        if st.camera_manual is not None:
+            imgui.text_wrapped(f"Manual: {st.camera_manual}. Pulsa Auto para liberar la cámara.")
+        else:
+            imgui.text(f"Camera: {st.cam_active_name}")
         imgui.separator()
         imgui.text("Broadcast Overlay")
         if imgui.button("Panel de Control"):
