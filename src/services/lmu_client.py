@@ -61,6 +61,11 @@ class LmuClient:
         if previous is not None:
             logger.info(f"[LMUClient] {endpoint} recovered (additional failures: {previous[1]})")
 
+    # Risan Apps - modo piloto: mientras conduces, el programa no manda ninguna
+    # orden a LMU (camaras, coche enfocado, repeticiones, paneles). Solo lee datos.
+    # Unica excepcion: salir de una repeticion que ya estuviera en marcha.
+    commands_blocked = False
+
     def _http(self, operation, url, *args, **kwargs):
         """Measure existing requests, without retrying or changing responses."""
         from services.rest_metrics import rest_metrics
@@ -68,6 +73,11 @@ class LmuClient:
         if operation == "request":
             # The generic requests path passes the HTTP verb before the URL.
             method, url, args = url, args[0], args[1:]
+        if LmuClient.commands_blocked and str(method).lower() not in ("get", "head", "options"):
+            leaving_replay = (str(url).rstrip("/").endswith("/rest/replay/toggleactive")
+                              and self.get_replay_status() is True)
+            if not leaving_replay:
+                raise RuntimeError("Modo piloto: ordenes a LMU bloqueadas")
         started = time.monotonic()
         response = None
         try:

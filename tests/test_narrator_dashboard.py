@@ -66,7 +66,8 @@ def test_overlay_tab_keeps_only_narrator_controls(monkeypatch, status, action):
 
     dashboard._refresh.assert_called_once()
     gui.slider_float.assert_not_called()
-    assert gui.text_colored.call_args_list == [call((0.35, 0.80, 1.0, 1.0), "NarradorLMU")]
+    # Colores de la version Risan Apps
+    assert gui.text_colored.call_args_list == [call(imgui_dashboard._rgba("accent_hi"), "NarradorLMU")]
     if action:
         assert call(action) in gui.button.call_args_list
     else:

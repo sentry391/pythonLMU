@@ -60,6 +60,46 @@ WEIGHT_UI_LABELS = [
 
 KNOWN_CLASSES = ["Hypercar", "LMP2", "LMP3", "GT3", "GTE"]
 
+# ---------------------------------------------------------------- Risan Apps
+# Paleta Risan Apps. Cambia aqui los colores y se aplican a todo el panel.
+RISAN_APP_NAME = "RISAN LMU Director"
+# Créditos (no quitar). Para cambiar los nombres, edita solo estas dos líneas.
+CREDITS_ORIGINAL_AUTHOR = "sentry391"   # autor de pythonLMU
+CREDITS_RISAN_AUTHOR = "Oscar Risan"    # versión Risan Apps
+RISAN_CREDITS_SHORT = f"pythonLMU de {CREDITS_ORIGINAL_AUTHOR} · versión de {CREDITS_RISAN_AUTHOR}"
+RISAN_WINDOW_TITLE = (f"{RISAN_APP_NAME}  ·  basado en pythonLMU de {CREDITS_ORIGINAL_AUTHOR}"
+                      f"  ·  versión Risan Apps de {CREDITS_RISAN_AUTHOR}")
+RISAN_CREDITS_LINES = (
+    f"Basado en pythonLMU, el programa de retransmisión autónoma de {CREDITS_ORIGINAL_AUTHOR}",
+    "y las comunidades Ñ4D2 · Geriatric Ñ · Kalendas · IBER.",
+    "Todo el mérito del director, las cámaras, las repeticiones y el narrador es suyo.",
+    f"Versión Risan Apps de {CREDITS_RISAN_AUTHOR}, con permiso de su autor.",
+)
+RISAN = {
+    "bg":          "0D0E11",  # fondo general
+    "panel":       "14161B",  # fondo de paneles
+    "panel_alt":   "1A1D23",  # filas alternas / cajas
+    "frame":       "21252D",  # casillas, sliders, combos
+    "frame_hover": "2A2F39",
+    "border":      "2B3039",
+    "title":       "111317",  # cabeceras de panel
+    "accent":      "E10600",  # rojo Risan (principal)
+    "accent_hi":   "FF2D20",
+    "accent_dark": "7A0A06",
+    "gold":        "FFC23A",  # piloto enfocado / destacados
+    "text":        "EEF0F4",
+    "text_dim":    "7C8290",
+    "ok":          "22C55E",
+    "ok_dark":     "11592E",
+    "off":         "5A1A1A",
+}
+
+
+def _rgba(key, alpha=1.0):
+    h = RISAN[key]
+    return (int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0, alpha)
+
+
 
 def configure_dashboard_fps(runner_params):
     """Limit rendering independently of telemetry and director worker clocks."""
@@ -101,6 +141,12 @@ class ImGuiDashboard:
         self._show_technical_contacts = False
         self._fav_clear_pressed = False
         self._manifest = ManifestWelcome(load_manifest())
+        self._simple = bool(visual.get("simple_mode", False))
+        self._simple_raise = True
+        self._sd_copied = ""
+        rc = getattr(self.b, "remote_control", None)
+        if rc is not None:
+            rc.register("modo-sencillo", "Modo sencillo ON/OFF", self.toggle_simple_mode)
         if not self._manifest.content:
             logger.warning('[ImGui] manifest.md unavailable; welcome skipped')
 
@@ -109,11 +155,11 @@ class ImGuiDashboard:
         rp = hello_imgui.RunnerParams()
         capped = configure_dashboard_fps(rp)
         logger.info('[ImGui] Render cap: {} (idle 10 FPS)', '30 FPS' if capped else 'binding lacks fps_max')
-        rp.app_window_params.window_title = "LMU Broadcasting"
+        rp.app_window_params.window_title = RISAN_WINDOW_TITLE
         rp.app_window_params.window_geometry.size = (1280, 840)
         rp.app_window_params.restore_previous_geometry = True
 
-        rp.imgui_window_params.menu_app_title = "LMU Broadcasting"
+        rp.imgui_window_params.menu_app_title = RISAN_APP_NAME
         rp.imgui_window_params.show_status_bar = True
         rp.imgui_window_params.show_status_fps = True
         rp.imgui_window_params.show_menu_bar = True
@@ -141,6 +187,9 @@ class ImGuiDashboard:
 
     # ------------------------------------------------------------- refresh
     def _refresh(self):
+        rc = getattr(self.b, "remote_control", None)
+        if rc is not None:
+            rc.drain()
         now = time.monotonic()
         if now - self._last_refresh >= 0.5:
             self._last_refresh = now
@@ -197,11 +246,14 @@ class ImGuiDashboard:
             win("Candidatos", "LeftSpace", lambda: self._panel_candidates()),
             win("Clasificacion", "LeftBottomSpace", lambda: self._panel_standings()),
             win("Registro", "LeftLogSpace", lambda: self._panel_log()),
+            win("Stream Deck", "RightBottomSpace", lambda: self._panel_stream_deck()),
+            win("Risan", "RightSpace", lambda: self._panel_risan()),
         ]
         return params
 
     def _load_fonts(self):
         candidates = [
+            r"C:\Windows\Fonts\bahnschrift.ttf",
             r"C:\Windows\Fonts\segoeui.ttf",
             r"C:\Windows\Fonts\SegoeUI.ttf",
             r"C:\Windows\Fonts\arial.ttf",
@@ -219,72 +271,79 @@ class ImGuiDashboard:
     def _setup_style(self):
         style = imgui.get_style()
 
-        style.window_rounding = 0.0
-        style.child_rounding = 0.0
-        style.frame_rounding = 0.0
-        style.popup_rounding = 0.0
-        style.grab_rounding = 0.0
-        style.tab_rounding = 0.0
+        # Estilo Risan Apps: esquinas suaves, bordes finos, acento rojo.
+        style.window_rounding = 6.0
+        style.child_rounding = 6.0
+        style.frame_rounding = 5.0
+        style.popup_rounding = 6.0
+        style.grab_rounding = 4.0
+        style.tab_rounding = 5.0
+        style.scrollbar_rounding = 6.0
         style.window_border_size = 1.0
-        style.frame_border_size = 1.0
+        style.frame_border_size = 0.0
         style.tab_border_size = 0.0
-        style.item_spacing = (8, 6)
-        style.item_inner_spacing = (6, 4)
-        style.window_padding = (10, 8)
-        style.frame_padding = (6, 4)
+        style.item_spacing = (8, 7)
+        style.item_inner_spacing = (6, 5)
+        style.window_padding = (12, 10)
+        style.frame_padding = (8, 5)
+        style.scrollbar_size = 12.0
+        style.grab_min_size = 12.0
 
-        def col(name, hex_rgb):
-            r = int(hex_rgb[0:2], 16) / 255.0
-            g = int(hex_rgb[2:4], 16) / 255.0
-            b = int(hex_rgb[4:6], 16) / 255.0
-            style.set_color_(name, (r, g, b, 1.0))
+        def col(name, key, alpha=1.0):
+            style.set_color_(name, _rgba(key, alpha))
 
-        col(imgui.Col_.window_bg, "1E1E1E")
-        col(imgui.Col_.child_bg, "252526")
-        col(imgui.Col_.popup_bg, "252526")
-        col(imgui.Col_.border, "3F3F46")
-        col(imgui.Col_.border_shadow, "1E1E1E")
-        col(imgui.Col_.frame_bg, "333337")
-        col(imgui.Col_.frame_bg_hovered, "3A3A3E")
-        col(imgui.Col_.frame_bg_active, "3A3A3E")
-        col(imgui.Col_.button, "37373E")
-        col(imgui.Col_.button_hovered, "3E3E46")
-        col(imgui.Col_.button_active, "494950")
-        col(imgui.Col_.title_bg, "2D2D30")
-        col(imgui.Col_.title_bg_active, "2D2D30")
-        col(imgui.Col_.title_bg_collapsed, "2D2D30")
-        col(imgui.Col_.menu_bar_bg, "2D2D30")
-        col(imgui.Col_.header, "2D2D30")
-        col(imgui.Col_.header_hovered, "3E3E42")
-        col(imgui.Col_.header_active, "094771")
-        col(imgui.Col_.separator, "3F3F46")
-        col(imgui.Col_.separator_hovered, "007ACC")
-        col(imgui.Col_.separator_active, "007ACC")
-        col(imgui.Col_.tab, "2D2D30")
-        col(imgui.Col_.tab_hovered, "38383E")
-        col(imgui.Col_.tab_selected, "1E1E1E")
-        col(imgui.Col_.tab_selected_overline, "007ACC")
-        col(imgui.Col_.tab_dimmed, "2D2D30")
-        col(imgui.Col_.tab_dimmed_selected, "222222")
-        col(imgui.Col_.tab_dimmed_selected_overline, "007ACC")
-        col(imgui.Col_.docking_preview, "276A8F")
-        col(imgui.Col_.docking_empty_bg, "1E1E1E")
-        col(imgui.Col_.text, "D4D4D4")
-        col(imgui.Col_.text_disabled, "6A6A6A")
-        col(imgui.Col_.text_selected_bg, "094771")
-        col(imgui.Col_.check_mark, "007ACC")
-        col(imgui.Col_.slider_grab, "3E3E42")
-        col(imgui.Col_.slider_grab_active, "4A6E88")
-        col(imgui.Col_.scrollbar_bg, "1E1E1E")
-        col(imgui.Col_.scrollbar_grab, "424242")
-        col(imgui.Col_.scrollbar_grab_hovered, "4E4E4E")
-        col(imgui.Col_.scrollbar_grab_active, "4E4E4E")
-        col(imgui.Col_.table_header_bg, "252526")
-        col(imgui.Col_.table_border_light, "333337")
-        col(imgui.Col_.table_border_strong, "44444A")
-        col(imgui.Col_.table_row_bg, "1E1E1E")
-        col(imgui.Col_.table_row_bg_alt, "252526")
-        col(imgui.Col_.modal_window_dim_bg, "000000")
+        C = imgui.Col_
+        col(C.window_bg, "panel")
+        col(C.child_bg, "panel_alt")
+        col(C.popup_bg, "panel")
+        col(C.border, "border")
+        col(C.border_shadow, "bg", 0.0)
+        col(C.frame_bg, "frame")
+        col(C.frame_bg_hovered, "frame_hover")
+        col(C.frame_bg_active, "accent_dark")
+        col(C.button, "frame")
+        col(C.button_hovered, "accent_dark")
+        col(C.button_active, "accent")
+        col(C.title_bg, "title")
+        col(C.title_bg_active, "title")
+        col(C.title_bg_collapsed, "title")
+        col(C.menu_bar_bg, "bg")
+        col(C.header, "accent_dark", 0.55)
+        col(C.header_hovered, "accent_dark", 0.85)
+        col(C.header_active, "accent")
+        col(C.separator, "border")
+        col(C.separator_hovered, "accent")
+        col(C.separator_active, "accent_hi")
+        col(C.tab, "title")
+        col(C.tab_hovered, "accent_dark")
+        col(C.tab_selected, "panel")
+        col(C.tab_selected_overline, "accent")
+        col(C.tab_dimmed, "title")
+        col(C.tab_dimmed_selected, "panel")
+        col(C.tab_dimmed_selected_overline, "accent_dark")
+        col(C.docking_preview, "accent", 0.45)
+        col(C.docking_empty_bg, "bg")
+        col(C.text, "text")
+        col(C.text_disabled, "text_dim")
+        col(C.text_selected_bg, "accent_dark")
+        col(C.check_mark, "accent_hi")
+        col(C.slider_grab, "accent")
+        col(C.slider_grab_active, "accent_hi")
+        col(C.resize_grip, "accent_dark", 0.4)
+        col(C.resize_grip_hovered, "accent")
+        col(C.resize_grip_active, "accent_hi")
+        col(C.scrollbar_bg, "bg")
+        col(C.scrollbar_grab, "frame_hover")
+        col(C.scrollbar_grab_hovered, "accent_dark")
+        col(C.scrollbar_grab_active, "accent")
+        col(C.plot_histogram, "accent")
+        col(C.table_header_bg, "title")
+        col(C.table_border_light, "border")
+        col(C.table_border_strong, "border")
+        col(C.table_row_bg, "panel")
+        col(C.table_row_bg_alt, "panel_alt")
+        col(C.nav_cursor if hasattr(C, "nav_cursor") else C.nav_highlight, "accent")
+        col(C.modal_window_dim_bg, "bg", 0.75)
 
     # ---------------------------------------------------------------- menus
     def _panel_menus(self):
@@ -294,21 +353,44 @@ class ImGuiDashboard:
             if imgui.menu_item("Abrir Overlay Display", "", False)[0]:
                 self.b.open_overlay_display()
             imgui.separator()
+            if imgui.menu_item("Generar resumen de carrera", "", False)[0]:
+                self.b.risan.generate_summary()
+            if imgui.menu_item("Abrir carpeta de resúmenes", "", False)[0]:
+                self.b.risan.open_summaries()
+            imgui.separator()
             if imgui.menu_item("Salir", "", False)[0] and self._rp is not None:
                 self._rp.app_shall_exit = True
+            imgui.end_menu()
+
+        if imgui.begin_menu("Modo"):
+            if imgui.menu_item("Modo sencillo", "", self._simple)[0]:
+                self.toggle_simple_mode()
+            if imgui.menu_item("Modo completo (todos los paneles)", "", not self._simple)[0]:
+                if self._simple:
+                    self.toggle_simple_mode()
             imgui.end_menu()
 
         if imgui.begin_menu("Ayuda"):
             if imgui.menu_item("Manifiesto del proyecto", "", False, bool(self._manifest.content))[0]:
                 self._manifest.open()
-            if imgui.menu_item("Acerca de LMU Broadcasting", "", False)[0]:
-                self.b.last_status = "LMU Broadcasting - GUI ImGui"
+            if imgui.menu_item("Créditos", "", False)[0]:
+                self._credits_pending = True
+            if imgui.menu_item("Buscar versión nueva de pythonLMU", "", False)[0]:
+                self.b.risan.update.start()
             imgui.end_menu()
 
     # ----------------------------------------------------------- status bar
     def _panel_status_bar(self):
         self._refresh()
         st = self.b.state
+        imgui.text_colored(_rgba("accent"), "RISAN APPS")
+        imgui.same_line()
+        imgui.text_disabled(RISAN_CREDITS_SHORT + "  |")
+        update = getattr(getattr(self.b, "risan", None), "update", None)
+        if update is not None and update.available is True:
+            imgui.same_line()
+            imgui.text_colored(_rgba("gold"), "Versión nueva de pythonLMU (panel Risan)  |")
+        imgui.same_line()
         self._pill(st.rest_ok, "REST")
         imgui.same_line()
         self._pill(st.ws_ok, "WS")
@@ -316,10 +398,12 @@ class ImGuiDashboard:
         self._pill(st.sm_ok, "SHM")
         imgui.same_line()
         imgui.separator_text("   ")
-        if st.replay_active or st.replay_in_progress:
-            imgui.text_colored((0.98, 0.55, 0.14, 1.0), "| REPETICION")
+        if getattr(self.b, "driving_mode", False):
+            imgui.text_colored(_rgba("gold"), "| MODO PILOTO (no toca LMU)")
+        elif st.replay_active or st.replay_in_progress:
+            imgui.text_colored(_rgba("gold"), "| REPETICION")
         else:
-            imgui.text_colored((0.30, 0.95, 0.50, 1.0), "| DIRECTO")
+            imgui.text_colored(_rgba("accent_hi"), "| EN DIRECTO")
         imgui.same_line()
         imgui.text_disabled("|   ")
         imgui.same_line()
@@ -328,7 +412,7 @@ class ImGuiDashboard:
         imgui.text_disabled("|   ")
         imgui.same_line()
         if st.focused and st.focused.driver_name:
-            imgui.text_colored((1.0, 0.85, 0.3, 1.0), st.focused.driver_name)
+            imgui.text_colored(_rgba("gold"), st.focused.driver_name)
             imgui.same_line()
             imgui.text_disabled("#")
             imgui.same_line()
@@ -339,7 +423,7 @@ class ImGuiDashboard:
         imgui.text((st.last_status or "")[:100])
 
     def _pill(self, ok, label):
-        color = (0.25, 0.91, 0.50, 1.0) if ok else (0.92, 0.30, 0.24, 1.0)
+        color = _rgba("ok") if ok else _rgba("accent_hi")
         imgui.text_colored(color, f"[{label}]")
 
     # --------------------------------------------------------------- panels
@@ -352,7 +436,7 @@ class ImGuiDashboard:
             return
 
         title = f"{session.track_name or session.server_name or 'LMU'}  |  {session.session or 'session'}"
-        imgui.text_colored((0.35, 0.80, 1.0, 1.0), title)
+        imgui.text_colored(_rgba("accent_hi"), title)
         imgui.text_disabled(f"T+{self._fmt_time(session.current_event_time)}  |  {session.remaining_time_formatted}")
 
         flag_color = (0.30, 0.95, 0.50, 1.0)
@@ -388,7 +472,7 @@ class ImGuiDashboard:
         imgui.separator()
         focused = st.focused
         if focused:
-            imgui.text_colored((1.0, 0.85, 0.3, 1.0), focused.driver_name)
+            imgui.text_colored(_rgba("gold"), focused.driver_name)
             imgui.same_line()
             number = (getattr(focused, "display_car_number", None)
                       or getattr(focused, "dorsal", None)
@@ -788,7 +872,7 @@ class ImGuiDashboard:
         if changed:
             self.b.set_training_recording(val)
         imgui.text_disabled(f"Muestras de esta ejecución: {st.training_samples}")
-        imgui.text_disabled("Practice / Qualifying / Race; no DEMO ni repeticiones")
+        imgui.text_disabled("Práctica / Clasificación / Carrera; no durante repeticiones")
         if st.training_requested and not st.training_recording:
             imgui.text_disabled("Recopilación solicitada; esperando datos en directo.")
         if not st.training_requested:
@@ -909,7 +993,7 @@ class ImGuiDashboard:
         self._panel_narrator()
 
     def _panel_narrator(self):
-        imgui.text_colored((0.35, 0.80, 1.0, 1.0), "NarradorLMU")
+        imgui.text_colored(_rgba("accent_hi"), "NarradorLMU")
         status, error = self.b.narrator_status()
         labels = {"active": "Activo", "inactive": "Desactivado",
                   "starting": "Iniciando...", "stopping": "Deteniendo...",
@@ -948,12 +1032,16 @@ class ImGuiDashboard:
         if imgui.button("Abrir registros del narrador"):
             self.b.open_narrator_logs()
 
-        if imgui.collapsing_header("Configuración de voz (experimental)"):
+        if imgui.collapsing_header("Configuración de voz"):
             self._panel_narrator_voice()
 
     def _narrator_obs_source(self):
         # The source URL is useful for setup even when the narrator is off.
         url = "http://127.0.0.1:8765/overlay"
+        risan = getattr(getattr(self, "b", None), "risan", None)
+        if risan is not None and getattr(risan, "lan_active", False) is True:
+            # OBS en el PC de streaming: dirección de este PC en la red de casa.
+            url = f"http://{self._lan_ip()}:8765/overlay"
         address = "OBS: " + url
         action = "Copiar URL de OBS"
         style = imgui.get_style()
@@ -988,13 +1076,23 @@ class ImGuiDashboard:
                     if imgui.selectable(label, prefs["mode"] == mode)[0]:
                         controls.configure(mode=mode)
                 imgui.end_combo()
-            imgui.text_disabled("La voz local es experimental.")
-            if not any(str(v.get("name", "")).startswith("Neural") for v in snapshot["voices"]):
-                imgui.text_wrapped("Para una voz más natural en castellano, ejecuta instalar_voz_neural.bat "
-                                   "y pulsa «Detectar voces instaladas».")
+            languages = {"es": "Español", "en": "English"}
+            current_lang = prefs.get("language", "es")
+            if imgui.begin_combo("Idioma##narrator_lang", languages.get(current_lang, "Español")):
+                for code, label in languages.items():
+                    if imgui.selectable(label, code == current_lang)[0]:
+                        controls.configure(language=code)
+                imgui.end_combo()
+            if current_lang == "en":
+                imgui.text_disabled("En inglés: deja la voz en Automática o elige una voz inglesa.")
+            from narrador_lmu.neural_voice import neural_voices
+            if neural_voices():
+                imgui.text_colored(_rgba("ok"), "Voz neural instalada (las que empiezan por Neural)")
+            else:
+                imgui.text_disabled("Voz neural no instalada: vuelve a ejecutar INSTALAR_RISAN.bat")
             if imgui.button("Detectar voces instaladas"):
                 controls.discover()
-            options = [("", "Español (automático)")]
+            options = [("", "Automática (neural si está instalada)")]
             options += [(v["name"], f'{v["name"]} ({v["culture"]})')
                         for v in snapshot["voices"]]
             selected = next((label for name, label in options if name == prefs["voice"]),
@@ -1308,7 +1406,496 @@ class ImGuiDashboard:
             if self._smoke_frames >= 30 and self._rp is not None:
                 self._rp.app_shall_exit = True
         else:
+            if self._simple:
+                self._draw_simple_mode()
             self._draw_manifest_welcome()
+            self._draw_credits()
+
+    # ------------------------------------------------------- modo sencillo
+    def toggle_simple_mode(self):
+        self._simple = not self._simple
+        self._simple_raise = True
+        self.b.set_visual_preference("simple_mode", self._simple)
+
+    def _push_size(self, size):
+        """Letra grande (imgui >= 1.92 escala cualquier fuente)."""
+        try:
+            imgui.push_font(imgui.get_font(), size)
+            return True
+        except TypeError:
+            return False
+
+    def _big_button(self, label, kind="normal", width=-1.0, height=64.0):
+        colors = {
+            "normal": ("frame", "accent_dark", "accent"),
+            "accent": ("accent", "accent_hi", "accent_hi"),
+            "on": ("ok_dark", "ok", "ok"),
+            "off": ("accent_dark", "accent", "accent_hi"),
+        }[kind]
+        imgui.push_style_color(imgui.Col_.button, imgui.get_color_u32(_rgba(colors[0])))
+        imgui.push_style_color(imgui.Col_.button_hovered, imgui.get_color_u32(_rgba(colors[1], 0.9)))
+        imgui.push_style_color(imgui.Col_.button_active, imgui.get_color_u32(_rgba(colors[2])))
+        imgui.push_style_var(imgui.StyleVar_.frame_rounding, 8.0)
+        try:
+            return imgui.button(label, (width, height))
+        finally:
+            imgui.pop_style_var()
+            imgui.pop_style_color(3)
+
+    def _button_row(self, items, height=64.0):
+        """items: lista de (etiqueta, tipo, accion). Reparte el ancho a partes iguales."""
+        spacing = imgui.get_style().item_spacing.x
+        avail = imgui.get_content_region_avail().x
+        width = max(60.0, (avail - spacing * (len(items) - 1)) / len(items))
+        for i, (label, kind, action) in enumerate(items):
+            if i:
+                imgui.same_line()
+            if self._big_button(label, kind, width, height):
+                action()
+
+    def _section(self, text):
+        imgui.dummy((0, 6))
+        imgui.text_colored(_rgba("text_dim"), text)
+
+    def _draw_simple_mode(self):
+        self._refresh()
+        st = self.b.state
+        vp = imgui.get_main_viewport()
+        imgui.set_next_window_pos(vp.work_pos)
+        imgui.set_next_window_size(vp.work_size)
+        if self._simple_raise:
+            imgui.set_next_window_focus()
+            self._simple_raise = False
+        flags = (imgui.WindowFlags_.no_title_bar | imgui.WindowFlags_.no_resize
+                 | imgui.WindowFlags_.no_move | imgui.WindowFlags_.no_collapse
+                 | imgui.WindowFlags_.no_docking | imgui.WindowFlags_.no_saved_settings)
+        imgui.push_style_color(imgui.Col_.window_bg, imgui.get_color_u32(_rgba("bg")))
+        imgui.push_style_var(imgui.StyleVar_.window_padding, (24, 18))
+        imgui.begin("##risan_modo_sencillo", None, flags)
+        try:
+            self._simple_contents(st)
+        finally:
+            imgui.end()
+            imgui.pop_style_var()
+            imgui.pop_style_color()
+
+    def _simple_contents(self, st):
+        # Cabecera: marca, estado y boton para volver al modo completo
+        big = self._push_size(30)
+        imgui.text_colored(_rgba("accent"), "RISAN APPS")
+        imgui.same_line()
+        imgui.text("LMU Director")
+        if big:
+            imgui.pop_font()
+        imgui.same_line(imgui.get_window_width() - 250)
+        if self._big_button("Modo completo", "normal", 220, 40):
+            self.toggle_simple_mode()
+
+        session = st.session
+        live = "REPETICION" if (st.replay_active or st.replay_in_progress) else "EN DIRECTO"
+        imgui.text_colored(_rgba("gold" if live == "REPETICION" else "accent_hi"), live)
+        if session:
+            imgui.same_line()
+            imgui.text_disabled(f"|  {session.track_name or 'LMU'}  |  {session.session or ''}  |  "
+                                f"Quedan {session.remaining_time_formatted}")
+        else:
+            imgui.same_line()
+            imgui.text_disabled("|  Esperando datos de LMU (si estás en el menú, pulsa OBSERVAR)")
+
+        # Modo piloto: un solo botón grande para cuando te toca conducir
+        imgui.dummy((0, 4))
+        big = self._push_size(22)
+        try:
+            if getattr(self.b, "driving_mode", False):
+                self._button_row([("MODO PILOTO ACTIVO: el programa no toca LMU.  Pulsa al volver a dirigir",
+                                   "on", self.b.toggle_driving_mode)], height=90)
+            else:
+                self._button_row([("VOY A CONDUCIR (modo piloto)", "normal", self.b.toggle_driving_mode)],
+                                 height=56)
+        finally:
+            if big:
+                imgui.pop_font()
+
+        # Piloto en pantalla
+        imgui.dummy((0, 4))
+        focused = st.focused
+        big = self._push_size(40)
+        if focused:
+            imgui.text_colored(_rgba("gold"), focused.driver_name or "-")
+        else:
+            imgui.text_disabled("Sin coche enfocado")
+        if big:
+            imgui.pop_font()
+        if focused:
+            number = (getattr(focused, "display_car_number", None) or getattr(focused, "car_number", "") or "")
+            car_class = getattr(focused, "car_class", "")
+            car_class = getattr(car_class, "value", car_class) or ""
+            imgui.text_disabled(f"#{number}   P{focused.position}   {car_class}   Cámara: {st.cam_active_name}")
+
+        big = self._push_size(22)
+        try:
+            manual = st.camera_manual is not None
+            both = st.dap_requested and (st.cap_requested or manual)
+            if both and manual:
+                director_label = "ACTIVADO (cámara manual)"
+            elif both:
+                director_label = "ACTIVADO"
+            elif st.dap_requested or st.cap_requested:
+                director_label = "SOLO " + ("PILOTOS" if st.dap_requested else "CÁMARAS")
+            else:
+                director_label = "PARADO"
+            self._section("DIRECTOR")
+            self._button_row([
+                ("DIRECTOR AUTOMÁTICO: " + director_label,
+                 "on" if st.dap_requested else "off", self.b.toggle_director),
+            ], height=78)
+
+            self._section("PILOTO")
+            risan = self.b.risan
+            self._button_row([
+                ("<  Anterior", "normal", self.b.focus_prev_driver),
+                ("Mejor piloto ahora", "normal", self.b.switch_to_next_best),
+                ("Mejor de su clase", "normal", self.b.switch_to_best_in_class),
+                ("Siguiente  >", "normal", self.b.focus_next_driver),
+                ("Mi coche: " + ("SÍ" if risan.my_car else "NO"),
+                 "on" if risan.my_car else "normal", risan.toggle_my_car),
+            ])
+
+            self._section("CÁMARA")
+            # Como en pythonLMU: con el director activado, una cámara manual es
+            # un vistazo puntual; con el director parado, se queda puesta.
+            cams = [("Automática", "on" if st.camera_manual is None else "normal", self.b.set_camera_auto)]
+            for cam_id, name in CAMERA_PRESETS:
+                cams.append((name, "accent" if st.camera_manual == name else "normal",
+                             lambda c=cam_id: self.b.focus_camera(c, 1)))
+            self._button_row(cams)
+            if st.camera_manual is not None:
+                imgui.text_disabled("Cámara manual fija. Pulsa Automática para liberarla.")
+            elif st.dap_requested and st.cap_requested:
+                imgui.text_disabled("Con el director activado, las cámaras son un vistazo puntual: el director sigue solo.")
+
+            self._section("REPETICIONES")
+            self._button_row([
+                ("Repetir último incidente", "accent", self.b.force_replay_last),
+                ("Últimos 15 s", "normal", lambda: self.b.trigger_manual_replay(15.0)),
+                ("Últimos 30 s", "normal", lambda: self.b.trigger_manual_replay(30.0)),
+                ("Volver al directo", "off", self.b.abort_replay),
+            ])
+
+            status, _err = self.b.narrator_status()
+            narr_on = status == "active"
+            self._section("NARRADOR")
+            self._button_row([
+                ("NARRADOR: " + {"active": "ACTIVADO", "starting": "ARRANCANDO...",
+                                 "stopping": "PARANDO...", "error": "ERROR"}.get(status, "APAGADO"),
+                 "on" if narr_on else "off", self.b.toggle_narrator),
+            ])
+        finally:
+            if big:
+                imgui.pop_font()
+
+        imgui.dummy((0, 8))
+        imgui.separator()
+        imgui.text_disabled((st.last_status or "")[:140])
+        rc = getattr(self.b, "remote_control", None)
+        if rc is not None and rc.last:
+            imgui.text_disabled("Última orden del Stream Deck: " + rc.last)
+        imgui.dummy((0, 6))
+        imgui.text_disabled(f"Basado en pythonLMU de {CREDITS_ORIGINAL_AUTHOR} y las comunidades Ñ4D2 · Geriatric Ñ · "
+                            f"Kalendas · IBER  ·  Versión Risan Apps de {CREDITS_RISAN_AUTHOR}")
+
+    # ---------------------------------------------------------------- Risan
+    def _panel_risan(self):
+        self._refresh()
+        risan = self.b.risan
+        update = risan.update
+        if update.available:
+            imgui.text_colored(_rgba("gold"), "Hay una versión nueva de pythonLMU" + (f" ({update.date})" if update.date else ""))
+            if update.title:
+                imgui.text_wrapped("Último cambio: " + update.title)
+            imgui.text_disabled("Pásasela a Claude para adaptarla con todo lo de Risan Apps.")
+            if imgui.small_button("Ver los cambios en GitHub"):
+                import webbrowser
+                webbrowser.open(update.page_url)
+            imgui.separator()
+        imgui.text_colored(_rgba("accent_hi"), "Modo piloto (resistencias)")
+        driving = getattr(self.b, "driving_mode", False)
+        changed, _v = imgui.checkbox("Voy a conducir: no tocar nada de LMU", driving)
+        if changed:
+            self.b.toggle_driving_mode()
+        if driving:
+            imgui.text_colored(_rgba("gold"), "Activo: sin cambios de cámara, de coche ni repeticiones. "
+                                               "Overlays y narrador siguen funcionando.")
+        else:
+            imgui.text_disabled("Para tus relevos: el director, las cámaras y las repeticiones se paran.")
+        imgui.separator()
+        imgui.text_colored(_rgba("accent_hi"), "Modo mi coche")
+        changed, _v = imgui.checkbox("Dar prioridad a mi coche y a mis rivales cercanos", risan.my_car)
+        if changed:
+            risan.toggle_my_car()
+        if risan.my_car:
+            if risan.my_car_name:
+                imgui.text_colored(_rgba("gold"), "Tu coche: " + risan.my_car_name)
+            else:
+                imgui.text_disabled("No se detecta tu coche (¿estás en pista?)")
+
+        imgui.separator()
+        imgui.text_colored(_rgba("accent_hi"), "Resumen de carrera")
+        imgui.text_disabled("Se crea solo al acabar cada carrera.")
+        if imgui.button("Generar ahora"):
+            risan.generate_summary()
+        imgui.same_line()
+        if imgui.button("Abrir carpeta"):
+            risan.open_summaries()
+        if risan.summary_status:
+            imgui.text_wrapped(risan.summary_status)
+
+        imgui.separator()
+        imgui.text_colored(_rgba("accent_hi"), "Final de carrera")
+        imgui.text_disabled("Al terminar: podio, resumen, campeonato y escena de podio.")
+        if imgui.button("Ocultar podio" if risan.show_podium else "Mostrar podio"):
+            risan.toggle_podium()
+
+        imgui.separator()
+        self._panel_championship(risan)
+        imgui.separator()
+        self._panel_obs(risan.obs)
+        imgui.separator()
+        self._panel_twitch(risan)
+
+    def _panel_championship(self, risan):
+        champ = risan.championship
+        imgui.text_colored(_rgba("accent_hi"), "Campeonato")
+        changed, v = imgui.checkbox("Sumar cada carrera al campeonato", champ.enabled)
+        if changed:
+            champ.set_enabled(v)
+        self._text_field("Nombre##champ_name", champ.data.get("name", ""), champ.set_name)
+        table = champ.standings()
+        imgui.text_disabled(f"Carreras: {table['races']}" + (f"  |  Última: {table['last_track']}" if table['last_track'] else ""))
+        if imgui.small_button("Sumar esta carrera ahora"):
+            risan.add_current_race()
+        imgui.same_line()
+        if imgui.small_button("Quitar la última"):
+            risan.undo_last_race()
+        imgui.same_line()
+        armed = getattr(self, "_champ_reset_armed", 0.0) > time.monotonic()
+        if imgui.small_button("¿Seguro? Pulsa otra vez" if armed else "Empezar de cero"):
+            if armed:
+                champ.new()
+                risan.championship_status = "Campeonato vacío"
+                self._champ_reset_armed = 0.0
+            else:
+                self._champ_reset_armed = time.monotonic() + 4.0
+        if risan.championship_status:
+            imgui.text_wrapped(risan.championship_status)
+        for cls in table["classes"]:
+            leader = cls["rows"][0] if cls["rows"] else None
+            if leader:
+                imgui.text_disabled(f"{cls['car_class']}: {leader['driver']} {leader['points']} pts")
+
+    def _panel_twitch(self, risan):
+        imgui.text_colored(_rgba("accent_hi"), "Twitch")
+        self._text_field("Canal##tw_channel", risan.twitch_channel, risan.set_twitch_channel)
+        imgui.text_disabled("Escribe tu canal y pulsa Enter. Chat: " + risan.chat.status)
+        changed, _v = imgui.checkbox("El chat elige coche (!sigue dorsal)", risan.vote.enabled)
+        if changed:
+            risan.toggle_chat_vote()
+        changed, v = imgui.checkbox("Solo suscriptores", risan.vote.subs_only)
+        if changed:
+            risan.set_chat_vote_subs_only(v)
+        if risan.vote_status:
+            imgui.text_wrapped(risan.vote_status)
+
+        pred = risan.predictions
+        if imgui.collapsing_header("Predicciones automáticas"):
+            imgui.text_disabled("Necesitas ser afiliado o partner y una app en dev.twitch.tv (ver manual).")
+            self._text_field("Client ID##tw_cid", pred.cfg.get("client_id", ""),
+                             lambda v: pred.configure(client_id=v.strip()))
+            imgui.text("Estado: " + pred.status)
+            if pred.device:
+                imgui.text_colored(_rgba("gold"), "Código: " + pred.device["user_code"])
+                if imgui.button("Abrir twitch.tv para aprobar"):
+                    import webbrowser
+                    webbrowser.open(pred.device["verification_uri"])
+            elif pred.cfg.get("access_token"):
+                if imgui.small_button("Cerrar sesión de Twitch"):
+                    pred.logout()
+            elif imgui.button("Iniciar sesión en Twitch"):
+                pred.start_login()
+            changed, v = imgui.checkbox("Crear una predicción al empezar cada carrera", bool(pred.cfg.get("enabled")))
+            if changed:
+                pred.configure(enabled=v)
+            current = pred.cfg.get("car_class") or "Hypercar"
+            if imgui.begin_combo("Clase##tw_class", "Innovative Car" if current == "IC" else current):
+                for cls in ("Hypercar", "LMP2", "LMP3", "GT3", "GTE", "IC"):
+                    if imgui.selectable("Innovative Car" if cls == "IC" else cls, cls == current)[0]:
+                        pred.configure(car_class=cls)
+                imgui.end_combo()
+            if imgui.small_button("Lanzar predicción ahora"):
+                risan.start_prediction_now()
+            if pred.current:
+                imgui.text_colored(_rgba("ok"), "Activa: " + pred.current["title"])
+            if pred.error:
+                imgui.text_wrapped(pred.error)
+
+    def _panel_obs(self, obs):
+        imgui.text_colored(_rgba("accent_hi"), "Escenas de OBS")
+        cfg = obs.config
+        changed, v = imgui.checkbox("Conectar con OBS", cfg["enabled"])
+        if changed:
+            obs.configure(enabled=v)
+        changed, v = imgui.checkbox("Cambiar de escena solo (repeticiones y podio)", cfg.get("auto_scenes", True))
+        if changed:
+            obs.configure(auto_scenes=v)
+        color = "ok" if obs.status == "conectado" else ("text_dim" if obs.status == "desactivado" else "gold")
+        imgui.text_colored(_rgba(color), "OBS: " + obs.status)
+        if obs.error and obs.status != "conectado":
+            imgui.text_wrapped(obs.error)
+        if imgui.collapsing_header("Conexión con OBS"):
+            imgui.text_disabled("En OBS: Herramientas > Ajustes del servidor WebSocket")
+            imgui.text_disabled("OBS en el PC de streaming: pon aquí su IP y marca la casilla de abajo.")
+            self._lan_checkbox()
+            changed, v = imgui.input_text("IP##obs_host", cfg["host"])
+            if changed:
+                obs.configure(host=v.strip() or "127.0.0.1")
+            changed, v = imgui.input_int("Puerto##obs_port", int(cfg["port"]))
+            if changed:
+                obs.configure(port=max(1, min(65535, v)))
+            changed, v = imgui.input_text("Contraseña##obs_pw", cfg["password"],
+                                          imgui.InputTextFlags_.password)
+            if changed:
+                obs.configure(password=v)
+            if imgui.button("Reconectar"):
+                obs.reconnect()
+        for key, label in (("scene_live", "Escena del directo"), ("scene_replay", "Escena de repetición"),
+                           ("scene_podium", "Escena del podio")):
+            current = cfg[key] or "(elige una)"
+            if imgui.begin_combo(label + "##" + key, current):
+                for name in obs.scenes:
+                    if imgui.selectable(name, name == cfg[key])[0]:
+                        obs.configure(**{key: name})
+                imgui.end_combo()
+        if self._big_button("Añadir todos los overlays a OBS", "accent", -1.0, 34.0):
+            self.b.risan.add_overlays_to_obs(self._lan_ip())
+        if obs.overlay_status:
+            imgui.text_wrapped(obs.overlay_status)
+        if imgui.small_button("Actualizar lista de escenas"):
+            obs.refresh_scenes()
+        imgui.same_line()
+        if imgui.small_button("Probar repetición"):
+            obs.show_scene(cfg["scene_replay"])
+        imgui.same_line()
+        if imgui.small_button("Probar directo"):
+            obs.show_scene(cfg["scene_live"])
+
+    # ---------------------------------------------------------- Stream Deck
+    def _panel_stream_deck(self):
+        self._refresh()
+        rc = getattr(self.b, "remote_control", None)
+        if rc is None:
+            imgui.text_disabled("Control remoto no disponible")
+            return
+        imgui.text_wrapped("En el Stream Deck: acción Sistema > Sitio web (Website), pega la "
+                           "dirección y marca la opcion GET en segundo plano (GET request in background).")
+        imgui.text_disabled("Clave: config/stream_deck_clave.txt")
+        phone = f"http://{self._lan_ip()}:{getattr(self.b.overlay_server, 'port', 8081)}/mando.html?k={rc.token}"
+        if imgui.small_button("Copiar##phone"):
+            imgui.set_clipboard_text(phone)
+            self._sd_copied = "Mando del móvil"
+        imgui.same_line()
+        imgui.text("Mando en el móvil")
+        imgui.text_disabled("Abre la dirección en el móvil (misma wifi que el PC).")
+        self._lan_checkbox()
+        port = getattr(self.b.overlay_server, "port", 8081)
+        if self._sd_copied:
+            imgui.text_colored(_rgba("ok"), "Copiado: " + self._sd_copied)
+        imgui.separator()
+        for name, label in rc.actions():
+            imgui.push_id("sd_" + name)
+            if imgui.small_button("Copiar"):
+                imgui.set_clipboard_text(rc.url(name, port=port))
+                self._sd_copied = label
+            imgui.same_line()
+            imgui.text(label)
+            imgui.pop_id()
+
+    def _lan_checkbox(self):
+        risan = self.b.risan
+        changed, v = imgui.checkbox("OBS, Stream Deck o móvil en otro equipo de casa", risan.allow_lan)
+        if changed:
+            risan.set_allow_lan(v)
+        if risan.allow_lan != risan.lan_active:
+            imgui.text_colored(_rgba("gold"), risan.lan_status or "Aplicando...")
+        elif risan.lan_active:
+            ip = self._lan_ip()
+            imgui.text_disabled(f"Activo. Desde el otro equipo usa {ip} en vez de 127.0.0.1.")
+            narrator = getattr(self.b, "embedded_narrator", None)
+            if getattr(narrator, "runtime", None) is not None:
+                if risan.narrator_lan_active():
+                    imgui.text_disabled(f"Texto del narrador: http://{ip}:8765/overlay")
+                else:
+                    imgui.text_colored(_rgba("gold"), "El texto del narrador aún no se ve desde la red: "
+                                       "desactiva y activa esta casilla.")
+            imgui.text_disabled("Si el otro PC no lo ve: red de Windows en 'Privada' y python permitido en el firewall.")
+
+    def _text_field(self, label, current, commit):
+        """Caja de texto con borrador: se guarda al pulsar Enter o al salir de la caja."""
+        drafts = self.__dict__.setdefault("_drafts", {})
+        draft = drafts.get(label, current)
+        changed, value = imgui.input_text(label, draft, imgui.InputTextFlags_.enter_returns_true)
+        drafts[label] = value
+        if changed or (imgui.is_item_deactivated_after_edit() and value != current):
+            commit(value)
+            drafts.pop(label, None)
+        elif not imgui.is_item_active() and label in drafts and drafts[label] == current:
+            drafts.pop(label, None)
+
+    def _lan_ip(self):
+        ip = getattr(self, "_lan_ip_cache", None)
+        if ip is None:
+            import socket
+            ip = "127.0.0.1"
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s.connect(("192.168.1.1", 9))  # no envia nada; solo elige la interfaz de red
+                ip = s.getsockname()[0]
+                s.close()
+            except OSError:
+                pass
+            self._lan_ip_cache = ip
+        return ip
+
+    _credits_pending = False
+
+    def _draw_credits(self):
+        title = "Créditos##risan_creditos"
+        if self._credits_pending:
+            imgui.open_popup(title)
+            self._credits_pending = False
+        viewport = imgui.get_main_viewport()
+        imgui.set_next_window_pos(
+            (viewport.pos.x + viewport.size.x / 2, viewport.pos.y + viewport.size.y / 2),
+            imgui.Cond_.appearing, (0.5, 0.5))
+        visible, _ = imgui.begin_popup_modal(title, None, imgui.WindowFlags_.always_auto_resize
+                                             | imgui.WindowFlags_.no_saved_settings)
+        if not visible:
+            return
+        try:
+            imgui.text_colored(_rgba("accent"), "RISAN APPS")
+            imgui.same_line()
+            imgui.text(RISAN_APP_NAME)
+            imgui.separator()
+            for line in RISAN_CREDITS_LINES:
+                imgui.text(line)
+            imgui.dummy((0, 6))
+            if imgui.button("Leer el manifiesto"):
+                imgui.close_current_popup()
+                self._manifest.open()
+            imgui.same_line()
+            if imgui.button("Cerrar"):
+                imgui.close_current_popup()
+        finally:
+            imgui.end_popup()
 
     def _draw_manifest_welcome(self):
         welcome = self._manifest
@@ -1332,7 +1919,7 @@ class ImGuiDashboard:
         try:
             now = time.monotonic()
             welcome.displayed(now)
-            imgui.text_colored((0.35, 0.80, 1.0, 1.0), "PythonLMU  |  Bienvenido")
+            imgui.text_colored(_rgba("accent_hi"), RISAN_APP_NAME + "  |  Bienvenido")
             imgui.text_disabled("Ñ4D2  ·  Geriatric Ñ  ·  Kalendas  ·  IBER")
             imgui.separator()
             child_visible = imgui.begin_child("##manifest_text", (0, -72), True)
@@ -1340,9 +1927,9 @@ class ImGuiDashboard:
                 if child_visible:
                     for line in welcome.content.splitlines():
                         if line.startswith("#"):
-                            imgui.text_colored((0.35, 0.80, 1.0, 1.0), line.lstrip("# ").strip())
+                            imgui.text_colored(_rgba("accent_hi"), line.lstrip("# ").strip())
                         elif line.startswith("**") and line.endswith("**"):
-                            imgui.text_colored((1.0, 0.85, 0.3, 1.0), line[2:-2])
+                            imgui.text_colored(_rgba("gold"), line[2:-2])
                         elif line:
                             imgui.text_wrapped(line)
                         else:
@@ -1434,13 +2021,13 @@ class ImGuiDashboard:
 
     def _state_button(self, label, active):
         if active:
-            imgui.push_style_color(imgui.Col_.button, imgui.get_color_u32((0.12, 0.42, 0.28, 1.0)))
-            imgui.push_style_color(imgui.Col_.button_hovered, imgui.get_color_u32((0.16, 0.54, 0.36, 1.0)))
-            imgui.push_style_color(imgui.Col_.button_active, imgui.get_color_u32((0.20, 0.66, 0.44, 1.0)))
+            imgui.push_style_color(imgui.Col_.button, imgui.get_color_u32(_rgba("ok_dark")))
+            imgui.push_style_color(imgui.Col_.button_hovered, imgui.get_color_u32(_rgba("ok", 0.75)))
+            imgui.push_style_color(imgui.Col_.button_active, imgui.get_color_u32(_rgba("ok")))
         else:
-            imgui.push_style_color(imgui.Col_.button, imgui.get_color_u32((0.30, 0.18, 0.18, 1.0)))
-            imgui.push_style_color(imgui.Col_.button_hovered, imgui.get_color_u32((0.42, 0.24, 0.24, 1.0)))
-            imgui.push_style_color(imgui.Col_.button_active, imgui.get_color_u32((0.54, 0.30, 0.30, 1.0)))
+            imgui.push_style_color(imgui.Col_.button, imgui.get_color_u32(_rgba("accent_dark")))
+            imgui.push_style_color(imgui.Col_.button_hovered, imgui.get_color_u32(_rgba("accent")))
+            imgui.push_style_color(imgui.Col_.button_active, imgui.get_color_u32(_rgba("accent_hi")))
         try:
             clicked = imgui.button(label, (0, 0))
         finally:
