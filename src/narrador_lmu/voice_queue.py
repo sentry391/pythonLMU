@@ -65,6 +65,14 @@ class VoiceQueue:
             return True
 
     def _run(self):
+        try:
+            self._consume()
+        finally:
+            close = getattr(self.engine, "close", None)
+            if close is not None:
+                close()
+
+    def _consume(self):
         while True:
             with self._condition:
                 while not self._closed and not self._pending:
@@ -84,7 +92,11 @@ class VoiceQueue:
             error = None
             started = time.perf_counter()
             try:
-                self.engine.speak(item.text, cancel)
+                speak_live = getattr(self.engine, "speak_live", None)
+                if speak_live is None:
+                    self.engine.speak(item.text, cancel)
+                else:
+                    speak_live(item.text, cancel, lambda: self.clock() >= item.expires)
             except Exception as exc:
                 error = type(exc).__name__
             finally:
@@ -95,6 +107,9 @@ class VoiceQueue:
                     self._counts[outcome] += 1
                     self._last_finished = dict(self._last_started, outcome=outcome,
                                                duration_ms=self._last_duration_ms)
+                    metrics = getattr(self.engine, "metrics", None)
+                    if isinstance(metrics, dict):
+                        self._last_finished.update(metrics)
                     self._active = self._cancel = None
 
     def retain_pending(self, key):

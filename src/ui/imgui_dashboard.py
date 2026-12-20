@@ -988,10 +988,14 @@ class ImGuiDashboard:
                     if imgui.selectable(label, prefs["mode"] == mode)[0]:
                         controls.configure(mode=mode)
                 imgui.end_combo()
-            imgui.text_disabled("La voz local es experimental.")
+            if prefs["voice"].startswith("Piper: "):
+                imgui.text_wrapped("Piper neuronal local. En directo, Windows sirve de respaldo.")
+            else:
+                imgui.text_disabled("Voz de Windows")
+                imgui.text_wrapped("Voz neuronal opcional: scripts/install_piper.bat")
             if imgui.button("Detectar voces instaladas"):
                 controls.discover()
-            options = [("", "Español (automático)")]
+            options = [("", "Windows en español (automático)")]
             options += [(v["name"], f'{v["name"]} ({v["culture"]})')
                         for v in snapshot["voices"]]
             selected = next((label for name, label in options if name == prefs["voice"]),

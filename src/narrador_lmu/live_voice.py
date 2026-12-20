@@ -2,11 +2,11 @@
 from uuid import uuid4
 from .voice_editorial import VoiceEditorial
 from .voice_queue import VoiceQueue
-from .windows_voice import WindowsVoice
+from .local_voice import local_voice
 
 
 class LiveVoice:
-    def __init__(self, preferences, engine=WindowsVoice, queue_factory=VoiceQueue):
+    def __init__(self, preferences, engine=local_voice, queue_factory=VoiceQueue):
         self.preferences = preferences
         self.engine = engine
         self.queue_factory = queue_factory

@@ -2,11 +2,11 @@
 import threading
 from dataclasses import asdict
 from .voice_preferences import VoicePreferences
-from .windows_voice import WindowsVoice
+from .local_voice import local_voice, installed_voices
 
 
 class VoiceControls:
-    def __init__(self, path, engine=WindowsVoice):
+    def __init__(self, path, engine=local_voice):
         self.path = path
         self.engine = engine
         self.preferences = VoicePreferences.load(path)
@@ -64,7 +64,7 @@ class VoiceControls:
 
     def discover(self):
         def task():
-            voices = self.engine.installed_voices()
+            voices = installed_voices() if self.engine is local_voice else self.engine.installed_voices()
             with self._lock:
                 self._voices = voices
         return self._request("discovering", task)
@@ -74,9 +74,15 @@ class VoiceControls:
             with self._lock:
                 p = self.preferences
                 cancel = self._cancel
-            self.engine(p.voice, p.rate, p.volume).speak(
-                "Bienvenidos a la retransmisión de Python L M U. "
-                "El piloto mejora su mejor tiempo personal en cuatro décimas.", cancel)
+            engine = self.engine(p.voice, p.rate, p.volume)
+            try:
+                engine.speak(
+                    "Bienvenidos a la retransmisión de Python L M U. "
+                    "El piloto mejora su mejor tiempo personal en cuatro décimas.", cancel)
+            finally:
+                close = getattr(engine, "close", None)
+                if close is not None:
+                    close()
         return self._request("previewing", task)
 
     def cancel(self):

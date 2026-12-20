@@ -1,7 +1,7 @@
 """List or preview offline voices without starting LMU."""
 import argparse
 import threading
-from .windows_voice import WindowsVoice
+from .local_voice import local_voice, installed_voices
 
 
 def main():
@@ -13,13 +13,18 @@ def main():
     args = parser.parse_args()
     try:
         if args.list:
-            for voice in WindowsVoice.installed_voices():
+            for voice in installed_voices():
                 print(f"{voice['name']} ({voice['culture']})")
         else:
-            WindowsVoice(args.voice, args.rate, args.volume).speak(
-                "Bienvenidos a la retransmisión de Python L M U. "
-                "El piloto mejora su mejor tiempo personal en cuatro décimas.",
-                threading.Event())
+            engine = local_voice(args.voice, args.rate, args.volume)
+            try:
+                engine.speak(
+                    "Bienvenidos a la retransmisión de Python L M U. "
+                    "El piloto mejora su mejor tiempo personal en cuatro décimas.",
+                    threading.Event())
+            finally:
+                if hasattr(engine, "close"):
+                    engine.close()
     except (OSError, RuntimeError, ValueError) as exc:
         parser.exit(1, f"Voz no disponible: {exc}\n")
 
