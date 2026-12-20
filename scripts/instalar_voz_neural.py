@@ -1,4 +1,4 @@
-"""Descarga las voces neurales en castellano (Piper) a la carpeta voices/.
+"""Descarga las voces neurales en español (Piper) a la carpeta voices/.
 
 Uso: instalar_voz_neural.bat (o python scripts/instalar_voz_neural.py)
 Solo descarga archivos que falten. Fuente: huggingface.co/rhasspy/piper-voices
@@ -11,6 +11,7 @@ BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main/"
 VOICES = {
     "es_ES-davefx-medium": "es/es_ES/davefx/medium/",      # hombre, España
     "es_ES-sharvard-medium": "es/es_ES/sharvard/medium/",  # 2 locutores, España
+    "en_GB-alan-medium": "en/en_GB/alan/medium/",          # ingles (narrador en English)
 }
 DEST = Path(__file__).resolve().parents[1] / "voices"
 

@@ -27,7 +27,7 @@ class LiveVoice:
             if self.closing or self.config != p:
                 if not self.close():
                     return
-                self.queue = self.queue_factory(self.engine(p.voice, p.rate, p.volume))
+                self.queue = self.queue_factory(self._make_engine(p))
                 self.adapter = VoiceEditorial(self.queue)
                 self.config = p
                 self.generation += 1
@@ -35,6 +35,12 @@ class LiveVoice:
             self.error = self.queue.snapshot()['error']
         except Exception as exc:
             self.error = type(exc).__name__
+
+    def _make_engine(self, p):
+        try:
+            return self.engine(p.voice, p.rate, p.volume, language=getattr(p, 'language', 'es'))
+        except TypeError:  # motores sin idioma (p. ej. pruebas)
+            return self.engine(p.voice, p.rate, p.volume)
 
     def output_health(self, requested):
         """Read-only HTTP status; never start speech or wait for a worker."""

@@ -17,7 +17,7 @@ def main():
                 print(f"{voice['name']} ({voice['culture']})")
         else:
             WindowsVoice(args.voice, args.rate, args.volume).speak(
-                "Bienvenidos a la retransmisión de Python L M U. "
+                "Bienvenidos a la retransmisión de Risan Apps. "
                 "El piloto mejora su mejor tiempo personal en cuatro décimas.",
                 threading.Event())
     except (OSError, RuntimeError, ValueError) as exc:

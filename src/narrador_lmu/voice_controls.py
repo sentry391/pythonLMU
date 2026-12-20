@@ -74,8 +74,15 @@ class VoiceControls:
             with self._lock:
                 p = self.preferences
                 cancel = self._cancel
-            self.engine(p.voice, p.rate, p.volume).speak(
-                "Bienvenidos a la retransmisión de Python L M U. "
+            english = getattr(p, 'language', 'es') == 'en'
+            try:
+                engine = self.engine(p.voice, p.rate, p.volume, language=getattr(p, 'language', 'es'))
+            except TypeError:
+                engine = self.engine(p.voice, p.rate, p.volume)
+            engine.speak(
+                "Welcome to the Risan Apps broadcast. The driver improves a personal best by four tenths."
+                if english else
+                "Bienvenidos a la retransmisión de Risan Apps. "
                 "El piloto mejora su mejor tiempo personal en cuatro décimas.", cancel)
         return self._request("previewing", task)
 

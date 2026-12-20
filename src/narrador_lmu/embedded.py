@@ -1,4 +1,5 @@
 """Optional in-process runtime. One narrator per Python process."""
+import os
 import threading
 from . import narrador
 
@@ -29,7 +30,10 @@ class EmbeddedNarrator:
         if not _owner_lock.acquire(blocking=False):
             raise RuntimeError('Narrator already running in this process')
         try:
-            self.server = narrador.ThreadingHTTPServer(('127.0.0.1', 8765), narrador.Handler)
+            # Risan Apps: con la opción de red local marcada, el texto del narrador
+            # también se puede abrir desde el OBS de otro PC de casa.
+            host = os.environ.get('LMU_NARRATOR_HOST', '127.0.0.1')
+            self.server = narrador.ThreadingHTTPServer((host, 8765), narrador.Handler)
             self.server.source_mode = 'embedded'
             self.server.voice_preferences = self.voice_preferences
             self.server.live_voice = self.live_voice
