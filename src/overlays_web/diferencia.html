@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>RISAN · Diferencia</title><link rel="stylesheet" href="/style.css"></head>
+<body class="list">
+<div class="panel gap-panel list-panel hidden" id="box">
+  <div class="list-head"><h1><span class="risan-mark">RISAN APPS</span>DIFERENCIA</h1><span class="sub" id="pair"></span></div>
+  <svg viewBox="0 0 480 120" preserveAspectRatio="none"><polyline id="area" fill="rgba(225,6,0,.18)" stroke="none"/><polyline id="line" fill="none" stroke="#FF2D20" stroke-width="3" stroke-linejoin="round"/></svg>
+  <div class="gap-foot"><span id="now"></span><span id="trend"></span></div>
+</div>
+<script src="/app.js"></script>
+<script>
+// Como evoluciona la diferencia de la lucha de los ultimos 4 minutos.
+async function tick() {
+  const x = await api("extras"); const d = x && x.duel, h = x && x.gap_history;
+  document.getElementById("box").classList.toggle("hidden", !h || (x && x.replay));
+  if (!h || !d) return;
+  setText("pair", `#${d.first.number} ${d.first.driver_name}  ·  #${d.second.number} ${d.second.driver_name}`);
+  const t = h.points.map(p => p[0]), g = h.points.map(p => p[1]);
+  const tmax = Math.max(...t, 1), gmax = Math.max(...g, 0.5) * 1.15;
+  const pts = h.points.map(p => `${(p[0] / tmax * 470 + 5).toFixed(1)},${(115 - p[1] / gmax * 105).toFixed(1)}`);
+  document.getElementById("line").setAttribute("points", pts.join(" "));
+  document.getElementById("area").setAttribute("points", `5,115 ${pts.join(" ")} ${pts[pts.length - 1].split(",")[0]},115`);
+  setText("now", `AHORA ${d.gap.toFixed(3)} s`);
+  const el = document.getElementById("trend"), per = h.per_lap;
+  const text = h.trend === "recorta" ? `RECORTA ${Math.abs(per).toFixed(2)} s/VUELTA` : h.trend === "se aleja" ? `SE ALEJA ${per.toFixed(2)} s/VUELTA` : "ESTABLE";
+  setText("trend", text); el.className = "trend-" + h.trend.replace(" ", "-");
+}
+poll(tick, 1000);
+</script></body></html>

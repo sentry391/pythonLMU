@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>RISAN · Energía</title><link rel="stylesheet" href="/style.css"></head>
+<body class="list">
+<div class="panel list-panel hidden" id="box" style="min-width:420px">
+  <div class="list-head"><h1><span class="risan-mark">RISAN APPS</span>ENERGÍA</h1><span class="sub" id="cls"></span></div>
+  <div id="rows"></div>
+</div>
+<script src="/app.js"></script>
+<script>
+// Energia virtual (VE). Arriba, quien tendra que parar antes. ?clase=Hypercar (por defecto) ?max=8
+const Q = new URLSearchParams(location.search), CLS = Q.get("clase") || "Hypercar", MAX = Number(Q.get("max")) || 8;
+async function tick() {
+  const x = await api("extras"); const rows = ((x && x.energy) || []).filter(r => r.car_class === CLS && !r.pit).slice(0, MAX);
+  document.getElementById("box").classList.toggle("hidden", !rows.length || (x && x.replay));
+  setText("cls", CLS.toUpperCase());
+  patch("rows", rows.map(r => {
+    const level = r.laps_left !== null && r.laps_left <= 2 ? "crit" : r.ve < 25 ? "low" : "";
+    const left = r.laps_left !== null ? `${r.laps_left.toFixed(1)} V` : "—";
+    return `<div class="lrow"><span class="p">${r.pos}</span><span class="n">${esc(r.number)}</span>
+      <span>${esc(r.driver_name)}<div class="bar ${level}"><i style="width:${Math.max(2, Math.min(100, r.ve))}%"></i></div></span>
+      <span class="r">${r.ve.toFixed(0)}%<span class="team">${left}</span></span></div>`;
+  }).join(""));
+}
+poll(tick, 1000);
+</script></body></html>

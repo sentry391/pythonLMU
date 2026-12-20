@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0D0E11"><title>RISAN · Mando</title><link rel="stylesheet" href="/style.css">
+<style>
+body.remote { display: block; padding: 14px; background: #0D0E11; min-height: 100vh; }
+.rhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.rhead h1 { font-size: 18px; display: flex; align-items: center; }
+.rstate { font-size: 12px; color: var(--r-dim); }
+.rgroup { font-size: 11px; letter-spacing: 2px; color: var(--r-dim); margin: 14px 2px 6px; }
+.rgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.rgrid button { font: inherit; font-weight: 700; font-size: 15px; color: var(--r-text); background: #21252D; border: 0;
+  border-radius: 10px; min-height: 64px; padding: 8px; touch-action: manipulation; }
+.rgrid button:active { background: var(--r-red-dark); }
+.rgrid button.wide { grid-column: span 2; background: #11592E; }
+.rgrid button.red { background: var(--r-red); }
+.rgrid button.ok { outline: 3px solid var(--r-ok); }
+.rgrid button.err { outline: 3px solid var(--r-red-hi); }
+#msg { margin-top: 14px; font-size: 13px; color: var(--r-dim); min-height: 18px; }
+</style></head>
+<body class="remote">
+<div class="rhead"><h1><span class="risan-mark">RISAN APPS</span>MANDO</h1><span class="rstate" id="state"></span></div>
+<div id="groups"></div>
+<div id="msg"></div>
+<script>
+// Abre http://IP-DEL-PC:8081/mando.html?k=CLAVE (la direccion completa esta en el panel Stream Deck).
+const KEY = new URLSearchParams(location.search).get("k") || "";
+const GROUPS = [
+  ["DIRECTOR", ["director", "mi-coche", "modo-sencillo"]],
+  ["PILOTO", ["anterior", "siguiente", "mejor-piloto"]],
+  ["CÁMARA", ["camara-auto", "camara-capo", "camara-parachoques", "camara-persecucion", "camara-lateral"]],
+  ["REPETICIONES", ["repetir-incidente", "repeticion-15s", "repeticion-30s", "repetir-otra-vez", "volver-directo"]],
+  ["OBS", ["obs-directo", "obs-repeticion", "podio"]],
+  ["DIRECTO", ["narrador", "chat-elige", "prediccion", "resumen"]],
+];
+const WIDE = new Set(["director"]), RED = new Set(["repetir-incidente", "volver-directo"]);
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+async function send(name, btn) {
+  try {
+    const r = await fetch(`/control/${encodeURIComponent(name)}?k=${encodeURIComponent(KEY)}`, { cache: "no-store" });
+    const t = (await r.text()).slice(0, 120);
+    btn.classList.add(r.ok ? "ok" : "err"); document.getElementById("msg").textContent = r.status === 403 ? "La clave no es correcta" : t;
+  } catch (e) { btn.classList.add("err"); document.getElementById("msg").textContent = "Sin conexión con el programa"; }
+  setTimeout(() => btn.classList.remove("ok", "err"), 600);
+}
+async function load() {
+  const box = document.getElementById("groups");
+  let list;
+  try { const r = await fetch(`/control/_lista?k=${encodeURIComponent(KEY)}`, { cache: "no-store" });
+        if (!r.ok) throw new Error(r.status === 403 ? "la clave no es correcta" : r.status === 404 ? "el programa no tiene el mando (actualízalo)" : "error " + r.status);
+        list = JSON.parse(await r.text()); }
+  catch (e) { document.getElementById("msg").textContent = "No se pudo cargar: " + (e.message || "sin conexión") + ". Revisa la dirección (con la clave)."; return; }
+  const labels = Object.fromEntries(list.map(a => [a.name, a.label]));
+  const used = new Set();
+  for (const [title, names] of GROUPS) {
+    const present = names.filter(n => labels[n]); if (!present.length) continue;
+    box.appendChild(el("div", "rgroup", title));
+    const grid = el("div", "rgrid");
+    for (const n of present) {
+      used.add(n);
+      const b = el("button", (WIDE.has(n) ? "wide " : "") + (RED.has(n) ? "red" : ""), labels[n]);
+      b.addEventListener("click", () => send(n, b)); grid.appendChild(b);
+    }
+    box.appendChild(grid);
+  }
+  const rest = list.filter(a => !used.has(a.name));
+  if (rest.length) {
+    box.appendChild(el("div", "rgroup", "OTROS")); const grid = el("div", "rgrid");
+    for (const a of rest) { const b = el("button", "", a.label); b.addEventListener("click", () => send(a.name, b)); grid.appendChild(b); }
+    box.appendChild(grid);
+  }
+}
+async function state() {
+  try { const s = await (await fetch("/api/session", { cache: "no-store" })).json();
+        document.getElementById("state").textContent = s && s.track_name ? `${s.replay_active ? "REPETICIÓN" : "EN DIRECTO"} · ${s.track_name}` : "Esperando datos"; }
+  catch (e) { document.getElementById("state").textContent = "Sin conexión"; }
+}
+load(); state(); setInterval(state, 3000);
+</script></body></html>
