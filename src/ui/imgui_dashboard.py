@@ -1029,7 +1029,7 @@ class ImGuiDashboard:
             imgui.text_wrapped("Fuente de audio conectada. La voz solo se envía al navegador.")
         else:
             imgui.text_wrapped("Sin conexión. Activa el narrador y añade una fuente de navegador "
-                               "en OBS con «Controlar audio a través de OBS».")
+                               "en OBS con «Controlar audio vía OBS».")
 
     def _panel_narrator_voice(self):
         controls = self.b.narrator_voice_controls()

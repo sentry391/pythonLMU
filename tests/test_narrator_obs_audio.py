@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import threading
-import time
+import sys
 import unittest
 from unittest.mock import Mock, patch
 
@@ -114,6 +114,22 @@ class TestObsAudio(unittest.TestCase):
             self.assertIsNone(process.communicate.call_args_list[1].args[0])
             self.audio.poll(CLIENT, clip, "ended")
             task.result(2)
+
+    @unittest.skipUnless(sys.platform == "win32", "Requires Windows System.Speech")
+    def test_real_windows_voice_renders_wav_without_desktop_playback(self):
+        try:
+            voices = WindowsVoice.installed_voices()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            self.skipTest(f"System.Speech unavailable: {type(exc).__name__}")
+        if not voices:
+            self.skipTest("No installed System.Speech voice")
+        receiver = Mock()
+        WindowsVoice(voices[0]["name"], obs=receiver).speak("Python L M U", self.cancel)
+        receiver.play.assert_called_once()
+        wav = receiver.play.call_args.args[0]
+        self.assertEqual(wav[:4], b"RIFF")
+        self.assertEqual(wav[8:12], b"WAVE")
+        self.assertGreater(len(wav), 1000)
 
     def test_browser_failure_restores_text(self):
         prefs = VoicePreferences("voice", output="obs")
