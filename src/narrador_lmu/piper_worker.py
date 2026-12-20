@@ -13,7 +13,8 @@ def reply(**data):
 
 def synthesize(voice, request):
     from piper_tts import SynthesisConfig
-    config = SynthesisConfig(volume=request["volume"] / 100,
+    options = {"speaker_id": request["speaker_id"]} if "speaker_id" in request else {}
+    config = SynthesisConfig(**options, volume=request["volume"] / 100,
                              length_scale=2 ** (-request["rate"] / 10))
     start = time.perf_counter()
     audio = io.BytesIO()
@@ -36,9 +37,15 @@ def check(model):
         from piper_tts import PiperVoice
         voice = PiperVoice.load(str(model), use_cuda=False)
         report["load_ms"] = round((time.perf_counter() - start) * 1000, 1)
-        for text in ("María se coloca primera en su categoría.",
-                     "La diferencia entre los dos líderes se reduce a cuatro décimas."):
-            _, stats = synthesize(voice, dict(text=text, rate=0, volume=80))
+        phrases = ("María se coloca primera en su categoría.",
+                   "La diferencia entre los dos líderes se reduce a cuatro décimas.")
+        for index, text in enumerate(phrases):
+            request = dict(text=text, rate=0, volume=80)
+            if model.stem == "es_ES-sharvard-medium":
+                request["speaker_id"] = index
+            _, stats = synthesize(voice, request)
+            if "speaker_id" in request:
+                stats["speaker_id"] = index
             report["samples"].append(stats)
         report["ok"] = True
     except Exception as exc:

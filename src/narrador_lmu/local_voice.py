@@ -7,10 +7,11 @@ import subprocess
 import threading
 import time
 
-from .piper_setup import interpreter, piper_home
+from .piper_setup import SHARVARD, interpreter, piper_home
 from .windows_voice import WindowsVoice, _AUDIO_LOCK
 
 PREFIX = "Piper: "
+SPEAKERS = {SHARVARD + " (masculina)": 0, SHARVARD + " (femenina)": 1}
 _MODEL = re.compile(r"[a-z]{2,3}_[A-Z]{2}-[A-Za-z0-9_-]{1,140}")
 
 
@@ -23,7 +24,7 @@ def model_path(model):
     return path.resolve(strict=True)
 
 
-def installed_voices():
+def neural_voices():
     neural = []
     if interpreter().is_file():
         for path in sorted((piper_home() / "voices").glob("*.onnx")):
@@ -32,14 +33,24 @@ def installed_voices():
             except (OSError, ValueError):
                 continue
             culture = path.stem.split("-")[0].replace("_", "-")
-            neural.append(dict(name=PREFIX + path.stem, culture=culture))
+            if path.stem == SHARVARD:
+                for speaker in SPEAKERS:
+                    label = "Piper: SHARVARD " + speaker[len(SHARVARD)+1:]
+                    neural.append(dict(name=PREFIX + speaker, culture=culture, label=label))
+            else:
+                neural.append(dict(name=PREFIX + path.stem, culture=culture))
+    return sorted(neural, key=lambda row: not row["culture"].startswith("es-"))
+
+
+def installed_voices():
+    neural = neural_voices()
     try:
         windows = WindowsVoice.installed_voices()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         if not neural:
             raise
         windows = []
-    return sorted(neural, key=lambda row: not row["culture"].startswith("es-")) + windows
+    return neural + windows
 
 
 def local_voice(name="", rate=0, volume=80):
@@ -65,7 +76,8 @@ def _read_replies(stream, replies):
 class PiperVoice:
     """One reusable CPU worker per live queue. Preview owns a separate instance."""
     def __init__(self, model, rate, volume):
-        self.model = model
+        self.model = SHARVARD if model in SPEAKERS else model
+        self.speaker = SPEAKERS.get(model, 0 if model == SHARVARD else None)
         self.rate = max(-10, min(10, int(rate)))
         self.volume = max(0, min(100, int(volume)))
         self.process = None
@@ -131,6 +143,8 @@ class PiperVoice:
             if self.process is None:
                 self._start()
             data = dict(text=text, rate=self.rate, volume=self.volume)
+            if self.speaker is not None:
+                data["speaker_id"] = self.metrics["speaker_id"] = self.speaker
             ready = self._exchange(json.dumps(data).encode("ascii"), cancel, 15)
             if cancel.is_set():
                 return

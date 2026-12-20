@@ -176,6 +176,91 @@ class TestPiper(unittest.TestCase):
         self.assertEqual(len(data["samples"]), 2)
         self.assertEqual(self.events().count("play"), 0)
 
+    def test_six_voices_from_five_models_with_distinct_sharvard_speakers(self):
+        from narrador_lmu.piper_setup import CATALOG, SHARVARD
+        for model in CATALOG:
+            file = self.path.with_name(model + ".onnx")
+            file.touch()
+            file.with_suffix(".onnx.json").touch()
+        voices = lv.neural_voices()
+        self.assertEqual(len(voices), 6)
+        self.path = self.path.with_name(SHARVARD + ".onnx")
+        self.log = self.path.with_suffix(".events")
+        for index, gender in enumerate(("masculina", "femenina")):
+            name = next(v["name"] for v in voices if gender in v["name"])
+            engine = lv.local_voice(name)
+            try:
+                engine.speak(gender, self.cancel)
+                self.assertEqual(engine.metrics["speaker_id"], index)
+            finally:
+                engine.close()
+        spoken = [event for event in self.events() if isinstance(event, list)]
+        self.assertEqual([event[1]["speaker_id"] for event in spoken], [0, 1])
+        self.assertEqual(lv.local_voice(lv.PREFIX + SHARVARD).speaker, 0)
+        self.assertIsNone(lv.local_voice(NAME).speaker)
+
+    def test_real_worker_check_exercises_both_sharvard_speakers(self):
+        path = self.path.with_name(lv.SHARVARD + ".onnx")
+        worker = Path(lv.__file__).with_name("piper_worker.py")
+        with self.original_launch([sys.executable, "-I", "-u", "-c", STUB, str(worker),
+                                   str(path), "--check"], stdout=subprocess.PIPE) as p:
+            p.communicate(timeout=5)
+            self.assertEqual(p.returncode, 0)
+        report = lv.piper_home().parent / "logs" / "piper_check.json"
+        data = json.loads(report.read_text(encoding="utf-8"))
+        self.assertEqual([sample["speaker_id"] for sample in data["samples"]], [0, 1])
+
+    def test_background_install_refreshes_choices_without_changing_preference(self):
+        controls = VoiceControls(lv.piper_home() / "settings.json")
+        self.addCleanup(controls.close)
+        self.assertTrue(controls.configure(voice=NAME))
+        entered, release = threading.Event(), threading.Event()
+
+        def run(command):
+            if "piper_tts.download_voices" in command:
+                self.assertEqual(command[-1], lv.SHARVARD)
+                entered.set()
+                release.wait(4)
+                file = self.path.with_name(lv.SHARVARD + ".onnx")
+                file.touch()
+                file.with_suffix(".onnx.json").touch()
+
+        with patch.object(controls, "_run_installer", side_effect=run):
+            self.assertTrue(controls.download([lv.SHARVARD]))
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(controls.snapshot()["state"], "downloading")
+                self.assertFalse(controls.preview())
+                self.assertFalse(controls.download([MODEL]))
+            finally:
+                release.set()
+                controls._worker.join(3)
+        snapshot = controls.snapshot()
+        self.assertEqual(snapshot["state"], "idle")
+        self.assertEqual(snapshot["error"], "")
+        self.assertEqual(len(snapshot["voices"]), 3)
+        self.assertEqual(snapshot["preferences"]["voice"], NAME)
+        self.assertEqual(sum(row[-1] for row in snapshot["catalog"]), 2)
+        self.assertTrue(controls.configure(mode="both"))
+        self.assertFalse(controls.download([MODEL]))
+        self.launch.assert_not_called()
+
+    def test_cancel_stops_subprocess_without_changing_voices(self):
+        controls = VoiceControls(lv.piper_home() / "settings.json")
+        self.addCleanup(controls.close)
+        started = threading.Event()
+        with patch("narrador_lmu.voice_controls.subprocess.Popen") as popen:
+            process = popen.return_value.__enter__.return_value
+            process.poll.side_effect = lambda: started.set() or None
+            self.assertTrue(controls.download([lv.SHARVARD]))
+            self.assertTrue(started.wait(2))
+            controls.cancel()
+            controls._worker.join(3)
+            process.kill.assert_called_once()
+            process.wait.assert_called_once()
+        self.assertIn("cancelada", controls.snapshot()["message"])
+        self.assertEqual([v["name"] for v in controls.snapshot()["voices"]], [NAME])
+
 
 class TestPiperSetup(unittest.TestCase):
     def setUp(self):
@@ -264,3 +349,40 @@ class TestPiperSetup(unittest.TestCase):
         with patch("venv.create", side_effect=offline_create), patch("subprocess.run", side_effect=offline_run):
             self.assertEqual(self.setup.install(), 0)
         self.assertTrue(lv.interpreter().is_file())
+
+    def test_console_choices_default_subset_all_and_exit(self):
+        with patch("builtins.input", side_effect=["", "8", "2, 4,2", "T", "0"]):
+            self.assertEqual(self.setup.choose(), (MODEL,))
+            self.assertEqual(self.setup.choose(), (lv.SHARVARD, "es_ES-mls_10246-low"))
+            self.assertEqual(self.setup.choose(), tuple(self.setup.CATALOG))
+            self.assertEqual(self.setup.choose(), ())
+
+    def test_invalid_selection_rejected_before_starting_any_process(self):
+        with patch("subprocess.run") as run:
+            for selection in ([], ["../../x"], [MODEL, "--force-redownload"]):
+                with self.assertRaises(ValueError):
+                    self.setup.install(selection)
+            run.assert_not_called()
+
+    def test_selective_install_reports_partial_success_and_reuses_piper(self):
+        exe = lv.interpreter()
+        exe.parent.mkdir(parents=True)
+        exe.touch()
+        packages = lv.piper_home() / "venv/Lib/site-packages"
+        for name in ("pip", "piper_tts", "piper_tts-1.9.2.dist-info"):
+            (packages / name).mkdir(parents=True, exist_ok=True)
+        (packages / "piper_tts/__init__.py").touch()
+        calls = []
+        def run(command):
+            calls.append(command)
+            if command[-1] == "es_ES-carlfm-x_low":
+                raise subprocess.CalledProcessError(1, command)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.setup.install([lv.SHARVARD, lv.SHARVARD, "es_ES-carlfm-x_low"], background_run=run)
+        self.assertEqual(len(calls), 4)
+        self.assertFalse(any("install" in c or MODEL in c for c in calls))
+        result = json.loads(self.report.read_text(encoding="utf-8"))
+        self.assertEqual(result["completed"], [lv.SHARVARD])
+        self.assertEqual(result["step"], "download")
+        self.assertEqual(result["model"], "es_ES-carlfm-x_low")
+        self.assertFalse(result["ok"])

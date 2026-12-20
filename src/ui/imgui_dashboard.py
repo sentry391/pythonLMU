@@ -976,6 +976,36 @@ class ImGuiDashboard:
             self._obs_copy_label = "URL copiada" if copied else "Error al copiar"
             self._obs_copy_until = time.monotonic() + 2.5
 
+    def _piper_catalog(self, controls, snapshot):
+        if not snapshot.get("catalog") or not imgui.collapsing_header("Descargar voces de Piper"):
+            return
+        if not snapshot["catalog_ready"]:
+            controls.scan_catalog()
+            return
+        imgui.text_wrapped("Español de España. SHARVARD incluye voz masculina y femenina.")
+        selected = getattr(self, "_piper_selection", set())
+        self._piper_selection = selected
+        total = 0
+        models = []
+        for model, label, mb, installed in snapshot["catalog"]:
+            if installed:
+                selected.discard(model)
+                imgui.text_wrapped(f"{label} · Instalado")
+                continue
+            changed, checked = imgui.checkbox(f"{label} (~{mb} MB)", model in selected)
+            if changed:
+                if checked:
+                    selected.add(model)
+                else:
+                    selected.discard(model)
+            if model in selected:
+                total += mb
+                models.append(model)
+        if models:
+            imgui.text_wrapped(f"Modelos seleccionados: ~{total} MB. Se instalará Piper si falta.")
+            if imgui.button("Descargar selección"):
+                controls.download(models)
+
     def _panel_narrator_voice(self):
         controls = self.b.narrator_voice_controls()
         snapshot = controls.snapshot()
@@ -992,11 +1022,10 @@ class ImGuiDashboard:
                 imgui.text_wrapped("Piper neuronal local. En directo, Windows sirve de respaldo.")
             else:
                 imgui.text_disabled("Voz de Windows")
-                imgui.text_wrapped("Voz neuronal opcional: scripts/install_piper.bat")
             if imgui.button("Detectar voces instaladas"):
                 controls.discover()
             options = [("", "Windows en español (automático)")]
-            options += [(v["name"], f'{v["name"]} ({v["culture"]})')
+            options += [(v["name"], v.get("label") or f'{v["name"]} ({v["culture"]})')
                         for v in snapshot["voices"]]
             selected = next((label for name, label in options if name == prefs["voice"]),
                             prefs["voice"])
@@ -1031,14 +1060,21 @@ class ImGuiDashboard:
             if prefs["mode"] == "text":
                 if imgui.button("Escuchar voz de prueba"):
                     controls.preview()
+                self._piper_catalog(controls, snapshot)
             else:
-                imgui.text_wrapped("Para probar la voz, selecciona «Solo texto».")
+                imgui.text_wrapped("Para probar o descargar voces, selecciona «Solo texto».")
+        elif snapshot["state"] == "downloading":
+            imgui.text_wrapped(snapshot.get("message") or "Preparando la descarga...")
+            if imgui.button("Cancelar descarga"):
+                controls.cancel()
         elif snapshot["state"] == "discovering":
             imgui.text_disabled("Buscando voces...")
         else:
             imgui.text_disabled("Reproduciendo prueba...")
             if imgui.button("Detener prueba"):
                 controls.cancel()
+        if not busy and snapshot.get("message"):
+            imgui.text_wrapped(snapshot["message"])
         if snapshot["error"]:
             imgui.text_wrapped(snapshot["error"])
 

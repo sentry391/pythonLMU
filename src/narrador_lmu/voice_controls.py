@@ -1,8 +1,11 @@
 """Voice configuration and preview, independent of live speech."""
+import subprocess
 import threading
+import time
 from dataclasses import asdict
 from .voice_preferences import VoicePreferences
-from .local_voice import local_voice, installed_voices
+from .local_voice import PREFIX, installed_voices, local_voice, neural_voices
+from .piper_setup import CATALOG, install, selected_models
 
 
 class VoiceControls:
@@ -14,13 +17,20 @@ class VoiceControls:
         self._worker = None
         self._cancel = threading.Event()
         self._voices = []
+        self._catalog_ready = False
+        self._message = ""
         self._state = "idle"
         self._error = ""
         self._closed = False
 
     def snapshot(self):
         with self._lock:
-            return dict(preferences=asdict(self.preferences), voices=list(self._voices),
+            installed = {v["name"][len(PREFIX):].split(" ")[0] for v in self._voices
+                         if v["name"].startswith(PREFIX)}
+            catalog = [(model, label, size, model in installed)
+                       for model, (label, size) in CATALOG.items()]
+            return dict(catalog=catalog, catalog_ready=self._catalog_ready, message=self._message,
+                        preferences=asdict(self.preferences), voices=list(self._voices),
                         state=self._state, error=self._error)
 
     def configure(self, **changes):
@@ -45,10 +55,10 @@ class VoiceControls:
         with self._lock:
             if self._closed or (self._worker and self._worker.is_alive()):
                 return False
-            if state == "previewing" and self.preferences.mode != "text":
+            if state in ("previewing", "downloading") and self.preferences.mode != "text":
                 return False
             self._cancel = threading.Event()
-            self._state, self._error = state, ""
+            self._state, self._error, self._message = state, "", ""
             def run():
                 try:
                     task()
@@ -58,7 +68,7 @@ class VoiceControls:
                 finally:
                     with self._lock:
                         self._state = "idle"
-            self._worker = threading.Thread(target=run, name="voice-preview", daemon=True)
+            self._worker = threading.Thread(target=run, name="voice-" + state, daemon=True)
             self._worker.start()
             return True
 
@@ -67,7 +77,59 @@ class VoiceControls:
             voices = installed_voices() if self.engine is local_voice else self.engine.installed_voices()
             with self._lock:
                 self._voices = voices
+                self._catalog_ready = True
         return self._request("discovering", task)
+
+    def _refresh_neural(self):
+        voices = neural_voices()
+        with self._lock:
+            self._voices = voices + [v for v in self._voices if not v["name"].startswith(PREFIX)]
+            self._catalog_ready = True
+
+    def scan_catalog(self):
+        return self._request("discovering", self._refresh_neural)
+
+    def _progress(self, message):
+        with self._lock:
+            self._message = message
+
+    def _run_installer(self, command):
+        if self._cancel.is_set():
+            raise InterruptedError()
+        deadline = time.monotonic() + 600
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+            try:
+                while process.poll() is None:
+                    if self._cancel.wait(.1):
+                        raise InterruptedError()
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError()
+                if process.returncode:
+                    raise subprocess.CalledProcessError(process.returncode, command)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+
+    def download(self, models):
+        selection = selected_models(models)
+
+        def task():
+            try:
+                install(selection, background_run=self._run_installer, progress=self._progress)
+            except InterruptedError:
+                self._progress("Descarga cancelada.")
+            except (OSError, ValueError, subprocess.SubprocessError):
+                with self._lock:
+                    self._error = f"Fallo al instalar. {self._message} Revisa piper_install.json."
+                    self._message = ""
+            else:
+                self._progress("Instalación completada. Elige una voz en la lista de arriba.")
+            finally:
+                self._refresh_neural()
+        return self._request("downloading", task)
 
     def preview(self):
         def task():

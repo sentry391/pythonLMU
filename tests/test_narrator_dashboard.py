@@ -103,8 +103,11 @@ def test_narrator_panel_imgui_frame(monkeypatch, tmp_path, width, mode):
     voice = "Microsoft Helena Desktop - Español (España) Premium"
     backend.narrator_voice_controls.return_value.snapshot.return_value = {
         "preferences": {"mode": mode, "voice": voice, "volume": 80, "rate": 0},
-        "state": "idle", "voices": [], "error": ""
+        "state": "idle", "voices": [], "error": "", "catalog_ready": True,
+        "catalog": [("es_ES-davefx-medium", "DaveFX", 63, True),
+                    ("es_ES-sharvard-medium", "SHARVARD (2 voces)", 77, False)]
     }
+    dashboard._piper_selection = {"es_ES-sharvard-medium"}
     button = gui.button
     header = gui.collapsing_header
     combo = gui.begin_combo
@@ -161,6 +164,8 @@ def test_narrator_panel_imgui_frame(monkeypatch, tmp_path, width, mode):
                 "Abrir registros del narrador", "Detectar voces instaladas",
                 "Modo##narrator_output", "Voz##narrator_voice"} <= bounds.keys()
         assert ("Escuchar voz de prueba" in bounds) == (mode == "text")
+        assert ("Descargar selección" in bounds) == (mode == "text")
+        backend.narrator_voice_controls.return_value.download.assert_not_called()
         address = "OBS: http://127.0.0.1:8765/overlay"
         copy = "Copiar URL de OBS###copy_narrator_obs"
         if width == 320:
@@ -193,3 +198,23 @@ def test_retired_overlay_values_stay_in_old_profiles_only(tmp_path):
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["overlay_settings"] == old
     assert saved["narrator_requested"] is False
+
+
+def test_piper_catalog_download_requires_click_and_skips_installed(monkeypatch):
+    gui = Mock()
+    monkeypatch.setattr(imgui_dashboard, "imgui", gui)
+    gui.collapsing_header.return_value = True
+    gui.checkbox.return_value = (True, True)
+    gui.button.side_effect = [False, True]
+    panel = imgui_dashboard.ImGuiDashboard.__new__(imgui_dashboard.ImGuiDashboard)
+    controls = Mock()
+    snapshot = dict(catalog_ready=True, catalog=[
+        ("es_ES-davefx-medium", "DaveFX", 63, True),
+        ("es_ES-sharvard-medium", "SHARVARD (2 voces)", 77, False),
+        ("es_ES-carlfm-x_low", "CarlFM", 28, False)])
+    panel._piper_catalog(controls, snapshot)
+    controls.download.assert_not_called()
+    assert gui.checkbox.call_count == 2
+    assert any("105 MB" in c.args[0] for c in gui.text_wrapped.call_args_list)
+    panel._piper_catalog(controls, snapshot)
+    controls.download.assert_called_once_with(["es_ES-sharvard-medium", "es_ES-carlfm-x_low"])

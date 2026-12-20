@@ -29,15 +29,29 @@ En **Overlay**, abre **Configuración de voz (experimental)**. Selecciona Solo t
 
 ### Voz neuronal opcional con Piper (Windows x64)
 
-1. Ejecuta `scripts\install_piper.bat` en la copia de PythonLMU que quieras probar. Necesita Python 3.12 x64 e Internet durante la instalación. Prepara un entorno separado en `%LOCALAPPDATA%\PythonLMU\piper\venv`, instala [Piper 1.9.2](https://pypi.org/project/piper-tts/1.9.2/) y descarga la voz [es_ES-davefx-medium](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES/davefx/medium). Los paquetes y el modelo se obtienen directamente de sus proveedores. El instalador comprueba dos frases sin reproducir sonido.
-2. En **Overlay > Configuración de voz (experimental)**, elige **Solo texto**, pulsa **Detectar voces instaladas**, selecciona **Piper: es_ES-davefx-medium** y pulsa **Escuchar voz de prueba**. Si oyes la locución, prueba **Texto y voz** en DEMO. Comprueba el audio de escritorio en OBS.
+1. Abre **Overlay > Configuración de voz (experimental)**, elige **Solo texto** y despliega **Descargar voces de Piper**. Marca uno o varios modelos y pulsa **Descargar selección**. La aplicación prepara [Piper 1.9.2](https://pypi.org/project/piper-tts/1.9.2/) en un entorno separado si hace falta. Se necesita Internet durante la instalación. El tamaño indicado corresponde a los modelos, sin contar el motor.
+2. Espera a que termine la comprobación de síntesis. La lista **Voz** se actualiza sin reiniciar y conserva tu elección anterior. Selecciona una voz, pulsa **Escuchar voz de prueba** y prueba **Texto y voz** en DEMO. Comprueba el audio de escritorio en OBS. **Detectar voces instaladas** también actualiza las voces de Windows y las que copies manualmente.
 3. Para volver a Windows, selecciona **Windows en español (automático)** u otra voz instalada. Para quitar Piper, cambia primero de voz, cierra PythonLMU y elimina únicamente la carpeta `%LOCALAPPDATA%\PythonLMU\piper`. Esta instalación es compartida por las copias del programa del mismo usuario.
+
+Los cinco [modelos de español de España](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES) ofrecen seis voces. Los archivos se descargan del proveedor bajo demanda y se guardan en `%LOCALAPPDATA%\PythonLMU\piper\voices`. Consulta la ficha de cada modelo y los créditos de los datos de entrenamiento.
+
+| Número | Modelo | Descarga aproximada |
+|---|---|---:|
+| 1 | [DaveFX](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/davefx/medium/MODEL_CARD) | 63 MB |
+| 2 | [SHARVARD](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/sharvard/medium/MODEL_CARD), masculina y femenina | 77 MB |
+| 3 | [CarlFM](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/carlfm/x_low/MODEL_CARD) | 28 MB |
+| 4 | [MLS 10246](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/mls_10246/low/MODEL_CARD) | 63 MB |
+| 5 | [MLS 9972](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/mls_9972/low/MODEL_CARD) | 63 MB |
+
+SHARVARD utiliza el [conjunto de grabaciones de la Universidad de Edimburgo](https://datashare.ed.ac.uk/handle/10283/574), con licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Ambas voces comparten una descarga y se distinguen en la lista de reproducción y en la prueba de síntesis.
+
+También puedes usar `scripts\install_piper.bat`. Escribe los números separados por comas, por ejemplo `1,2`, o pulsa `T` para todas. Intro conserva la opción inicial de DaveFX. Con `LMU_NO_PAUSE` definido, el instalador mantiene el comportamiento automático anterior. Para interrumpir una instalación desde el panel pulsa **Cancelar descarga**. Los modelos ya descargados se conservan.
 
 Si usas Python de Microsoft Store, Windows puede guardar el entorno en la carpeta privada del paquete. El instalador utiliza el Python de la aplicación cuando está disponible y muestra la ruta real de Piper. Si una instalación anterior se interrumpió al crear el entorno, cierra PythonLMU y vuelve a ejecutar el instalador actualizado. Reutiliza el entorno sin borrarlo. No hace falta mover carpetas ni cambiar de distribución de Python.
 
 El modelo se ejecuta en CPU y se reutiliza entre locuciones en directo. La voz de prueba usa su propio proceso y muestra el error si falla. En directo, si Piper falla antes de autorizar la reproducción de una frase todavía vigente, el narrador intenta usar una voz española de Windows. Después de autorizar el audio, evita repetir la frase. Al cancelar, interrumpir o cambiar la voz, el proceso se cierra. La siguiente locución puede tardar más mientras se vuelve a cargar el modelo.
 
-**Diagnóstico.** El botón **Abrir registros del narrador** abre `%LOCALAPPDATA%\PythonLMU\logs`. El instalador escribe `piper_install.json` con la fase alcanzada, el resultado y si la ruta se redirigió. También imprime su ubicación real en la consola. Si falla antes de iniciar Python, no se genera este informe. El archivo `piper_check.json` contiene el resultado de la comprobación de síntesis del instalador, los tiempos de carga y síntesis y la duración del audio en milisegundos. Puedes compartirlo sin incluir los nombres de los pilotos. No mide la reproducción ni el rendimiento durante una carrera. Si la instalación falla antes de la comprobación, el archivo puede faltar o corresponder a una ejecución anterior.
+**Diagnóstico.** El botón **Abrir registros del narrador** abre `%LOCALAPPDATA%\PythonLMU\logs`. El instalador escribe `piper_install.json` con la selección, los modelos comprobados, la fase alcanzada, el resultado y si la ruta se redirigió. También imprime su ubicación real en la consola. Si falla antes de iniciar Python, no se genera este informe. El archivo `piper_check.json` contiene el resultado de la comprobación del último modelo probado, los tiempos de carga y síntesis y la duración del audio en milisegundos. Puedes compartirlo sin incluir los nombres de los pilotos. No mide la reproducción ni el rendimiento durante una carrera. Si la instalación falla antes de la comprobación, el archivo puede faltar o corresponder a una ejecución anterior.
 
 En directo, consulta `last_finished` en `narrator_voice_history_*.jsonl`. Para Piper se registra el motor utilizado, el modelo, si se cargó en esa petición (`cold_start`), la síntesis (`synthesis_ms`), el tiempo hasta tener el audio listo (`ready_ms`) y su duración (`audio_ms`) cuando estén disponibles. `fallback` indica por qué se intentó el respaldo. Estos historiales sí pueden contener nombres y frases.
 
