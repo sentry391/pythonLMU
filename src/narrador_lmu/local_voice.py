@@ -1,6 +1,5 @@
 """Dispatch persisted voice names without importing Piper into PythonLMU."""
 import json
-import os
 from pathlib import Path
 import queue
 import re
@@ -8,18 +7,11 @@ import subprocess
 import threading
 import time
 
+from .piper_setup import interpreter, piper_home
 from .windows_voice import WindowsVoice, _AUDIO_LOCK
 
 PREFIX = "Piper: "
 _MODEL = re.compile(r"[a-z]{2,3}_[A-Z]{2}-[A-Za-z0-9_-]{1,140}")
-
-
-def piper_home():
-    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PythonLMU" / "piper"
-
-
-def interpreter():
-    return piper_home() / "venv" / "Scripts" / "python.exe"
 
 
 def model_path(model):
@@ -28,7 +20,7 @@ def model_path(model):
     path = piper_home() / "voices" / (model + ".onnx")
     if not path.is_file() or not path.with_suffix(".onnx.json").is_file():
         raise FileNotFoundError("Falta la voz Piper o su configuración")
-    return path
+    return path.resolve(strict=True)
 
 
 def installed_voices():

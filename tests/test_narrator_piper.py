@@ -175,3 +175,92 @@ class TestPiper(unittest.TestCase):
         self.assertTrue(data["ok"])
         self.assertEqual(len(data["samples"]), 2)
         self.assertEqual(self.events().count("play"), 0)
+
+
+class TestPiperSetup(unittest.TestCase):
+    def setUp(self):
+        from narrador_lmu import piper_setup
+        self.setup = piper_setup
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.enterContext(patch.dict(os.environ, LOCALAPPDATA=str(self.root)))
+        self.report = self.root / "PythonLMU" / "logs" / "piper_install.json"
+
+    def redirect_profile(self):
+        requested = self.root / "PythonLMU" / "piper"
+        actual = self.root / "Paquete de prueba" / "LocalCache" / "Local" / "PythonLMU" / "piper"
+        actual.mkdir(parents=True)
+        resolve = Path.resolve
+
+        def redirected(path, *args, **kwargs):
+            if path == requested and requested.exists():
+                return actual
+            return resolve(path, *args, **kwargs)
+
+        self.enterContext(patch.object(Path, "resolve", redirected))
+        return actual
+
+    def test_existing_redirected_environment_is_reused_by_setup_and_player(self):
+        actual = self.redirect_profile()
+        exe = actual / "venv" / "Scripts" / "python.exe"
+        exe.parent.mkdir(parents=True)
+        exe.touch()
+        model = actual / "voices" / (MODEL + ".onnx")
+        model.parent.mkdir()
+        model.touch()
+        model.with_suffix(".onnx.json").touch()
+        with patch("venv.create") as create, patch("subprocess.run") as run:
+            self.assertEqual(self.setup.install(), 0)
+        create.assert_called_once_with(actual / "venv", with_pip=True, clear=False, symlinks=False)
+        self.assertEqual(run.call_count, 4)
+        for call in run.call_args_list:
+            self.assertEqual(call.args[0][:2], [str(exe), "-I"])
+            self.assertTrue(call.kwargs["check"])
+        self.assertIn(str(model.parent), run.call_args_list[2].args[0])
+        self.assertIn(str(model), run.call_args_list[3].args[0])
+        self.assertEqual(lv.interpreter(), exe)
+        self.assertEqual(lv.model_path(MODEL), model)
+        report = json.loads(self.report.read_text(encoding="utf-8"))
+        self.assertTrue(report["ok"] and report["redirected"])
+
+    def test_missing_interpreter_records_stage_before_install(self):
+        with patch("venv.create"), patch("subprocess.run") as run:
+            self.assertEqual(self.setup.install(), 1)
+        run.assert_not_called()
+        report = json.loads(self.report.read_text(encoding="utf-8"))
+        self.assertEqual(report["step"], "interpreter")
+        self.assertEqual(report["error"], "FileNotFoundError")
+        self.assertFalse(report["ok"])
+        self.assertNotIn(str(self.root), json.dumps(report))
+
+    def test_dependency_failure_does_not_download_voice(self):
+        exe = lv.interpreter()
+        exe.parent.mkdir(parents=True)
+        exe.touch()
+        error = subprocess.CalledProcessError(2, ["pip", "check"])
+        with patch("venv.create"), patch("subprocess.run", side_effect=[None, error]) as run:
+            self.assertEqual(self.setup.install(), 1)
+        self.assertEqual(run.call_count, 2)
+        report = json.loads(self.report.read_text(encoding="utf-8"))
+        self.assertEqual(report["step"], "dependencies")
+        self.assertFalse(report["redirected"])
+        self.assertEqual(report["exit_code"], 2)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows venv launcher")
+    def test_real_windows_venv_starts_from_resolved_path_without_downloads(self):
+        import venv
+        actual = self.redirect_profile()
+        create, run = venv.create, subprocess.run
+        def offline_create(directory, **kwargs):
+            create(directory, **dict(kwargs, with_pip=False))
+
+        def offline_run(cmd, **kwargs):
+            self.assertEqual(Path(cmd[0]), actual / "venv" / "Scripts" / "python.exe")
+            result = run([*cmd[:2], "-c", "import sys; assert sys.prefix != sys.base_prefix"],
+                         timeout=15, **kwargs)
+            return result
+
+        with patch("venv.create", side_effect=offline_create), patch("subprocess.run", side_effect=offline_run):
+            self.assertEqual(self.setup.install(), 0)
+        self.assertTrue(lv.interpreter().is_file())
