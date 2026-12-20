@@ -2,11 +2,11 @@
 import threading
 from dataclasses import asdict
 from .voice_preferences import VoicePreferences
-from .windows_voice import WindowsVoice
+from .neural_voice import HybridVoice
 
 
 class VoiceControls:
-    def __init__(self, path, engine=WindowsVoice):
+    def __init__(self, path, engine=HybridVoice):
         self.path = path
         self.engine = engine
         self.preferences = VoicePreferences.load(path)

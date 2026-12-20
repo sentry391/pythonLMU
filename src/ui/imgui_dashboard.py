@@ -989,6 +989,9 @@ class ImGuiDashboard:
                         controls.configure(mode=mode)
                 imgui.end_combo()
             imgui.text_disabled("La voz local es experimental.")
+            if not any(str(v.get("name", "")).startswith("Neural") for v in snapshot["voices"]):
+                imgui.text_wrapped("Para una voz más natural en castellano, ejecuta instalar_voz_neural.bat "
+                                   "y pulsa «Detectar voces instaladas».")
             if imgui.button("Detectar voces instaladas"):
                 controls.discover()
             options = [("", "Español (automático)")]
