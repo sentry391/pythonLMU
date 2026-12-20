@@ -18,7 +18,7 @@ SCRIPTS = sorted((ROOT / "tests" / "risan").glob("check_*.py"))
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.stem)
 def test_risan_check(script):
     env = dict(os.environ, PYTHONIOENCODING="utf-8")  # la consola de Windows no es UTF-8
-    result = subprocess.run([sys.executable, "-I", str(script), str(ROOT / "src")],
+    result = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), str(ROOT / "src")],
                             capture_output=True, text=True, encoding="utf-8", errors="replace",
                             timeout=230, cwd=str(ROOT), env=env)
     assert result.returncode == 0, (result.stdout[-3000:] + "\n" + result.stderr[-3000:])
