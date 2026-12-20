@@ -4,6 +4,7 @@ import hashlib
 from functools import lru_cache
 import json
 import math
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,12 +22,16 @@ from .driver_status import terminal_status
 from .bridge import BridgeUnavailable, read_bridge, decode_snapshot
 from .replay_memory import ReplayMemory
 from .incident_news import IncidentNews, IncidentConsequences
+from .risan_news import RisanNews
+from .idioma import localize
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 
 ROOT = Path(__file__).resolve().parent
 DEFAULTS = dict(height=25, width=97, transparency=20, bottom=2, position='bottom', font=100, secondary=True)
 SETTINGS = ROOT / 'settings.json'
 LOCK = threading.Lock()
+# Risan Apps - modo piloto: el narrador ni se ve ni habla.
+PAUSED = False
 
 
 def number(v):
@@ -745,6 +750,14 @@ class NarratorDiagnostics:
             self.report = (self.report[0], self.report[1], error)
 
 
+def narrator_language(live_voice):
+    """Idioma elegido en la configuracion de voz (es por defecto)."""
+    try:
+        return getattr(live_voice.preferences(), 'language', 'es') if live_voice is not None else 'es'
+    except Exception:
+        return 'es'
+
+
 def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnostics=None, live_voice=None):
     global STATE,STAMP
     director=StoryDirector()
@@ -752,6 +765,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
     bridge_identity = None
     incident_news = IncidentNews()
     consequences = IncidentConsequences()
+    risan_news = RisanNews()
     if diagnostics is None and provider is not None:
         diagnostics = NarratorDiagnostics(SETTINGS.parent / 'logs' / 'narrator_diagnostics.json')
     while not stop.is_set():
@@ -862,13 +876,20 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                                     detail='Clasificación de categoría', secondary=None,
                                     story=f'{name} ha pasado de P{before} a P{after} de {key[2]} desde el incidente registrado.')
                         consequences.mark_shown(key, session['currentEventTime'], after)
+                    data = risan_news.apply(data, session, cars)
             else:
                 data=build_story(fetch('sessioninfo'),fetch('standings'),director)
+            # Idioma: se publica traducido, pero la voz recibe la noticia original
+            # (sus reglas usan los titulos en español) y traduce justo antes de hablar.
+            lang = narrator_language(live_voice)
+            published = localize(data, lang)
             with LOCK:
-                # Speech metadata stays local even if an incident replaces the story.
-                STATE,STAMP={k:v for k,v in data.items() if k != '_duel'},time.monotonic()
-            if live_voice is not None:
-                live_voice.observe(bridge_identity, data)
+                STATE,STAMP={k:v for k,v in published.items() if k != '_duel'},time.monotonic()
+            if PAUSED:
+                if live_voice is not None:
+                    live_voice.close()  # corta la voz al momento
+            elif live_voice is not None:
+                live_voice.observe(bridge_identity, dict(data, lang=lang) if lang != 'es' else data)
             if diagnostics:
                 diagnostics.observe(data, (time.perf_counter_ns()-tick_started)/1_000_000)
                 if live_voice is not None:
@@ -934,6 +955,8 @@ class Handler(BaseHTTPRequestHandler):
         path=self.path.split('?')[0]
         if path in ('/','/overlay'):
             self.send_body(200,'text/html; charset=utf-8',overlay_document()[1])
+        elif path=='/api/state' and PAUSED:
+            self.send_body(200,'application/json',json.dumps({'status':'hidden','settings':read_settings()}).encode())
         elif path=='/api/state':
             with LOCK:
                 data=STATE.copy()
@@ -986,7 +1009,7 @@ def main():
     args=parser.parse_args()
     if not 1 <= args.bridge_port <= 65535:
         parser.error('Puerto de PythonLMU incorrecto')
-    server=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+    server=ThreadingHTTPServer((os.environ.get('LMU_NARRATOR_HOST','127.0.0.1'),8765),Handler)
     server.source_mode = 'bridge' if args.bridge else 'direct' if args.live else 'demo'
     stop=threading.Event()
     thread=threading.Thread(target=poll,args=(not (args.live or args.bridge),stop,args.demo_session,args.bridge_port if args.bridge else None),daemon=True)

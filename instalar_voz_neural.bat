@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo pythonLMU - instalando voz neural en castellano para el narrador
+echo RISAN LMU Director - instalando voz neural del narrador
 call "%~dp0find_python.bat"
 if errorlevel 1 goto failed
 %LMU_PY% -m pip install "piper-tts>=1.2"

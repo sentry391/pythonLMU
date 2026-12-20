@@ -52,7 +52,9 @@ def make_narrator_provider(race_data, live_allowed, replay_snapshot=None, incide
                                  currentEventTime=session.current_event_time,
                                  startEventTime=session.start_event_time,
                                  gamePhase=session.game_phase,
-                                 yellowFlagState=session.yellow_flag_state),
+                                 yellowFlagState=session.yellow_flag_state,
+                                 raining=getattr(session, "raining", 0.0),
+                                 pathWetness=getattr(session, "average_path_wetness", 0.0)),
                     standings=cars, **({"incidents": incidents} if incident_snapshot is not None else {}))
 
     return snapshot

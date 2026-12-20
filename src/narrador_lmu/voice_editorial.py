@@ -17,46 +17,58 @@ _DURATION = re.compile(r"(?<![\w:.,])(\d{1,7})(?:[,.](\d{1,3}))?[ \u00a0]+(ms|s)
 _CATEGORY_ALIAS = re.compile(r"(?<!\w)(LMP[123]|LMGT3|GT3|GTE|Hypercar)_(ELMS|WEC|IMSA)(?!\w)", re.IGNORECASE)
 
 
-def _spoken_category(match):
+_WORDS = {
+    "es": dict(units=(("minuto", "minutos"), ("segundo", "segundos"), ("milisegundo", "milisegundos")),
+               one="un ", zero="cero segundos", zero_ms="cero milisegundos", ms="milisegundos",
+               decimal=",", join=" y ", of="de"),
+    "en": dict(units=(("minute", "minutes"), ("second", "seconds"), ("millisecond", "milliseconds")),
+               one="one ", zero="zero seconds", zero_ms="zero milliseconds", ms="milliseconds",
+               decimal=".", join=" and ", of=""),
+}
+
+
+def _spoken_category(match, lang="es"):
     category, series = match.groups()
     category = "Hypercar" if category.casefold() == "hypercar" else category.upper()
-    return f"{category} de {series.upper()}"
+    of = _WORDS.get(lang, _WORDS["es"])["of"]
+    return f"{category} {of} {series.upper()}" if of else f"{category} {series.upper()}"
 
 
-def _spoken_duration(milliseconds):
+def _spoken_duration(milliseconds, lang="es"):
+    w = _WORDS.get(lang, _WORDS["es"])
     minutes, rest = divmod(milliseconds, 60000)
     seconds, millis = divmod(rest, 1000)
     parts = []
-    for value, singular, plural in ((minutes, "minuto", "minutos"),
-                                    (seconds, "segundo", "segundos"),
-                                    (millis, "milisegundo", "milisegundos")):
+    for value, (singular, plural) in zip((minutes, seconds, millis), w["units"]):
         if value == 1:
-            parts.append("un " + singular)
+            parts.append(w["one"] + singular)
         elif value:
             parts.append(f"{value} {plural}")
     if not parts:
-        return "cero segundos"
+        return w["zero"]
     if len(parts) == 1:
         return parts[0]
-    return ", ".join(parts[:-1]) + " y " + parts[-1]
+    return ", ".join(parts[:-1]) + w["join"] + parts[-1]
 
 
-def spoken_story(text):
+def spoken_story(text, lang="es"):
     """Expand sporting time notation and known class identifiers for speech."""
+    w = _WORDS.get(lang, _WORDS["es"])
+
     def lap(match):
         minutes, seconds, millis = map(int, match.groups())
-        return _spoken_duration(minutes * 60000 + seconds * 1000 + millis)
+        return _spoken_duration(minutes * 60000 + seconds * 1000 + millis, lang)
 
     def duration(match):
         whole, fraction, unit = match.groups()
         if unit == "ms":
             if fraction:
                 # Preserve a fractional millisecond rather than round it.
-                return whole + "," + fraction + " milisegundos"
-            return _spoken_duration(int(whole)) if int(whole) else "cero milisegundos"
-        return _spoken_duration(int(whole) * 1000 + int((fraction or "").ljust(3, "0")))
+                return whole + w["decimal"] + fraction + " " + w["ms"]
+            return _spoken_duration(int(whole), lang) if int(whole) else w["zero_ms"]
+        return _spoken_duration(int(whole) * 1000 + int((fraction or "").ljust(3, "0")), lang)
 
-    text = _CATEGORY_ALIAS.sub(_spoken_category, text)
+    text = _CATEGORY_ALIAS.sub(lambda m: _spoken_category(m, lang), text)
     return _DURATION.sub(duration, _LAP.sub(lap, text))
 
 
@@ -76,6 +88,10 @@ PRIORITIES = {
     'MEJOR VUELTA PERSONAL': 40,
     'PRIMER TIEMPO REGISTRADO': 40,  # Let routine lap announcements finish.
     'ESTRATEGIA ENERGÉTICA': 30,
+    # Risan
+    'CAMBIO METEOROLÓGICO': 75,
+    'PARADA EN BOXES': 55,
+    'SALIDA DE BOXES': 45,
 }
 
 
@@ -108,6 +124,15 @@ def _speech_name(text, name):
         if spoken and spoken != name:
             return text.replace(name, spoken)
     return text
+
+
+def _say(text, data):
+    """Frase lista para la voz; en ingles se traduce justo antes de hablar."""
+    lang = data.get('lang', 'es') if isinstance(data, dict) else 'es'
+    if lang == 'en':
+        from .idioma import translate_story
+        text = translate_story(text, data.get('name', ''), data.get('category', ''))
+    return spoken_story(text, lang)
 
 
 def _duel_announcement(data):
@@ -219,7 +244,7 @@ class VoiceEditorial:
                 return False
             if now < self._next_duel:
                 return False
-            accepted = self.queue.submit(key, spoken_story(message), priority=25, ttl=6)
+            accepted = self.queue.submit(key, _say(message, data), priority=25, ttl=6)
             if accepted:
                 self._duels[token] = now + self.PAIR_INTERVAL
                 self._next_duel = now + self.DUEL_INTERVAL
@@ -263,7 +288,7 @@ class VoiceEditorial:
                 text = f'Accidente de {name}.'
         confirmed = self.live_identity is not None and (incident is not None or
                     (status == 'live' and title in TIMED_TITLES))
-        accepted = self.queue.submit(key, spoken_story(_speech_name(text, data.get('name'))),
+        accepted = self.queue.submit(key, _say(_speech_name(text, data.get('name')), data),
                                      priority=priority, ttl=12, confirmed=confirmed)
         if generic and accepted:
             self._generic_handled = True

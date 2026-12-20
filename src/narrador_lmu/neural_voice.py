@@ -1,4 +1,4 @@
-"""Voz neural offline en castellano (Piper) para el narrador.
+"""Voz neural offline (Piper) para el narrador - Risan Apps.
 
 Motor compatible con WindowsVoice: __init__(voice, rate, volume),
 installed_voices() y speak(text, cancel). Las voces neurales se guardan en
@@ -8,8 +8,8 @@ HybridVoice elige el motor segun el nombre de la voz:
   "Neural · <modelo>"        -> Piper
   "Neural · <modelo> #<n>"   -> Piper, locutor n (modelos con varios locutores)
   cualquier otro nombre      -> voz de Windows (System.Speech)
-Con la voz vacia ("Español (automático)") usa la primera voz neural instalada
-y, si no hay ninguna, la voz de Windows en español, exactamente como antes.
+Con la voz vacia usa la primera voz neural instalada y, si no hay ninguna,
+la voz de Windows en español, como antes.
 """
 import array
 import json
@@ -24,10 +24,11 @@ from .windows_voice import WindowsVoice, _AUDIO_LOCK
 
 PREFIX = "Neural · "
 VOICES_DIR = Path(os.environ.get(
-    "LMU_VOICES_DIR",
+    "RISAN_VOICES_DIR",
     Path(__file__).resolve().parents[2] / "voices"))
 # Orden de preferencia cuando no se ha elegido voz.
-PREFERRED = ["es_ES-davefx-medium", "es_ES-sharvard-medium"]
+PREFERRED = ["es_ES-davefx-medium", "es_ES-sharvard-medium", "es_MX-claude-high", "es_MX-ald-medium",
+             "en_GB-alan-medium"]
 
 _MODELS = {}
 _MODELS_LOCK = threading.Lock()
@@ -147,7 +148,7 @@ class NeuralVoice:
     def speak(self, text, cancel):
         if cancel.is_set() or not str(text).strip():
             return
-        fd, name = tempfile.mkstemp(prefix="pythonlmu_voz_", suffix=".wav")
+        fd, name = tempfile.mkstemp(prefix="risan_voz_", suffix=".wav")
         os.close(fd)
         path = Path(name)
         try:
@@ -181,15 +182,30 @@ class NeuralVoice:
             winsound.PlaySound(None, 0)
 
 
+_WINDOWS_LIST = []
+
+
+def _windows_voice_for(language):
+    """Primera voz de Windows del idioma pedido (lista cacheada)."""
+    if not _WINDOWS_LIST:
+        try:
+            _WINDOWS_LIST.extend(WindowsVoice.installed_voices())
+        except Exception:
+            return ""
+    return next((v["name"] for v in _WINDOWS_LIST if v["culture"].lower().startswith(language)), "")
+
+
 class HybridVoice:
     """Voz neural si esta instalada; voz de Windows en caso contrario."""
 
-    def __init__(self, voice="", rate=0, volume=80):
+    def __init__(self, voice="", rate=0, volume=80, language="es"):
         voice = str(voice)
         if not voice:
-            neural = [v for v in neural_voices() if v["culture"].lower().startswith("es")]
+            neural = [v for v in neural_voices() if v["culture"].lower().startswith(language)]
             if neural:
                 voice = neural[0]["name"]
+            elif language != "es":
+                voice = _windows_voice_for(language)
         if voice.startswith(PREFIX):
             self._engine = NeuralVoice(voice, rate, volume)
         else:
