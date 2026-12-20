@@ -33,7 +33,7 @@ jobs:
           $version = '2.1.0-beta.10'
           $short = (git rev-parse --short HEAD).Trim()
           $name = "pythonLMU-$version-$short"
-          $paths = @('src','config','scripts','README.md','BETA_TEST.md','MANUAL.md','ARCHITECTURE.md','README_AUTONOMOUS.md','PYTHON_3.12_SETUP.md','CHANGELOG.md','manifest.md','setup.py','docs/AUTO_SESSION.md','docs/CAMERA_API.md','docs/EMBEDDED_NARRATOR.md','start_narrator.bat','requirements.txt','requirements-lite.txt','install.bat','find_python.bat','start.bat','start_mock.bat','start_autonomous.bat','capture_camera_info.bat')
+          $paths = @('src','config','scripts','README.md','BETA_TEST.md','MANUAL.md','ARCHITECTURE.md','README_AUTONOMOUS.md','PYTHON_3.12_SETUP.md','CHANGELOG.md','manifest.md','setup.py','docs/AUTO_SESSION.md','docs/CAMERA_API.md','docs/EMBEDDED_NARRATOR.md','start_narrator.bat','requirements.txt','requirements-lite.txt','install.bat','find_python.bat','start.bat','start_autonomous.bat','capture_camera_info.bat','INSTALAR_RISAN.bat','abrir_risan.bat','DESINSTALAR_RISAN.bat','instalar_voz_neural.bat','EMPIEZA AQUI.txt','risan.ico','stream_deck_iconos','MANUAL_original_pythonLMU.md')
           if (!(Test-Path 'find_python.bat')) { $paths = $paths | Where-Object { $_ -ne 'find_python.bat' } }
           foreach ($path in $paths) {
             if (!(Test-Path $path)) { throw "Missing distribution path: $path" }

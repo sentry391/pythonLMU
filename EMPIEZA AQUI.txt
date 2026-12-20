@@ -1,0 +1,11 @@
+RISAN LMU Director - Risan Apps
+
+1. Haz doble clic en INSTALAR_RISAN.bat
+   (si Windows pregunta, pulsa "Ejecutar" o "Mas informacion" > "Ejecutar de todas formas").
+2. Espera a que termine: lo instala todo solo y abre el programa.
+3. A partir de ahora, usa el icono "RISAN LMU Director" del escritorio.
+
+Manual completo: MANUAL.md
+
+Creditos: basado en pythonLMU de sentry391 y las comunidades
+Ñ4D2, Geriatric Ñ, Kalendas e IBER. Version Risan Apps de Oscar Risan, con su permiso.
