@@ -218,3 +218,18 @@ def test_piper_catalog_download_requires_click_and_skips_installed(monkeypatch):
     assert any("105 MB" in c.args[0] for c in gui.text_wrapped.call_args_list)
     panel._piper_catalog(controls, snapshot)
     controls.download.assert_called_once_with(["es_ES-sharvard-medium", "es_ES-carlfm-x_low"])
+
+
+def test_obs_audio_url_separate_from_overlay(monkeypatch):
+    gui, controls = Mock(), Mock()
+    monkeypatch.setattr(imgui_dashboard, "imgui", gui)
+    panel = imgui_dashboard.ImGuiDashboard.__new__(imgui_dashboard.ImGuiDashboard)
+    gui.checkbox.return_value = (True, True)
+    panel._narrator_audio_source(controls, {"preferences": {"output": "local"}})
+    controls.configure.assert_called_once_with(output="obs")
+    gui.checkbox.return_value = (False, True)
+    gui.button.return_value = True
+    gui.get_clipboard_text.return_value = "http://127.0.0.1:8765/audio"
+    panel._narrator_audio_source(controls, {"preferences": {"output": "obs"}, "obs_connected": True})
+    gui.set_clipboard_text.assert_called_once_with("http://127.0.0.1:8765/audio")
+    gui.text_wrapped.assert_any_call("URL copiada")

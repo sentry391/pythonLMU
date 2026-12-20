@@ -1,4 +1,5 @@
 """Dispatch persisted voice names without importing Piper into PythonLMU."""
+import base64
 import json
 from pathlib import Path
 import queue
@@ -53,10 +54,10 @@ def installed_voices():
     return neural + windows
 
 
-def local_voice(name="", rate=0, volume=80):
+def local_voice(name="", rate=0, volume=80, *, obs=None):
     if name.startswith(PREFIX):
-        return PiperVoice(name[len(PREFIX):], rate, volume)
-    return WindowsVoice(name, rate, volume)
+        return PiperVoice(name[len(PREFIX):], rate, volume, obs=obs)
+    return WindowsVoice(name, rate, volume, obs=obs)
 
 
 class PiperUnavailable(RuntimeError):
@@ -75,7 +76,8 @@ def _read_replies(stream, replies):
 
 class PiperVoice:
     """One reusable CPU worker per live queue. Preview owns a separate instance."""
-    def __init__(self, model, rate, volume):
+    def __init__(self, model, rate, volume, *, obs=None):
+        self.obs = obs
         self.model = SHARVARD if model in SPEAKERS else model
         self.speaker = SPEAKERS.get(model, 0 if model == SHARVARD else None)
         self.rate = max(-10, min(10, int(rate)))
@@ -125,6 +127,8 @@ class PiperVoice:
     def speak(self, text, cancel, expired=None):
         """Strict preview. Live speech alone may fall back to Windows."""
         self.metrics = dict(engine="piper", model=self.model)
+        if self.obs is not None and not self.obs.connected():
+            raise RuntimeError("Activa el narrador y conecta la fuente /audio en OBS.")
         while not cancel.is_set():
             if _AUDIO_LOCK.acquire(timeout=.05):
                 try:
@@ -142,7 +146,7 @@ class PiperVoice:
             self.metrics["cold_start"] = self.process is None
             if self.process is None:
                 self._start()
-            data = dict(text=text, rate=self.rate, volume=self.volume)
+            data = dict(text=text, rate=self.rate, volume=self.volume, wav=self.obs is not None)
             if self.speaker is not None:
                 data["speaker_id"] = self.metrics["speaker_id"] = self.speaker
             ready = self._exchange(json.dumps(data).encode("ascii"), cancel, 15)
@@ -154,6 +158,12 @@ class PiperVoice:
                                 ready_ms=round((time.perf_counter()-started)*1000, 1))
             if expired and expired():
                 cancel.set()
+                return
+            if self.obs is not None:
+                wav = base64.b64decode(ready["wav"], validate=True)
+                playing = True
+                self.obs.play(wav, cancel)
+                completed = True
                 return
             playing = True
             done = self._exchange(b"play", cancel, 60)
@@ -179,4 +189,4 @@ class PiperVoice:
                 cancel.set()
             if not cancel.is_set():
                 self.metrics.update(engine="windows")
-                WindowsVoice("", self.rate, self.volume).speak(text, cancel)
+                WindowsVoice("", self.rate, self.volume, obs=self.obs).speak(text, cancel)

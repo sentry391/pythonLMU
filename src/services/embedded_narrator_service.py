@@ -55,7 +55,8 @@ class EmbeddedNarratorService:
         settings.parent.mkdir(parents=True, exist_ok=True)
         controls = self.voice_controls()
         runtime = EmbeddedNarrator(provider, settings_path=settings,
-                                   voice_preferences=lambda: controls.preferences)
+                                   voice_preferences=lambda: controls.preferences,
+                                   obs_audio=controls.obs_audio)
         runtime.start()
         self.runtime = runtime
 

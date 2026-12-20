@@ -1006,6 +1006,31 @@ class ImGuiDashboard:
             if imgui.button("Descargar selección"):
                 controls.download(models)
 
+    def _narrator_audio_source(self, controls, snapshot):
+        enabled = snapshot["preferences"].get("output") == "obs"
+        changed, selected = imgui.checkbox("Enviar voz a OBS", enabled)
+        if changed:
+            controls.configure(output="obs" if selected else "local")
+        if not enabled:
+            return
+        url = "http://127.0.0.1:8765/audio"
+        imgui.text_wrapped(url)
+        if imgui.button("Copiar URL de audio"):
+            try:
+                imgui.set_clipboard_text(url)
+                copied = imgui.get_clipboard_text() == url
+            except Exception:
+                copied = False
+            self._audio_copy_status = "URL copiada" if copied else "Copia la URL manualmente"
+            self._audio_copy_until = time.monotonic() + 2.5
+        if time.monotonic() < getattr(self, "_audio_copy_until", 0):
+            imgui.text_wrapped(self._audio_copy_status)
+        if snapshot.get("obs_connected"):
+            imgui.text_wrapped("Fuente de audio conectada. La voz solo se envía al navegador.")
+        else:
+            imgui.text_wrapped("Sin conexión. Activa el narrador y añade una fuente de navegador "
+                               "en OBS con «Controlar audio a través de OBS».")
+
     def _panel_narrator_voice(self):
         controls = self.b.narrator_voice_controls()
         snapshot = controls.snapshot()
@@ -1018,6 +1043,7 @@ class ImGuiDashboard:
                     if imgui.selectable(label, prefs["mode"] == mode)[0]:
                         controls.configure(mode=mode)
                 imgui.end_combo()
+            self._narrator_audio_source(controls, snapshot)
             if prefs["voice"].startswith("Piper: "):
                 imgui.text_wrapped("Piper neuronal local. En directo, Windows sirve de respaldo.")
             else:

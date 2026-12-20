@@ -932,7 +932,9 @@ def overlay_document():
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=self.path.split('?')[0]
-        if path in ('/','/overlay'):
+        if path == '/audio' and getattr(self.server, 'obs_audio', None) is not None:
+            self.send_body(200, 'text/html; charset=utf-8', (ROOT / 'audio.html').read_bytes())
+        elif path in ('/','/overlay'):
             self.send_body(200,'text/html; charset=utf-8',overlay_document()[1])
         elif path=='/api/state':
             with LOCK:
@@ -954,6 +956,11 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_body(404,'text/plain',b'Not found')
     def do_POST(self):
+        if self.path == '/api/audio' and getattr(self.server, 'obs_audio', None) is not None:
+            try:
+                return self.server.obs_audio.handle(self)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                return
         if self.path!='/api/settings' or self.headers.get('Origin') not in ('http://127.0.0.1:8765','http://localhost:8765'):
             self.send_body(403,'text/plain',b'Forbidden');return
         try:

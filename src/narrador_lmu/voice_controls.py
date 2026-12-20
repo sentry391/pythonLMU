@@ -4,6 +4,7 @@ import threading
 import time
 from dataclasses import asdict
 from .voice_preferences import VoicePreferences
+from .obs_audio import ObsAudio
 from .local_voice import PREFIX, installed_voices, local_voice, neural_voices
 from .piper_setup import CATALOG, install, selected_models
 
@@ -12,6 +13,7 @@ class VoiceControls:
     def __init__(self, path, engine=local_voice):
         self.path = path
         self.engine = engine
+        self.obs_audio = ObsAudio()
         self.preferences = VoicePreferences.load(path)
         self._lock = threading.RLock()
         self._worker = None
@@ -29,7 +31,7 @@ class VoiceControls:
                          if v["name"].startswith(PREFIX)}
             catalog = [(model, label, size, model in installed)
                        for model, (label, size) in CATALOG.items()]
-            return dict(catalog=catalog, catalog_ready=self._catalog_ready, message=self._message,
+            return dict(obs_connected=self.obs_audio.connected(), catalog=catalog, catalog_ready=self._catalog_ready, message=self._message,
                         preferences=asdict(self.preferences), voices=list(self._voices),
                         state=self._state, error=self._error)
 
@@ -48,6 +50,7 @@ class VoiceControls:
             if candidate.mode != "text":
                 self._cancel.set()
             self.preferences = candidate
+            self._message = ""
             self._error = ""
             return True
 
@@ -136,11 +139,14 @@ class VoiceControls:
             with self._lock:
                 p = self.preferences
                 cancel = self._cancel
-            engine = self.engine(p.voice, p.rate, p.volume)
+            options = {"obs": self.obs_audio} if p.output == "obs" else {}
+            engine = self.engine(p.voice, p.rate, p.volume, **options)
             try:
                 engine.speak(
                     "Bienvenidos a la retransmisión de Python L M U. "
                     "El piloto mejora su mejor tiempo personal en cuatro décimas.", cancel)
+                if p.output == "obs" and not cancel.is_set():
+                    self._progress("La fuente de navegador confirmó la reproducción.")
             finally:
                 close = getattr(engine, "close", None)
                 if close is not None:

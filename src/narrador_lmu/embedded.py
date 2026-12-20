@@ -7,7 +7,7 @@ _owner_lock = threading.Lock()
 
 
 class EmbeddedNarrator:
-    def __init__(self, provider, settings_path=None, voice_preferences=None):
+    def __init__(self, provider, settings_path=None, voice_preferences=None, obs_audio=None):
         if not callable(provider):
             raise TypeError('provider must be callable')
         self.provider = provider
@@ -18,10 +18,11 @@ class EmbeddedNarrator:
         self._old_settings = None
         self.diagnostics = None
         self.voice_preferences = voice_preferences
+        self.obs_audio = obs_audio
         self.live_voice = None
         if voice_preferences is not None:
             from .live_voice import LiveVoice
-            self.live_voice = LiveVoice(voice_preferences)
+            self.live_voice = LiveVoice(voice_preferences, obs_audio=obs_audio)
 
     def start(self):
         if self.server is not None:
@@ -33,6 +34,7 @@ class EmbeddedNarrator:
             self.server.source_mode = 'embedded'
             self.server.voice_preferences = self.voice_preferences
             self.server.live_voice = self.live_voice
+            self.server.obs_audio = self.obs_audio
             self._old_settings = narrador.SETTINGS
             if self.settings_path is not None:
                 from pathlib import Path
@@ -66,6 +68,8 @@ class EmbeddedNarrator:
         if self.server is None:
             return
         self._stop.set()
+        if self.obs_audio is not None:
+            self.obs_audio.disconnect()
         self.server.shutdown()
         self.server.server_close()
         for thread in self._threads:

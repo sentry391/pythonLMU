@@ -123,3 +123,10 @@ try {
 } finally {
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
 }
+
+// Exercise the real loopback server and the separate OBS browser audio page.
+const audioTest = spawnSync(process.platform === 'win32' ? 'python' : 'python3',
+    [path.join(root, 'tests/check_narrator_audio.py')], {stdio: 'inherit', timeout: 45000});
+if (audioTest.error || audioTest.status !== 0) {
+    throw new Error('Chromium audio check failed: ' + (audioTest.error || audioTest.status));
+}

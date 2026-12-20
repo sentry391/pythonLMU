@@ -9,7 +9,7 @@ setup(
     long_description_content_type="text/markdown",
     author="LMU Broadcasting Team",
     packages=find_packages(),
-    package_data={'src.narrador_lmu': ['banner.html']},
+    package_data={'src.narrador_lmu': ['banner.html', 'audio.html']},
     data_files=[('share/lmu-broadcasting', ['manifest.md'])],
     python_requires=">=3.12,<3.13",
     install_requires=[

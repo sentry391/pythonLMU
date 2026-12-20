@@ -6,9 +6,10 @@ from .local_voice import local_voice
 
 
 class LiveVoice:
-    def __init__(self, preferences, engine=local_voice, queue_factory=VoiceQueue):
+    def __init__(self, preferences, engine=local_voice, queue_factory=VoiceQueue, obs_audio=None):
         self.preferences = preferences
         self.engine = engine
+        self.obs_audio = obs_audio
         self.queue_factory = queue_factory
         self.queue = self.adapter = self.config = None
         self.error = None
@@ -27,7 +28,12 @@ class LiveVoice:
             if self.closing or self.config != p:
                 if not self.close():
                     return
-                self.queue = self.queue_factory(self.engine(p.voice, p.rate, p.volume))
+                options = {}
+                if p.output == "obs":
+                    if self.obs_audio is None:
+                        raise RuntimeError("Fuente de audio no disponible")
+                    options["obs"] = self.obs_audio
+                self.queue = self.queue_factory(self.engine(p.voice, p.rate, p.volume, **options))
                 self.adapter = VoiceEditorial(self.queue)
                 self.config = p
                 self.generation += 1
@@ -41,6 +47,8 @@ class LiveVoice:
         queue, config = self.queue, self.config
         if self.closing or queue is None or config is None or config != requested:
             return "starting"
+        if config.output == "obs" and not self.obs_audio.connected():
+            return "failed"
         state = queue.snapshot()
         if self.error or state.get("error"):
             return "failed"
@@ -54,6 +62,8 @@ class LiveVoice:
         for key in counts:
             counts[key] += state.get('counts', {}).get(key, 0)
         return dict(run_id=self.run_id, generation=self.generation, mode=self.config.mode if self.config else 'text',
+                    output=self.config.output if self.config else None,
+                    obs_connected=self.obs_audio.connected() if self.obs_audio is not None else False,
                     active=state.get('active', False), pending=state.get('pending', 0),
                     error=self.error or state.get('error'), counts=counts,
                     last_duration_ms=state.get('last_duration_ms'),

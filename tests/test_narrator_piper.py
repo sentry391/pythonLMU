@@ -107,6 +107,30 @@ class TestPiper(unittest.TestCase):
         self.assertIn("PiperUnavailable", controls.snapshot()["error"])
         self.windows.assert_not_called()
 
+    def test_obs_does_not_play_locally_or_repeat_after_browser_error(self):
+        from unittest.mock import Mock
+        obs = Mock()
+        engine = lv.local_voice(NAME, obs=obs)
+        self.addCleanup(engine.close)
+        engine.speak("preview", self.cancel)
+        self.assertEqual(obs.play.call_args.args[0][:4], b"RIFF")
+        obs.play.side_effect = RuntimeError("Browser failed")
+        with self.assertRaises(RuntimeError):
+            engine.speak_live("live", self.cancel, lambda: False)
+        self.assertNotIn("play", self.events())
+        self.assertEqual(obs.play.call_count, 2)
+        self.windows.assert_not_called()
+
+    def test_obs_fallback_stays_on_same_output(self):
+        from unittest.mock import Mock
+        obs = Mock()
+        engine = lv.local_voice(NAME, obs=obs)
+        self.addCleanup(engine.close)
+        with patch.object(lv, "WindowsVoice") as windows:
+            engine.speak_live("bad", self.cancel, lambda: False)
+            windows.assert_called_once_with("", 0, 80, obs=obs)
+            windows.return_value.speak.assert_called_once_with("bad", self.cancel)
+
     def test_no_model_paths_from_preferences(self):
         for model in ("../escape", "es_ES-../test", "es_ES-x\\test", "es_ES-drive:bad"):
             with self.assertRaises(ValueError):
