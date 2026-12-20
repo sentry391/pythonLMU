@@ -3,15 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Banner Overlay</title>
+<title>RISAN · Banner</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="banner">
 <div class="banner-panel">
+    <div class="banner-brand">RISAN APPS</div>
     <div class="banner-accent" id="bannerAccent"></div>
     <div class="banner-body">
         <div class="banner-top">
-            <span class="banner-type" id="bannerType">LMU BROADCASTING</span>
+            <span class="banner-type" id="bannerType">RISAN APPS</span>
             <span class="banner-time" id="bannerTime"></span>
         </div>
         <div class="banner-msg" id="bannerMsg">Sistema en espera</div>
@@ -28,7 +29,7 @@ function banner(title, msg, sub, color) {
     setText("bannerType", title);
     setText("bannerMsg", msg);
     setText("bannerSub", sub);
-    document.getElementById("bannerAccent").style.background = color || "#FFD700";
+    document.getElementById("bannerAccent").style.background = color || "#FFC23A";
 }
 
 async function tick() {
@@ -39,12 +40,12 @@ async function tick() {
         lastEvents = key;
         const ev = events[0];
         const type = String(ev.type || "Incident").toUpperCase();
-        const color = ev.type === "Accident" ? "#DC143C" :
-                      ev.type === "Spin" ? "#FF6B35" :
-                      ev.type === "OffTrack" ? "#FFAA00" : "#FFD700";
+        const color = ev.type === "Accident" ? "#E10600" :
+                      ev.type === "Spin" ? "#FF5A1F" :
+                      ev.type === "OffTrack" ? "#FF9F1C" : "#FFC23A";
         let msg = `${ev.driver_name || ""}${ev.car_class ? " (" + ev.car_class + ")" : ""}`;
-        banner(`ALERT ${type}`, msg, ev.description || "", color);
-        lastEventShown = { title: `ALERT ${type}`, color: color, at: Date.now() };
+        banner(`ALERTA ${type}`, msg, ev.description || "", color);
+        lastEventShown = { title: `ALERTA ${type}`, color: color, at: Date.now() };
     } else if (!lastEventShown || Date.now() - lastEventShown.at > 8000) {
         lastEventShown = null;
         if (!key && events !== null) lastEvents = "";
@@ -64,15 +65,16 @@ async function tick() {
         const top = standings && standings[0];
         if (top && top.driver_name) {
             banner("LÍDER", `#${top.slot_id} ${top.driver_name} | ${top.car_class || ""} | P${top.position_in_class || ""}`,
-                   sub.join("  │  "), "#FFD700");
+                   sub.join("  │  "), "#FFC23A");
         } else {
-            banner("LMU BROADCASTING", "Esperando datos de la carrera...", sub.join("  │  "), "#808080");
+            banner("RISAN APPS", "Esperando datos de la carrera...", sub.join("  │  "), "#7C8290");
         }
     }
 
+    document.querySelector(".banner-brand").textContent = session && session.replay_active ? "REPETICIÓN" : "RISAN APPS";
     if (session && session.elapsed > 0) {
         let rem = fmtRemaining(session.remaining);
-        patch("bannerTime", `ELAPSED ${fmtElapsed(session.elapsed)}  |  REMAINING ${rem}`);
+        patch("bannerTime", `TRANSCURRIDO ${fmtElapsed(session.elapsed)}  |  RESTANTE ${rem}`);
     }
 }
 poll(tick, 1000);

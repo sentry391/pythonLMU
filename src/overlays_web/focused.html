@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Focused Car Overlay</title>
+<title>RISAN · Coche enfocado</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="focused">
@@ -20,11 +20,11 @@
             </div>
         </div>
         <div class="focused-data">
-            <div class="fd-col"><div class="fd-label">LAP</div><div class="fd-value" id="lap">--</div></div>
-            <div class="fd-col"><div class="fd-label">BEST</div><div class="fd-value" id="best">--:--.---</div></div>
-            <div class="fd-col"><div class="fd-label">LAST</div><div class="fd-value" id="last">--:--.---</div></div>
-            <div class="fd-col"><div class="fd-label">GAP L</div><div class="fd-value" id="gapL">---</div></div>
-            <div class="fd-col"><div class="fd-label">GAP N</div><div class="fd-value" id="gapN">---</div></div>
+            <div class="fd-col"><div class="fd-label">VUELTA</div><div class="fd-value" id="lap">--</div></div>
+            <div class="fd-col"><div class="fd-label">MEJOR</div><div class="fd-value" id="best">--:--.---</div></div>
+            <div class="fd-col"><div class="fd-label">ÚLTIMA</div><div class="fd-value" id="last">--:--.---</div></div>
+            <div class="fd-col"><div class="fd-label">AL LÍDER</div><div class="fd-value" id="gapL">---</div></div>
+            <div class="fd-col"><div class="fd-label">AL DE DELANTE</div><div class="fd-value" id="gapN">---</div></div>
             <div class="fd-col"><div class="fd-label">km/h</div><div class="fd-value" id="speed">--</div></div>
         </div>
     </div>
@@ -61,8 +61,7 @@ async function tick() {
         set("driverName", "Esperando foco...");
         return;
     }
-    document.querySelector(".accent-bar").style.background = clsColor(f.car_class);
-    set("carNum", `#${f.dorsal || f.slot_id}`);
+        set("carNum", `#${f.dorsal || f.slot_id}`);
     set("driverName", f.driver_name);
     set("cls", clsShort(f.car_class));
     document.getElementById("cls").style.background = clsColor(f.car_class);

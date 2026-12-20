@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RISAN · Vuelta rápida</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="fastlap">
+<div class="panel fl-panel" id="fl">
+    <div class="fl-icon">⏱</div>
+    <div class="fl-body">
+        <div class="fl-title" id="flTitle">VUELTA RÁPIDA</div>
+        <div class="fl-name" id="flName">-</div>
+    </div>
+    <div class="fl-time" id="flTime">-</div>
+</div>
+<script src="/app.js"></script>
+<script>
+// Aparece 8 segundos cuando cae la mejor vuelta de una clase.
+let lastKey = "", hideAt = 0;
+function lap(t) { const m = Math.floor(t / 60); return `${m}:${(t % 60).toFixed(3).padStart(6, "0")}`; }
+async function tick() {
+    const x = await api("extras");
+    const f = x && x.fastest_lap;
+    const panel = document.getElementById("fl");
+    if (f && !x.replay) {
+        const key = `${f.slot_id}|${f.lap_time}`;
+        if (key !== lastKey) {
+            lastKey = key; hideAt = Date.now() + 8000;
+            setText("flTitle", `VUELTA RÁPIDA · ${String(f.car_class || "").toUpperCase()}`);
+            setText("flName", f.driver_name);
+            setText("flTime", lap(f.lap_time));
+        }
+    }
+    panel.classList.toggle("show", Date.now() < hideAt);
+}
+poll(tick, 500);
+</script>
+</body>
+</html>

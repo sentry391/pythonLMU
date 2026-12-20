@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>RISAN · Parrilla</title><link rel="stylesheet" href="/style.css"></head>
+<body class="list">
+<div class="panel list-panel hidden" id="box">
+  <div class="list-head"><h1><span class="risan-mark">RISAN APPS</span><span id="label">PARRILLA DE SALIDA</span></h1><span class="sub" id="track"></span></div>
+  <div class="columns" id="cols"></div>
+</div>
+<script src="/app.js"></script>
+<script>
+// Visible antes de la salida (reconocimiento, parrilla, formacion y salida). ?siempre=1 la deja fija.
+const ALWAYS = new URLSearchParams(location.search).get("siempre") === "1";
+async function tick() {
+  const x = await api("extras"); const g = x && x.grid;
+  document.getElementById("box").classList.toggle("hidden", !g && !ALWAYS);
+  if (!g) return;
+  setText("label", g.label); setText("track", (g.track || "").toUpperCase());
+  patch("cols", g.classes.map(c => `<div><div class="cls-title" style="background:${clsColor(c.car_class)}">${esc(c.car_class.toUpperCase())}</div>` +
+    c.cars.slice(0, 15).map(r => `<div class="lrow"><span class="p">${esc(r.pos_in_class)}</span><span class="n">${esc(r.number)}</span>
+      <span>${esc(r.driver_name)}<span class="team">${esc(r.team || "")}</span></span><span class="r">P${esc(r.pos)}</span></div>`).join("") + `</div>`).join(""));
+}
+poll(tick, 1000);
+</script></body></html>

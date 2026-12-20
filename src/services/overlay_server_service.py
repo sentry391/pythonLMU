@@ -24,7 +24,9 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
     _cache: Dict[str, Tuple[bytes, float]] = {}
     _cache_lock = threading.RLock()
     _cache_ttl: float = 0.5  # segundos
-    _rate_limit_per_second: int = 30
+    # Risan Apps: todos los overlays de OBS llegan desde la misma IP (PC de streaming);
+    # con 16 fuentes, 30 peticiones/s se quedaba corto.
+    _rate_limit_per_second: int = 150
     
     @classmethod
     def _is_rate_limited(cls, client_ip: str) -> bool:
@@ -110,6 +112,10 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
             self._send_text("OK", 200)
             return
 
+        if path.startswith('/control/'):
+            self._handle_control(path[len('/control/'):])
+            return
+
         if path == '/api/narrator/v1':
             # This route must never expose the sporting feed off the local PC.
             provider = getattr(self.server, 'narrator_provider', None)
@@ -146,6 +152,8 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
                         '/api/session': 'session_data',
                         '/api/focused': 'focused_car_data',
                         '/api/events': 'events_data',
+                        '/api/extras': 'extras_data',
+                        '/api/hidden': 'hidden_data',
                     }
                     attribute = endpoints.get(path)
                     if attribute is not None:
@@ -165,6 +173,28 @@ class OverlayRequestHandler(BaseHTTPRequestHandler):
 
         # Serve static overlay pages (HTML/CSS/JS) from the overlays_web folder
         self._serve_static(unquote(path))
+
+    def _handle_control(self, name):
+        """Ordenes del Stream Deck; requieren la clave ?k= (ver remote_control.py)."""
+        handler = getattr(self.server, 'control_handler', None)
+        if handler is None:
+            self._send_text("Control remoto no disponible", 503)
+            return
+        from urllib.parse import parse_qs
+        query = parse_qs(urlparse(self.path).query)
+        token = (query.get('k') or [''])[0]
+        status, message = handler(unquote(name).strip('/').lower(), token)
+        self._send_text(message, status)
+
+    def do_POST(self):
+        path = self.path.split('?')[0]
+        if path.startswith('/control/') and not self._is_rate_limited(self.client_address[0]):
+            length = int(self.headers.get('Content-Length') or 0)
+            if 0 < length <= 4096:
+                self.rfile.read(length)
+            self._handle_control(path[len('/control/'):])
+            return
+        self._send_text("Not Found", 404)
 
     def _serve_static(self, path):
         """Serve a static file from the web overlays directory (no path traversal)."""
@@ -286,7 +316,13 @@ class OverlayServerService:
         self._session_updated_at = 0.0
         self._focused_car_data = {}
         self._events_data = []
+        self._extras_data = {}
+        # Risan Apps: modo piloto + "boot" para que OBS recargue los overlays
+        # solos cuando el programa se reinicia o se actualiza.
+        self._boot = os.urandom(6).hex()
+        self._hidden_data = {"hidden": False, "boot": self._boot}
         self.narrator_provider = None
+        self.control_handler = None
     
     def start(self):
         """Start the overlay server"""
@@ -301,8 +337,11 @@ class OverlayServerService:
         self._server.session_updated_at = self._session_updated_at
         self._server.focused_car_data = self._focused_car_data
         self._server.events_data = self._events_data
+        self._server.extras_data = self._extras_data
+        self._server.hidden_data = self._hidden_data
         self._server.web_dir = self._web_dir
         self._server.narrator_provider = self.narrator_provider
+        self._server.control_handler = self.control_handler
         
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
@@ -367,6 +406,25 @@ class OverlayServerService:
                 self._server.events_data = data
             self._handler.invalidate_cache("/api/events")
     
+    def set_hidden(self, hidden: bool):
+        """Modo piloto: los overlays se ocultan en OBS (siguen cargados)."""
+        with self._handler._cache_lock:
+            self._hidden_data = {"hidden": bool(hidden), "boot": self._boot}
+            if self._server is not None:
+                self._server.hidden_data = self._hidden_data
+            self._handler.invalidate_cache("/api/hidden")
+
+    def update_extras(self, data: dict):
+        """Datos de los overlays Risan (duelo, vuelta rapida, boxes, repeticion)."""
+        with self._handler._cache_lock:
+            if self._extras_data == data:
+                return
+            data = deepcopy(data)
+            self._extras_data = data
+            if self._server is not None:
+                self._server.extras_data = data
+            self._handler.invalidate_cache("/api/extras")
+
     def get_cache_stats(self) -> dict:
         """Get cache statistics"""
         return {

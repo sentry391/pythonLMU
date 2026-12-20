@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>RISAN · Mapa</title><link rel="stylesheet" href="/style.css"></head>
+<body class="map">
+<div class="panel map-panel">
+  <svg viewBox="0 0 1000 1000" id="svg"><polyline id="track" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="22" stroke-linejoin="round" stroke-linecap="round"/>
+  <polyline id="track2" fill="none" stroke="#2a2e36" stroke-width="12" stroke-linejoin="round"/><g id="cars"></g></svg>
+  <div class="map-legend" id="legend"></div>
+</div>
+<script src="/app.js"></script>
+<script>
+// ?giro=90 rota el mapa; ?espejo=1 lo refleja si sale al reves.
+const Q = new URLSearchParams(location.search), ROT = Number(Q.get("giro")) || 0, MIR = Q.get("espejo") === "1";
+document.getElementById("svg").style.transform = `rotate(${ROT}deg)${MIR ? " scaleX(-1)" : ""}`;
+async function tick() {
+  const x = await api("extras"); const m = x && x.map;
+  if (!m) return;
+  const pts = m.outline.map(p => p.join(",")).join(" ") + (m.outline.length ? " " + m.outline[0].join(",") : "");
+  for (const id of ["track", "track2"]) { const el = document.getElementById(id); if (el.getAttribute("points") !== pts) el.setAttribute("points", pts); }
+  const cars = m.cars.slice().sort((a, b) => (a.focused || a.mine) - (b.focused || b.mine));
+  patch("cars", cars.map(c => {
+    const r = c.focused || c.mine ? 30 : 20, stroke = c.focused ? "#FFC23A" : c.mine ? "#FF2D20" : "#0D0E11";
+    return `<g opacity="${c.pit ? .35 : 1}"><circle cx="${c.x}" cy="${c.y}" r="${r}" fill="${clsColor(c.car_class)}" stroke="${stroke}" stroke-width="${c.focused || c.mine ? 8 : 4}"/>` +
+      (c.focused || c.mine || c.pos <= 3 ? `<text x="${c.x}" y="${c.y + 9}" font-size="${c.focused || c.mine ? 26 : 20}" text-anchor="middle" fill="#fff" font-weight="800" font-family="Bahnschrift,Segoe UI,Arial">${esc(c.number)}</text>` : "") + `</g>`;
+  }).join(""));
+  const classes = [...new Set(m.cars.map(c => c.car_class))];
+  patch("legend", classes.map(c => `<span><i style="background:${clsColor(c)}"></i>${esc(clsShort(c))}</span>`).join("") + (m.real ? "" : "<span>ESQUEMA · ESPERANDO TRAZADO</span>"));
+}
+poll(tick, 500);
+</script></body></html>

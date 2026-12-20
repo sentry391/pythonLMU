@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LMU Broadcasting - Web Overlays</title>
+<title>RISAN LMU Director · Overlays</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="dashboard">
 <div class="panel" style="width:520px;">
-    <div class="dash-title">LMU BROADCASTING</div>
+    <div class="dash-title"><span class="risan-mark">RISAN APPS</span>RISAN LMU DIRECTOR · OVERLAYS</div>
     <div class="dash-sub muted">Overlays web para OBS Browser Source o navegador. Pulsa en cada uno para abrirlo.</div>
 
     <a class="dash-link" href="/standings.html" target="_blank">
@@ -19,6 +19,26 @@
         Coche Enfocado
         <small>Panel del piloto/coche con foco actual · /focused.html</small>
     </a>
+    <a class="dash-link" href="/duelo.html" target="_blank">
+        Duelo
+        <small>Los dos coches en lucha y la diferencia en directo · /duelo.html</small>
+    </a>
+    <a class="dash-link" href="/vuelta_rapida.html" target="_blank">
+        Vuelta rápida
+        <small>Aviso morado cuando cae la mejor vuelta de una clase · /vuelta_rapida.html</small>
+    </a>
+    <a class="dash-link" href="/boxes.html" target="_blank">
+        Boxes
+        <small>Coches en el pit lane y tiempo en boxes · /boxes.html</small>
+    </a>
+    <a class="dash-link" href="/mapa.html" target="_blank">Mapa del circuito<small>Coches en pista en directo · /mapa.html (?giro=90 ?espejo=1)</small></a>
+    <a class="dash-link" href="/energia.html" target="_blank">Energía<small>VE restante y quién para antes · /energia.html?clase=Hypercar</small></a>
+    <a class="dash-link" href="/diferencia.html" target="_blank">Evolución de la diferencia<small>Gráfica de la lucha enfocada · /diferencia.html</small></a>
+    <a class="dash-link" href="/lluvia.html" target="_blank">Lluvia<small>Aviso cuando empieza o para de llover · /lluvia.html</small></a>
+    <a class="dash-link" href="/parrilla.html" target="_blank">Parrilla de salida<small>Antes de la salida · /parrilla.html</small></a>
+    <a class="dash-link" href="/podio.html" target="_blank">Podio<small>Al terminar la carrera · /podio.html</small></a>
+    <a class="dash-link" href="/campeonato.html" target="_blank">Campeonato<small>Clasificación general · /campeonato.html?clase=Hypercar</small></a>
+    <a class="dash-link" href="/votacion.html" target="_blank">El chat elige<small>Votación !sigue en directo · /votacion.html</small></a>
     <a class="dash-link" href="/banner.html" target="_blank">
         Banner Inferior
         <small>Lower-third con último incidente y datos de sesión · /banner.html</small>
@@ -35,7 +55,7 @@
 async function tick() {
     const [health, standings] = await Promise.all([request("/health"), api("standings")]);
     const ok = health === "OK";
-    document.getElementById("healthDot").style.color = ok ? "#00FF66" : "#ff3838";
+    document.getElementById("healthDot").style.color = ok ? "#22C55E" : "#FF2D20";
     const cars = standings && standings.length ? `${standings.length} coches en los datos` : "sin datos de clasificación todavía";
     setText("healthText", ok
         ? `API conectada · ${cars}`

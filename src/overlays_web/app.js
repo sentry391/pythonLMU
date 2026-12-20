@@ -73,14 +73,33 @@ function clsColor(cls) {
     return CLASS_COLORS[key] || "#666666";
 }
 
-const CLASS_SHORT = {HYPERCAR: "HYPER", HYPERCAR_ELMS: "HYPER"};
-
+const CLASS_SHORT = { "HYPERCAR": "HYPER", "HYPERCAR_ELMS": "HYPER", "LMP2_ELMS": "LMP2" };
 function clsShort(cls) {
-    const key = String(cls || "?").toUpperCase();
-    return CLASS_SHORT[key] || key.slice(0, 6);
+    const key = (cls || "?").toUpperCase();
+    return CLASS_SHORT[key] || key.slice(0, 5);
 }
 
 function patch(selector, html) {
     const el = document.getElementById(selector);
     if (el && el.innerHTML !== html) el.innerHTML = html;
 }
+
+// Risan Apps - modo piloto: el overlay se oculta con un fundido suave.
+(function () {
+    if (location.pathname === "/" || location.pathname.endsWith("/index.html")) return;
+    const root = document.documentElement;
+    root.style.transition = "opacity 0.6s ease";
+    let boot = null;
+    async function check() {
+        const state = await request("/api/hidden");
+        // Si el programa se ha reiniciado o actualizado, se recarga la pagina sola
+        // (OBS no lo hace y se quedaba con la version vieja).
+        if (state && state.boot) {
+            if (boot && state.boot !== boot) { location.reload(); return; }
+            boot = state.boot;
+        }
+        root.style.opacity = state && state.hidden ? "0" : "";
+        setTimeout(check, 2000);
+    }
+    check();
+})();
