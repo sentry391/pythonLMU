@@ -68,9 +68,8 @@ class VoiceQueue:
         try:
             self._consume()
         finally:
-            close = getattr(self.engine, "close", None)
-            if close is not None:
-                close()
+            if hasattr(type(self.engine), "close"):
+                self.engine.close()
 
     def _consume(self):
         while True:
@@ -92,11 +91,11 @@ class VoiceQueue:
             error = None
             started = time.perf_counter()
             try:
-                speak_live = getattr(self.engine, "speak_live", None)
-                if speak_live is None:
-                    self.engine.speak(item.text, cancel)
+                # Probe the class so dynamic proxies with only speak() keep their contract.
+                if hasattr(type(self.engine), "speak_live"):
+                    self.engine.speak_live(item.text, cancel, lambda: self.clock() >= item.expires)
                 else:
-                    speak_live(item.text, cancel, lambda: self.clock() >= item.expires)
+                    self.engine.speak(item.text, cancel)
             except Exception as exc:
                 error = type(exc).__name__
             finally:
