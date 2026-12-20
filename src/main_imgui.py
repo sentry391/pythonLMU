@@ -166,6 +166,10 @@ class BroadcastBackend:
                 self.race_data, self.replay_manager.narrator_live_allowed,
                 self.replay_manager.narrator_replay_snapshot,
                 incident_snapshot=self._narrator_incident_snapshot)
+        from services.risan_features import RisanFeatures
+        self.risan = RisanFeatures(self)
+        self.driving_mode = False
+        self._init_remote_control()
         from autopilot.lstm_training_recorder import LSTMTrainingRecorder
         from autopilot.adaptive_worker import AdaptiveWorker
         self.adaptive_worker = AdaptiveWorker()
@@ -186,6 +190,9 @@ class BroadcastBackend:
         self.race_data.set_training_observer(self._record_training_frame)
         self.replay_manager.set_state_callback(self._on_replay_state)
         self._settle_replay_config()
+        if self.settings.get("driving_mode") is True and not self._mock:
+            # Si el programa se reinicia mientras conduces, sigue sin tocar nada.
+            self._enter_driving_mode(save=False)
         self._last_tick = 0.0
         self._settings_save_due = None
 
@@ -413,7 +420,7 @@ class BroadcastBackend:
 
     def set_visual_preference(self, key, value):
         if key not in ("manual_replay_seconds", "incident_severity_filter",
-                       "incident_status_filter", "standings_category"):
+                       "incident_status_filter", "standings_category", "simple_mode"):
             return
         if self.settings.get(key) != value:
             self.settings.set(key, value)
@@ -501,6 +508,7 @@ class BroadcastBackend:
         self.telemetry.add_fuel_low_handler(self._on_fuel_low_detected)
 
         self._safe(self.overlay_server.start, "OverlayServer")
+        self._safe(self.risan.start, "Risan")
         if not self._mock:
             # Default on for new/existing profiles, unless explicitly disabled.
             self._safe(lambda: self.embedded_narrator.start(
@@ -514,6 +522,10 @@ class BroadcastBackend:
         logger.info("[Backend] Started")
 
     def stop(self):
+        try:
+            self.risan.stop()
+        except Exception:
+            pass
         try:
             self.embedded_narrator.stop()
         except Exception as exc:
@@ -558,6 +570,51 @@ class BroadcastBackend:
         except Exception:
             pass
         logger.info("[Backend] Stopped")
+
+    # ------------------------------------------------ control remoto (Risan)
+    def _init_remote_control(self):
+        from services.remote_control import RemoteControl
+        rc = RemoteControl()
+        rc.register("modo-piloto", "Modo piloto (voy a conducir) ON/OFF", self.toggle_driving_mode)
+        rc.register("director", "Director automático ON/OFF", self.toggle_director)
+        rc.register("siguiente", "Siguiente piloto", self.focus_next_driver)
+        rc.register("anterior", "Piloto anterior", self.focus_prev_driver)
+        rc.register("mejor-piloto", "Mejor candidato", self.switch_to_next_best)
+        rc.register("mejor-de-clase", "Mejor piloto de su clase", self.switch_to_best_in_class)
+        for slug, cls, label in (("hypercar", "Hypercar", "Hypercar"), ("lmp2", "LMP2", "LMP2"),
+                                 ("lmp3", "LMP3", "LMP3"), ("gt3", "GT3", "GT3"), ("gte", "GTE", "GTE"),
+                                 ("innovative", "Innovative", "Innovative Car")):
+            rc.register("mejor-" + slug, "Mejor piloto " + label,
+                        lambda c=cls: self.switch_to_best_in_class(c))
+        rc.register("camara-auto", "Cámara automática", self.set_camera_auto)
+        for cam_id, slug in ((1, "capo"), (2, "parachoques"), (3, "persecucion"), (4, "lateral")):
+            name = dict(CAMERA_PRESETS).get(cam_id, slug)
+            rc.register("camara-" + slug, "Cámara " + name,
+                        lambda c=cam_id: self.focus_camera(c, 1))
+        rc.register("repetir-incidente", "Repetir último incidente", self.force_replay_last)
+        rc.register("repeticion-15s", "Repetición 15 s", lambda: self.trigger_manual_replay(15.0))
+        rc.register("repeticion-30s", "Repetición 30 s", lambda: self.trigger_manual_replay(30.0))
+        rc.register("repetir-otra-vez", "Repetir la última repetición", self.repeat_last_replay)
+        rc.register("volver-directo", "Volver al directo", self.abort_replay)
+        rc.register("narrador", "Narrador ON/OFF", self.toggle_narrator)
+        rc.register("mi-coche", "Modo mi coche ON/OFF", self.risan.toggle_my_car)
+        rc.register("resumen", "Generar resumen de carrera", self.risan.generate_summary)
+        rc.register("podio", "Podio ON/OFF", self.risan.toggle_podium)
+        rc.register("chat-elige", "El chat elige ON/OFF", self.risan.toggle_chat_vote)
+        rc.register("prediccion", "Lanzar predicción de Twitch", self.risan.start_prediction_now)
+        rc.register("obs-directo", "OBS: escena del directo",
+                    lambda: self.risan.obs.show_scene(self.risan.obs.config["scene_live"]))
+        rc.register("obs-repeticion", "OBS: escena de repetición",
+                    lambda: self.risan.obs.show_scene(self.risan.obs.config["scene_replay"]))
+        self.remote_control = rc
+        self.overlay_server.control_handler = rc.handle
+
+    def toggle_narrator(self):
+        status, _error = self.narrator_status()
+        if status in ("starting", "stopping"):
+            return
+        # Activo o con error -> apagar (igual que el boton del panel); si no, encender.
+        self.set_narrator_enabled(status not in ("active", "error"))
 
     def narrator_voice_controls(self):
         return self.embedded_narrator.voice_controls()
@@ -958,6 +1015,10 @@ class BroadcastBackend:
             pass
         st.cam_active_name = self.camera_autopilot.current_camera
         self.state = st
+        try:
+            self.risan.tick(st)
+        except Exception as e:
+            logger.debug(f"[Risan] tick: {e}")
 
     def _collect_autopilot_stats(self):
         dap = self.driver_autopilot
@@ -1138,6 +1199,7 @@ class BroadcastBackend:
                     "max_players": getattr(session, "max_players", 0) or 0,
                     "elapsed": getattr(session, "current_event_time", 0) or 0,
                     "remaining": getattr(session, "time_remaining_in_game_phase", 0) or 0,
+                    "replay_active": bool(self.replay_manager.is_replay_active()),
                 })
             else:
                 # Clear a previous session even before replay tracking is available.
@@ -1175,6 +1237,7 @@ class BroadcastBackend:
                     }
                     for i in incidents if not getattr(i, "native_unverified", False)
             ])
+            self.overlay_server.update_extras(self.risan.extras())
         except Exception as e:
             logger.warning(f"[Backend] Overlay push error: {e}")
 
@@ -1226,6 +1289,9 @@ class BroadcastBackend:
 
     def toggle_director(self):
         """One normal-use control; a partial state starts the missing pilot."""
+        if getattr(self, "driving_mode", False):
+            self.last_status = "Modo piloto activo: desactívalo para volver a usar el director"
+            return
         if self.replay_manager.is_replay_active():
             self.last_status = "Repetición en curso: vuelve al directo antes de cambiar el director"
             return
@@ -1250,6 +1316,9 @@ class BroadcastBackend:
             self._safe(pilot.stop, "Director")
 
     def _toggle_pilot(self, key, pilot):
+        if getattr(self, "driving_mode", False):
+            self.last_status = "Modo piloto activo: desactívalo para volver a usar el director"
+            return
         if self.replay_manager.is_replay_active():
             return
         self._request_pilot(key, pilot, not self.runtime_preferences.requested[key])
@@ -1546,6 +1615,117 @@ class BroadcastBackend:
         except Exception as e:
             logger.error(f"[Backend] Switch candidate error: {e}")
 
+    def switch_to_best_in_class(self, car_class=None):
+        """Risan Apps: el mejor candidato de una clase. Sin clase, la del coche en pantalla."""
+        from models.class_mapper import ClassMapper
+        try:
+            norm = lambda value: {"LMP2_ELMS": "LMP2"}.get(*(ClassMapper.normalize(str(value or "")),) * 2)
+            current = getattr(self.driver_autopilot, "_last_focus_slot", None)
+            focused = getattr(self.state, "focused", None)
+            cls_of = lambda o: getattr(o, "car_class_raw", None) or getattr(o, "car_class", "")
+            target = norm(car_class) if car_class else norm(cls_of(focused))
+            shown = {"IC": "Innovative Car"}.get(target, target)
+            if not target or target == "Unknown":
+                self.last_status = "No se sabe la clase del coche en pantalla"
+                return
+            candidates = self.driver_autopilot.get_top_candidates_with_score() or []
+            best = next(((c.slot_id, c.driver_name) for c in candidates
+                         if norm(c.car_class) == target and c.slot_id != current), None)
+            if best is None:
+                # Sin candidatos de esa clase: el mejor colocado de la clase en pista.
+                cars = sorted((c for c in (self.state.standings or [])
+                               if norm(cls_of(c)) == target
+                               and c.slot_id != current and getattr(c, "is_on_track", True)),
+                              key=lambda c: c.position)
+                best = (cars[0].slot_id, cars[0].driver_name) if cars else None
+            if best is None:
+                self.last_status = f"No hay otro piloto de {shown} en pista"
+                return
+            slot, name = best
+            if self._director_enabled():
+                self.focus_driver(slot)
+            else:
+                self.driver_autopilot._pinned_car.pin(slot, name, str(slot))
+                self.focus_driver(slot)
+
+                def unpin():
+                    time.sleep(3)
+                    try:
+                        self.driver_autopilot._pinned_car.unpin()
+                    except Exception:
+                        pass
+                threading.Thread(target=unpin, daemon=True).start()
+            self.last_status = f"Mejor de {shown}: {name}"
+        except Exception as e:
+            logger.error(f"[Backend] Best in class error: {e}")
+
+    # ------------------------------------------------ modo piloto (Risan Apps)
+    def toggle_driving_mode(self):
+        if self.driving_mode:
+            self._leave_driving_mode()
+        else:
+            self._enter_driving_mode()
+
+    def _enter_driving_mode(self, save=True):
+        """Voy a conducir: el programa deja de mandar nada a LMU."""
+        from services.lmu_client import LmuClient
+        requested = self.runtime_preferences.requested
+        cfg = self.replay_manager.get_config()
+        if save:
+            self.settings.set("driving_mode_saved", dict(
+                driver=bool(requested.get("director_driver_requested")),
+                camera=bool(requested.get("director_camera_requested")),
+                auto_replay=bool(cfg.auto_replay_enabled),
+                chat_vote=bool(self.risan.vote.enabled)))
+        # Si habia una repeticion en marcha, se vuelve al directo (se permite salir).
+        if self.replay_manager.is_replay_active():
+            self._safe(self.replay_manager.abort_replay, "Replay")
+        cfg.auto_replay_enabled = False
+        self._safe(self.replay_manager.clear_queue, "Replay")
+        self._request_pilot("director_driver_requested", self.driver_autopilot, False)
+        self._request_pilot("director_camera_requested", self.camera_autopilot, False)
+        self._camera_manual = self._confirmed_camera = None
+        self.risan.vote.enabled = False
+        self._set_broadcast_paused(True)
+        LmuClient.commands_blocked = True
+        self.driving_mode = True
+        self.settings.set("driving_mode", True)
+        if save:
+            self._save_settings_now()
+        self.last_status = "MODO PILOTO: el programa no toca LMU. Pulsa otra vez al volver."
+
+    def _leave_driving_mode(self):
+        from services.lmu_client import LmuClient
+        LmuClient.commands_blocked = False
+        self._set_broadcast_paused(False)
+        self.driving_mode = False
+        saved = self.settings.get("driving_mode_saved") or {}
+        cfg = self.replay_manager.get_config()
+        if isinstance(saved.get("auto_replay"), bool):
+            cfg.auto_replay_enabled = saved["auto_replay"]
+        if saved.get("chat_vote") is True:
+            self.risan.vote.enabled = True
+        if saved.get("driver", True):
+            self._request_pilot("director_driver_requested", self.driver_autopilot, True)
+        if saved.get("camera", True):
+            self._request_pilot("director_camera_requested", self.camera_autopilot, True)
+        self._apply_pending_runtime()
+        self.settings.set("driving_mode", False)
+        self._save_settings_now()
+        self.last_status = "Modo piloto desactivado: el director vuelve a mandar"
+
+    def _set_broadcast_paused(self, paused):
+        """Modo piloto: overlays ocultos y narrador callado y oculto."""
+        from narrador_lmu import narrador
+        narrador.PAUSED = bool(paused)
+        self._safe(lambda: self.overlay_server.set_hidden(paused), "OverlayServer")
+
+    def _save_settings_now(self):
+        try:
+            self.settings.save()
+        except Exception:
+            self._schedule_settings_save()
+
     def reset_learning(self):
         try:
             self.driver_autopilot.reset_learning()
@@ -1731,6 +1911,8 @@ def main():
                         help='SHM polling interval in milliseconds (default: 50)')
     parser.add_argument('--camera-diagnostics', action='store_true',
                         help='Enable optional periodic REST camera observation')
+    parser.add_argument('--control-lan', action='store_true',
+                        help='Permite el control remoto (Stream Deck) desde otro PC de la red local')
     args = parser.parse_args()
 
     use_mock = args.mock
@@ -1743,6 +1925,11 @@ def main():
 
     backend = BroadcastBackend(mock=use_mock, native_contacts=args.native_contacts,
                                telemetry_ms=args.telemetry_ms, camera_diagnostics=args.camera_diagnostics)
+    if args.control_lan or backend.settings.get("allow_lan") is True:
+        # Escucha en la red local (OBS, Stream Deck o movil en otro equipo de casa).
+        backend.overlay_server._host = "0.0.0.0"
+        os.environ["LMU_NARRATOR_HOST"] = "0.0.0.0"  # texto del narrador para el OBS de otro PC
+        logger.info("[RemoteControl] Control remoto abierto a la red local")
     try:
         backend.start()
         from ui.imgui_dashboard import ImGuiDashboard

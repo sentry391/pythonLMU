@@ -215,6 +215,8 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
         # Preferred cars - boosted in scoring (broadcast targeting)
         self._preferred_cars: set = set()
         self._preferred_bonus: float = 8.0
+        # Modo "mi coche" (Risan): bonus extra por coche, lo actualiza el panel.
+        self._focus_bonus: dict = {}
         
         # Telemetry incident detector - DISABLED (module removed): only shared-
         # memory accident detection (check_impacts) is used. REST-based
@@ -464,12 +466,18 @@ class DriverAutopilot(DriverAutopilotLearningMixin, DriverAutopilotCore):
     
     def _apply_preferred_bias(self, candidates: List[AutopilotCandidate]) -> List[AutopilotCandidate]:
         """Boost preferred cars in the candidate scores."""
-        if not self._preferred_cars or not candidates:
+        focus_bonus = self._focus_bonus
+        if (not self._preferred_cars and not focus_bonus) or not candidates:
             return candidates
         for c in candidates:
             if c.slot_id in self._preferred_cars:
                 c.score += self._preferred_bonus
+            c.score += focus_bonus.get(c.slot_id, 0.0)
         return sorted(candidates, key=lambda x: x.score, reverse=True)
+
+    def set_focus_bonus(self, bonus):
+        """Sustituye el bonus del modo 'mi coche' ({slot: puntos}); {} lo desactiva."""
+        self._focus_bonus = dict(bonus or {})
     
     def _apply_class_filter(self, candidates: List[AutopilotCandidate]) -> List[AutopilotCandidate]:
         """Filter candidates by enabled classes (no-op if none enabled)."""
