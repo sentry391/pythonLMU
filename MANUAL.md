@@ -1,100 +1,291 @@
-# LMU Broadcasting · Manual de usuario
+# RISAN LMU Director: manual
 
-**PythonLMU 2.1.0-beta.10 · Windows · Diciembre de 2026**
+RISAN LMU Director es la versión Risan Apps de **pythonLMU 2.1.0 beta 10**, un programa de retransmisión automática para Le Mans Ultimate. **Créditos:** todo el programa de base (director, cámaras, repeticiones y narrador) es obra de **sentry391**, autor de pythonLMU, y de las comunidades Ñ4D2, Geriatric Ñ, Kalendas e IBER. Versión Risan Apps de **Oscar Risan**, con su permiso. Puedes leer su manifiesto en *Ayuda > Manifiesto del proyecto*. El manual del autor original se conserva en `MANUAL_original_pythonLMU.md`, aunque algunas partes de ese manual ya no se corresponden con el programa.
 
-Para una retransmisión con clasificación, cámaras automáticas y narrador, abre el panel con `start.bat`. Las etiquetas en negrita coinciden con las que verás en el programa, incluidas las que aparecen en inglés.
+---
 
-## Primera retransmisión
+## 1. Instalación
 
-1. Cierra la versión anterior. Descomprime el ZIP en una carpeta nueva y conserva una copia del perfil de usuario. Dos versiones abiertas a la vez pueden escribir en el mismo perfil.
-2. Instala Python 3.12 de 64 bits. Ejecuta `install.bat` en la carpeta nueva. Para una instalación ligera sin PyTorch ni LSTM, usa `install.bat --lite` en una carpeta limpia.
-3. En Le Mans Ultimate, entra en la sesión y pulsa **OBSERVAR**. Ejecuta `start.bat` y pulsa **Continuar al programa** en la bienvenida.
-4. Comprueba en **Clasificacion** que aparecen los coches. Abre **Autopilotos**. Si estás en un modo manual, pulsa **Usar Auto Session**. Pulsa **Activar director automático** si está detenido. Comprueba los indicadores de pilotos y cámaras.
-5. En **Overlay**, comprueba que NarradorLMU figura como **Activo**. Configura las fuentes de OBS y haz una prueba de voz antes de emitir.
+1. Descomprime el ZIP: clic derecho > **Extraer todo**.
+2. Haz doble clic en **`INSTALAR_RISAN.bat`**. Si Windows pregunta, pulsa **Ejecutar** (o "Más información" > "Ejecutar de todas formas").
+3. Espera. No pregunta nada y lo hace todo solo:
+   - Copia el programa a su carpeta (`%LOCALAPPDATA%\Risan Apps\RISAN LMU Director`), así que da igual dónde descomprimieras el ZIP. Después puedes borrar la descarga.
+   - Si no tienes Python 3.12, lo descarga de python.org y lo instala solo para tu usuario, sin permisos de administrador.
+   - Instala lo que necesita el programa y la voz natural del narrador (español e inglés).
+   - Crea el icono **RISAN LMU Director** en el escritorio y en el menú Inicio (carpeta *Risan Apps*).
+   - Al terminar, abre el programa.
+4. Desde entonces, abre Le Mans Ultimate y usa el icono del escritorio. El programa se conecta solo al juego.
 
-Para ensayar la interfaz con datos simulados, usa `start_mock.bat`. En DEMO el narrador integrado no arranca. El modo de consola de `start_autonomous.bat` tiene su [propia guía](README_AUTONOMOUS.md) y tampoco incluye el panel del narrador.
+**Para actualizar:** descomprime la versión nueva y vuelve a hacer doble clic en `INSTALAR_RISAN.bat`. Tu campeonato, los resúmenes y la clave del Stream Deck se conservan.
 
-## Clasificación y selección de pilotos
+**Para desinstalar:** menú Inicio > Risan Apps > *Desinstalar RISAN LMU Director*.
 
-Las pestañas **All Classes**, **Hypercar**, **LMP2**, **LMP3**, **LMGT3** y **GTE** filtran la tabla. **LMP2** incluye LMP2_ELMS. Para volver a ver a todos los participantes, selecciona **All Classes**.
+Si el programa no arranca, sale un aviso y se abre el informe (`logs/startup_imgui.log`). Si falla la instalación, se abre `instalacion.log`. Mándale el que sea a Claude.
 
-| Columna | Lectura o acción |
-| --- | --- |
-| **Pos**, **Cls**, **#** | Puesto, categoría y dorsal. |
-| **T** | Pulsa la celda para marcar o desmarcar un favorito. El asterisco identifica al favorito. |
-| **A** | Pulsa para anclar un coche. Vuelve a pulsar para soltarlo. |
-| **Driver**, **Car** | Pulsa el nombre del piloto para enfocarlo. La marca `[PIT]` señala que está en boxes. |
-| **Best**, **Last** | Mejor vuelta y última vuelta. |
-| **Gap**, **Int** | Diferencia con el líder y con el anterior. En sesiones cronometradas se comparan las mejores vueltas válidas dentro de la categoría. |
-| **Laps**, **Pts**, **Spd** | Vueltas, número de paradas en boxes y velocidad. |
-| **Tyre** | Pulsa el compuesto para abrir o cerrar el detalle de neumáticos. |
-| **VE** | Porcentaje de energía virtual. El guion indica que falta ese dato. |
+---
 
-En **Candidatos** puedes elegir otro piloto. Con el director automático activo, al pulsar un nombre, avanzar o retroceder de piloto o usar **Next best**, verás el coche elegido. La selección automática de pilotos y cámaras continúa con su ritmo habitual. Para mantener un coche en pantalla, usa **A**.
+## 2. La ventana principal
 
-En **En vivo**, la bandera **CHECKERED** aparece en las fases 8 y 11 de LMU o al alcanzar el 100 % de la sesión, aunque no coincidan ambas señales.
+Arriba está el menú: **Archivo**, **Modo**, **Ver** y **Ayuda**. Abajo hay una barra de estado con:
 
-## Dirección y cámaras
+- **RISAN APPS**
+- **[REST] [WS] [SHM]**: las conexiones con el juego. Verde significa conectado y rojo, sin conexión.
+- **EN DIRECTO** o **REPETICIÓN**
+- La cámara activa y el piloto que sale en pantalla.
 
-**Activar director automático** solicita la selección automática de pilotos y cámaras. Si solo está activo uno de los dos controles, activa el que falta. **Detener director automático** detiene ambos. Durante una repetición, espera a que vuelva el directo para cambiar el director.
+Los paneles se pueden mover, juntar en pestañas o separar. El programa recuerda dónde los dejas.
 
-En **Autopilotos → Configuración avanzada** puedes controlar por separado **Driver Autopilot** y **Camera Autopilot**, ajustar los intervalos y elegir el **Modo de realización**.
+| Panel | Para qué sirve |
+|---|---|
+| **En vivo** | Circuito, sesión, tiempo restante, bandera, clima y el coche en pantalla. Los botones **Prev / Next** cambian de piloto. |
+| **Candidatos** | Los 5 pilotos más interesantes según el director. Haz clic en uno para enfocarlo. |
+| **Clasificación** | Pestañas por clase. Clic en el nombre: enfocar ese coche. Botón de la columna **T**: marcar favorito (`*` amarillo; el director lo prefiere). Botón **A**: anclar el coche. |
+| **Registro** | Últimos mensajes del programa. |
+| **Autopilotos** | **Activar/Detener director automático** (elige piloto y cámara). En *Configuración avanzada* tienes el piloto y la cámara por separado, el modo de realización, los intervalos, las clases y los favoritos. |
+| **Cámaras** | **Auto** y cámaras fijas (Capó, Parachoques, Persecución, Seguimiento lateral). Con el director activado, elegir una cámara fija o un coche a mano es un vistazo puntual: el director sigue eligiendo coches y cámaras a su ritmo. Con el director parado, la cámara elegida se queda hasta que pulses **Auto**. Para mantener un coche en pantalla, usa **A** (fijar coche). |
+| **Overlay** | Opacidad y posición del overlay de estado. **NarradorLMU**: activar o desactivar y *Configuración de voz*. |
+| **Feedback** | GOOD / BAD para enseñar al aprendizaje, *Next best* y *Reset ML*. |
+| **Replay** | Repeticiones automáticas de accidentes por gravedad, ajustes de duración y retroceso, cola de repeticiones y repetición manual (*Trigger Replay*, *Repeat*, *Abort*). |
+| **Incidentes** | Lista de trompos, golpes y salidas de pista, con un botón **REPLAY** en cada fila. |
+| **Risan** | Modo mi coche, resumen, final de carrera (podio), campeonato, escenas de OBS y Twitch (ver más abajo). |
+| **Stream Deck** | Direcciones para copiar en cada botón del Stream Deck. |
 
-| Modo | Cuándo usarlo |
-| --- | --- |
-| **Auto Session** | Adapta la selección a entrenamientos, clasificación o carrera. Consulta la estrategia activa en el panel. |
-| **Balanced** | Equilibrio entre actividad y estabilidad del enfoque. |
-| **Leader Only** | Seguimiento del líder. |
-| **Max Action** | Mayor prioridad a la acción en pista. |
-| **Whole Grid** | Cobertura de la parrilla completa. |
-| **Custom** | Ajustes propios en **Pesos personalizados**. |
+**Modos de realización:** Auto Session (recomendado, se adapta a la sesión), Balanced, Leader Only, Max Action, Whole Grid y Custom (con pesos a tu gusto).
 
-En **Camaras**, pulsa **Capó**, **Parachoques**, **Persecución** o **Seguimiento lateral**. Con el director automático activo, el cambio de vista es puntual. **Auto** sigue marcado y ambos automatismos siguen activos. Con el director desactivado, la selección manual se mantiene hasta que marques **Auto** o actives el director. Si el piloto de cámara ya estaba apagado, actívalo en **Configuración avanzada**. Si LMU rechaza el cambio, se conserva la selección anterior. **Panel de Control** y **Vista Overlays** abren las páginas de LMU.
+---
 
-En **Feedback**, **GOOD** y **BAD** registran tu valoración. **Next best** pide el siguiente candidato y **Reset ML** reinicia el aprendizaje. En **Auto Session**, la selección de pilotos prescinde de **ML Learning**, **Random focus** y **LSTM**. Puedes mantener desactivadas las opciones de **Recopilación y aprendizaje experimental** durante la emisión. **Aprendizaje adaptativo (observación)** evalúa las decisiones sin controlar la realización.
+## 3. Modo sencillo
 
-## Repeticiones e incidentes
+Actívalo en **Modo > Modo sencillo** o con el botón del Stream Deck. Ocupa toda la ventana con botones grandes:
 
-En **Replay**, **Auto Replay** controla las repeticiones automáticas. Al desactivarlo se vacía la cola. **Autofocus accidentes** controla el enfoque de accidentes. Las casillas **LEVE**, **MEDIO**, **FUERTE** y **MUY FUERTE** permiten elegir severidades. La disponibilidad de vídeo y la validez del piloto condicionan cada repetición.
+- **Director automático**
+- **Piloto:** anterior, mejor piloto ahora, siguiente y **Mi coche**.
+- **Cámara:** con el director activado, cada cámara es un vistazo puntual y el director sigue solo. Con el director parado, la cámara elegida se queda (se ve en rojo) hasta que pulses **Automática**.
+- **Repeticiones:** último incidente, últimos 15 s, últimos 30 s y volver al directo.
+- **Narrador**
 
-- **Repetición manual**. En **Manual Replay**, elige cuánto retroceder en **Go back (s)**, entre 1 y 60 segundos. **Driver ID (optional)** usa el identificador del piloto, que puede diferir del dorsal. Pulsa **Trigger Replay**.
-- **Incidente concreto**. En **Incidentes**, localiza el suceso y usa **REPLAY** cuando esté disponible. **Clear incidents** limpia la lista.
-- **Repetir o interrumpir**. **Repeat** aparece cuando hay una repetición manual disponible. **Abort** solicita terminar la repetición actual. **Vaciar cola** descarta los eventos pendientes y deja continuar el que se está reproduciendo.
+**Modo completo** (arriba a la derecha) vuelve a los paneles. El programa recuerda el modo en el que lo dejaste.
 
-En **Settings**, **Cooldown (s)** ajusta la pausa entre repeticiones y **Delay (s)** la espera previa. **Duration (s)** y **Offset (s)** fijan la duración y la antelación. Con **Adaptive automatic replay timing**, el programa adapta los tiempos automáticos y conserva los valores fijos para el uso manual. **Max Queue** limita la cola y **Max Replay Depth (min)** limita la antigüedad de los eventos.
+---
 
-## OBS y NarradorLMU
+## 4. Modo mi coche
 
-En OBS, añade una fuente de **Navegador** por cada elemento que quieras emitir. Estas direcciones corresponden a OBS y PythonLMU en el mismo equipo, con los puertos predeterminados.
+Panel **Risan > Modo mi coche** (o el botón del modo sencillo o del Stream Deck).
 
-| Elemento | Dirección |
-| --- | --- |
-| Clasificación | `http://127.0.0.1:8081/standings.html` |
-| Cartel del narrador | `http://127.0.0.1:8765/overlay` |
-| Configuración del narrador, para abrir en el navegador | `http://127.0.0.1:8765/` |
+El director da prioridad a **tu coche** y a los rivales de tu clase que vayan a menos de **2,5 s** delante o detrás, siempre que estén en tu misma vuelta. No impide que enseñe otras luchas cuando son mucho más interesantes. Tu coche se detecta solo cuando estás en pista.
 
-La clasificación muestra **HYPER** para Hypercar y Hypercar ELMS. El intervalo del líder general aparece en dorado y en negrita.
+---
 
-La clasificación consulta el estado de la emisión cada segundo. **LIVE** indica directo confirmado y **REPLAY** identifica una repetición confirmada, incluida una iniciada desde el simulador. **EN ESPERA** aparece en las transiciones o cuando faltan datos recientes. **SIN CONEXIÓN** indica que falla una de las consultas al servidor del overlay. **DEMO** identifica los datos simulados. La etiqueta describe la emisión y la tabla muestra los últimos datos recibidos.
+## 5. Final de carrera: podio, resumen y campeonato
 
-1. Abre **Overlay** y pulsa **Activar narrador** si hace falta. **Copiar URL de OBS** copia la dirección del cartel. Con el narrador activo, pulsa **Abrir configuración del narrador** para ajustar su presentación.
-2. Abre **Configuración de voz (experimental)**. Selecciona **Solo texto** y pulsa **Detectar voces instaladas**. Elige la voz, ajusta volumen y velocidad y pulsa **Escuchar voz de prueba**. Puedes interrumpirla con **Detener prueba**.
-3. Elige **Texto y voz**, **Solo texto** o **Solo voz**. Para emitir la voz, comprueba el dispositivo de audio de Windows en el mezclador de OBS. La fuente de navegador del cartel no transporta esa voz.
-4. Para revisar una emisión, pulsa **Abrir registros del narrador**. Guarda el JSON y los dos historiales JSONL junto con la hora del suceso. Pueden incluir nombres de pilotos.
+Cuando termina la carrera (la sesión acaba, o pasan 3 minutos desde que el líder cruzó la meta), el programa hace estas cosas, una sola vez por carrera:
 
-En carrera, el narrador espera a confirmar una lucha o un acercamiento antes de anunciarlo. Tras una repetición verificada de hasta dos minutos en la misma sesión, puede conservar posiciones de referencia y paradas ya confirmadas. Vuelve a medir el ritmo al regresar al directo. Consulta la [guía del narrador](docs/EMBEDDED_NARRATOR.md) para más detalles.
+1. Muestra el overlay de **podio** y, si la has elegido, cambia OBS a la **escena del podio**.
+2. Guarda el **resumen** de la carrera.
+3. Si el campeonato está activado, **suma la carrera** al campeonato.
+4. Si había una **predicción de Twitch** abierta, la resuelve con el ganador.
 
-## Menús y solución de problemas
+Para enseñar u ocultar el podio en cualquier momento, usa el botón **Mostrar podio** del panel Risan o la acción `podio` del Stream Deck o del móvil.
 
-En **Archivo** encontrarás **Abrir panel de control LMU**, **Abrir Overlay Display** y **Salir**. En **Ayuda** puedes volver a leer **Manifiesto del proyecto** o consultar **Acerca de LMU Broadcasting**. Usa los controles del panel para gestionar el director y las fuentes de OBS para mostrar u ocultar los elementos de la emisión.
+### Campeonato
 
-| Síntoma | Qué comprobar |
-| --- | --- |
-| La ventana no arranca | Ejecuta `start.bat --check` y revisa `logs/startup_imgui.log`. |
-| El director espera datos | Pulsa **OBSERVAR** en LMU. Comprueba que la clasificación se actualiza. La conexión predeterminada es `http://localhost:6397`. Si la has cambiado, revisa la variable `LMU_API_URL`. |
-| OBS conserva la presentación anterior | Actualiza la caché de la fuente de navegador y verifica que apunta al puerto y la ruta correctos. |
-| El narrador indica un error de puerto | Cierra cualquier narrador independiente que ocupe el puerto 8765. Pulsa **Restablecer narrador** y después **Activar narrador**. |
-| No se oye la voz | Prueba una voz instalada en **Solo texto**, vuelve a **Texto y voz** y revisa la captura de audio en OBS. |
-| No encuentras los datos del narrador | Usa **Abrir registros del narrador**. El perfil habitual está en `%LOCALAPPDATA%\PythonLMU` y Windows puede redirigirlo. |
+En el panel **Risan > Campeonato**:
 
-Para salir, usa **Archivo → Salir**. Consulta el [plan de pruebas de la beta](BETA_TEST.md) si vas a comparar una sesión con la versión anterior.
+- **Sumar cada carrera al campeonato:** actívalo para que cada carrera que termine se sume sola.
+- **Nombre:** escríbelo y pulsa Enter (sale en el overlay).
+- **Sumar esta carrera ahora:** suma a mano la clasificación actual.
+- **Quitar la última:** deshace la última carrera sumada.
+- **Empezar de cero:** pide pulsar dos veces, para no borrarlo sin querer.
+
+**Puntos:** 25-18-15-12-10-8-6-4-2-1 por clase, más 1 punto por la vuelta rápida si ese piloto puntúa. El campeonato se guarda en `config/campeonato.json`.
+
+### Resumen de carrera
+
+Al terminar cada carrera, el programa guarda un resumen en `reports/resumenes/`. También puedes crearlo cuando quieras desde **Archivo > Generar resumen de carrera** o desde el panel Risan.
+
+El resumen incluye:
+
+- El podio de cada clase.
+- La vuelta rápida de cada clase.
+- Los momentos clave: cambios de líder e incidentes fuertes.
+- Un recuento de cambios de líder, paradas e incidentes.
+
+Está pensado para pegarlo en la descripción de YouTube. Los tiempos de los momentos clave son **tiempo de carrera**, no del vídeo, así que si el directo empezó antes que la carrera tendrás que ajustarlos.
+
+---
+
+## 6. Escenas de OBS
+
+1. En OBS, ve a **Herramientas > Ajustes del servidor WebSocket**, marca *Habilitar servidor* y copia la contraseña.
+2. En el panel **Risan > Escenas de OBS**, abre *Conexión con OBS* y pon la IP (`127.0.0.1` si OBS está en el mismo PC), el puerto (4455) y la contraseña. Marca **Conectar con OBS**. Si otras apps tuyas ya cambian las escenas, desmarca **Cambiar de escena solo**.
+   - **Si OBS está en el PC de streaming:** pon la IP de ese PC y marca **OBS, Stream Deck o móvil en otro equipo de casa**. Cuando Windows pregunte por el cortafuegos, acepta en **red privada**.
+3. Pulsa **Actualizar lista de escenas** y elige la **escena del directo**, la **escena de repetición** y, si quieres, la **escena del podio** (se pone sola al terminar la carrera).
+4. Comprueba que funciona con **Probar repetición** y **Probar directo**.
+
+Cuando empieza una repetición, OBS cambia a la escena de repetición, y cuando termina vuelve al directo.
+
+### Todos los overlays con un botón
+
+Pulsa **Añadir todos los overlays a OBS** (panel Risan > Escenas de OBS). El programa:
+
+- Crea en OBS la escena **Risan Apps - Overlays** con todos los overlays ya colocados y del tamaño de tu lienzo.
+- La mete dentro de tus escenas de directo, repetición y podio.
+- Deja visibles los que se esconden solos cuando no hacen falta. Mapa, energía, diferencia, campeonato y narrador quedan ocultos: enciéndelos con el ojo de OBS si los quieres.
+- Pone él mismo la dirección correcta, también si OBS está en otro PC.
+
+Puedes pulsarlo otra vez cuando quieras: actualiza las direcciones sin duplicar nada y sin mover lo que hayas recolocado tú. La contraseña se guarda en el perfil de usuario del programa, en este PC.
+
+---
+
+## 7. Overlays para OBS
+
+Lo más fácil es el botón **Añadir todos los overlays a OBS** (sección 6). Si prefieres hacerlo a mano, añádelos como **Fuente de navegador**. Con el programa abierto tienes la lista en `http://127.0.0.1:8081/`.
+
+| Overlay | Dirección | Notas |
+|---|---|---|
+| Clasificación | `/standings.html` | Cambia a **REPETICIÓN** durante las repeticiones. |
+| Coche enfocado | `/focused.html` | |
+| Banner inferior | `/banner.html` | Último incidente o líder. |
+| **Duelo** | `/duelo.html` | Aparece solo si hay lucha a menos de 3 s. Con `?max=5` cambias ese límite. |
+| **Vuelta rápida** | `/vuelta_rapida.html` | Aviso morado de 8 s cuando cae la mejor vuelta de una clase. |
+| **Boxes** | `/boxes.html` | Coches en el pit lane y el tiempo que llevan, y quién sale de boxes. |
+| **Mapa del circuito** | `/mapa.html` | Los coches en directo; el enfocado lleva borde dorado y el tuyo, rojo. El trazado se dibuja solo durante la primera vuelta (hasta entonces sale un esquema). Si sale girado o al revés: `?giro=90` o `?espejo=1`. |
+| **Energía** | `/energia.html?clase=Hypercar` | Energía virtual (VE) de cada coche. Arriba sale quien tendrá que parar antes, con las vueltas que le quedan al ritmo de consumo de las últimas vueltas. |
+| **Diferencia** | `/diferencia.html` | Gráfica de los últimos 4 minutos de la lucha del coche enfocado: si recorta, se aleja o está estable, en segundos por vuelta. |
+| **Lluvia** | `/lluvia.html` | Aviso de 15 s cuando empieza a llover, cambia la intensidad o deja de llover. `?siempre=1` lo deja fijo. |
+| **Parrilla** | `/parrilla.html` | Orden de salida por clases, solo antes de la salida (reconocimiento, formación, salida). |
+| **Podio** | `/podio.html` | Los 3 primeros de cada clase y la vuelta rápida, al terminar la carrera. |
+| **Campeonato** | `/campeonato.html` | Clasificación general. Con `?clase=Hypercar` muestra una sola clase y con `?max=10` limita las filas. |
+| **El chat elige** | `/votacion.html` | Votación del chat en directo y coche elegido. |
+| Narrador | `http://127.0.0.1:8765/overlay` | Texto del narrador. En el OBS del PC de streaming usa la IP del PC del juego (`http://IP:8765/overlay`) con la casilla *otro equipo de casa* marcada. |
+
+Todas las direcciones empiezan por `http://127.0.0.1:8081` salvo la del narrador. Los overlays de duelo, vuelta rápida y boxes se ocultan solos durante las repeticiones. El tiempo en boxes cuenta desde que el coche entra al pit lane hasta que sale.
+
+Si actualizas el programa, en OBS haz clic derecho sobre cada fuente y pulsa **Actualizar caché**.
+
+---
+
+## 8. Narrador y voz
+
+**Noticias nuevas:**
+
+- **Cambio de tiempo:** cuando empieza o para de llover, o cambia la intensidad.
+- **Paradas en boxes:** entrada y salida de boxes de los 3 primeros de cada clase.
+
+Las dos se leen en voz alta y nunca tapan noticias más importantes, como incidentes o cambios de posición. Las noticias de energía y de boxes en el panel secundario ya existían.
+
+**Idioma:** en *Configuración de voz > Idioma*, elige **English** para que el narrador escriba y hable en inglés. Para la voz en inglés, deja la voz en "Automática" (usa la voz neural inglesa si está instalada) o elige una voz inglesa de la lista.
+
+
+En el panel **Overlay > NarradorLMU > Configuración de voz**:
+
+- **Modo:** Solo texto, Solo voz o Texto y voz.
+- **Voz:** "Automática" usa la voz neural si está instalada. Las voces que empiezan por **Neural** son las nuevas; el resto son voces de Windows.
+- Ajustes de volumen y velocidad, y una voz de prueba (con el modo en *Solo texto*).
+
+Para instalar la voz neural más tarde, ejecuta `instalar_voz_neural.bat`. Si la voz neural falla, el narrador usa la voz de Windows.
+
+---
+
+## 9. Stream Deck
+
+1. En el panel **Stream Deck**, pulsa **Copiar** en la acción que quieras.
+2. En el software del Stream Deck, arrastra **Sistema > Sitio web** a un botón, pega la dirección y marca **GET request in background** (petición GET en segundo plano).
+3. Para el icono, usa la imagen de la carpeta `stream_deck_iconos` que tenga el mismo nombre que la acción.
+
+| Acción | Qué hace |
+|---|---|
+| modo-piloto | **Modo piloto** ON/OFF: para tus relevos en una resistencia (ver abajo) |
+| director | Director automático ON/OFF |
+| siguiente / anterior / mejor-piloto | Cambiar de piloto. *mejor-piloto* es el más interesante ahora mismo entre todas las clases |
+| mejor-de-clase | El más interesante de la clase del coche que está en pantalla |
+| mejor-hypercar / mejor-lmp2 / mejor-lmp3 / mejor-gt3 / mejor-gte / mejor-innovative | El más interesante de esa clase (*innovative* = Innovative Car) |
+| camara-auto / camara-capo / camara-parachoques / camara-persecucion / camara-lateral | Cámaras |
+| repetir-incidente / repeticion-15s / repeticion-30s / repetir-otra-vez / volver-directo | Repeticiones |
+| narrador | Narrador ON/OFF |
+| mi-coche | Modo mi coche ON/OFF |
+| resumen | Generar el resumen de carrera |
+| obs-directo / obs-repeticion | Poner a mano la escena de OBS |
+| podio | Mostrar u ocultar el podio (y escena del podio en OBS) |
+| chat-elige | El chat elige ON/OFF |
+| prediccion | Lanzar ahora la predicción de Twitch |
+| modo-sencillo | Modo sencillo ON/OFF |
+
+**Stream Deck en otro PC (el de streaming):** en el panel Stream Deck, marca **OBS, Stream Deck o móvil en otro equipo de casa**. Windows puede preguntar por el cortafuegos: acepta solo en **red privada**. Después, en las direcciones, cambia `127.0.0.1` por la IP que pone debajo de la casilla.
+
+**Modo piloto (cuando te toca conducir):** al pulsarlo, el programa no manda **nada** a LMU: ni cámaras, ni cambio de coche, ni repeticiones. Además se ocultan todos los overlays con un fundido y el narrador se calla y desaparece. Si había una repetición en marcha, vuelve al directo. Al pulsarlo otra vez, todo vuelve como estaba (director, repeticiones automáticas, el chat elige, overlays y narrador). Si el programa se cierra o se reinicia mientras conduces, sigue en modo piloto hasta que lo desactives.
+
+**La clave:** cada dirección lleva `?k=` y una clave que está en `config/stream_deck_clave.txt`. Sirve para que nadie más pueda mandar órdenes al programa. Si la borras, se crea una nueva y tienes que volver a copiar las direcciones.
+
+---
+
+## 10. Twitch
+
+### El chat elige coche
+
+1. En el panel **Risan > Twitch**, escribe tu canal (`oscarrisan`) y pulsa Enter. El chat se lee como invitado, sin iniciar sesión.
+2. Marca **El chat elige coche**. Con **Solo suscriptores** marcado (viene así por defecto) solo cuentan los votos de tus suscriptores; los tuyos también cuentan.
+3. Los espectadores escriben `!sigue 50` (o `!follow 50`) con el dorsal del coche.
+
+Cómo funciona la votación:
+
+- El primer voto abre una votación de **40 s**. Cada persona tiene un voto, y si vuelve a votar cuenta el último.
+- El coche ganador se queda **anclado 60 s** en pantalla. Después, el director vuelve a elegir solo. Si mientras tanto has anclado tú otro coche, no se toca tu ancla.
+- Hay **30 s** de pausa antes de la siguiente votación.
+- Las votaciones se ven en el overlay `/votacion.html`.
+
+### Predicciones automáticas
+
+Requisitos: ser **afiliado o partner** de Twitch y crear una vez una aplicación propia, gratuita.
+
+1. Entra en <https://dev.twitch.tv/console/apps>, inicia sesión y pulsa **Register Your Application**.
+2. Rellena **Name** (por ejemplo, *Risan LMU*), **OAuth Redirect URLs** = `http://localhost`, **Category** = *Other* y **Client Type** = **Public**. Pulsa *Create*.
+3. Copia el **Client ID**. En el panel **Risan > Twitch > Predicciones automáticas**, pégalo en *Client ID* y pulsa Enter.
+4. Pulsa **Iniciar sesión en Twitch**. Saldrá un código: pulsa **Abrir twitch.tv para aprobar** y acepta. No escribes tu contraseña en el programa.
+5. Marca **Crear una predicción al empezar cada carrera** y elige la clase.
+
+Al empezar cada carrera (bandera verde) se crea **"¿Quién gana en Hypercar?"** con los 4 primeros de la clase y "Otro piloto". Los votos se cierran a los 5 minutos. Al terminar la carrera se resuelve sola con el ganador; si nadie lo acertó, se cancela y se devuelven los puntos. También puedes lanzarla a mano con **Lanzar predicción ahora**.
+
+---
+
+## 11. Mando en el móvil
+
+1. En el panel **Stream Deck**, marca **OBS, Stream Deck o móvil en otro equipo de casa**.
+2. Pulsa **Copiar** en *Mando en el móvil* y mándate esa dirección al móvil. Es del tipo `http://192.168.x.x:8081/mando.html?k=CLAVE`.
+3. Ábrela con el móvil conectado a la **misma wifi** que el PC. Puedes añadirla a la pantalla de inicio.
+
+Tiene los mismos botones que el Stream Deck, ordenados por grupos, y arriba muestra si estás en directo o en repetición.
+
+---
+
+## 12. Opciones de arranque
+
+Normalmente basta con los iconos del escritorio. Estos comandos son para casos especiales:
+
+| Comando | Qué hace |
+|---|---|
+| `start.bat` | Arranque normal |
+| `start.bat --control-lan` | Igual que la casilla *otro equipo de casa* (ya no hace falta) |
+| `start.bat --check` | Comprueba la instalación sin abrir la ventana |
+| `start_autonomous.bat` | Modo autónomo del autor original, sin ventana |
+
+---
+
+## 13. Problemas frecuentes
+
+| Problema | Qué hacer |
+|---|---|
+| No hay datos en la clasificación | Comprueba que LMU está en una sesión y que [REST] está en verde. Si estás en el menú, pulsa OBSERVAR. |
+| El director no arranca | Mira el panel Autopilotos: espera datos válidos de LMU. Durante una repetición no se puede cambiar. |
+| OBS: "sin conexión" | Comprueba que el servidor WebSocket de OBS está habilitado, y revisa el puerto y la contraseña. |
+| El botón del Stream Deck no hace nada | Comprueba que está marcada la opción *GET en segundo plano* y que la clave es la actual. Si falla de vez en cuando, usa el plugin gratuito *API Ninja* (BarRaider). |
+| No aparece la voz Neural | Ejecuta `instalar_voz_neural.bat` y pulsa *Detectar voces instaladas*. |
+| El overlay no cambia tras actualizar | En OBS, clic derecho sobre la fuente y **Actualizar caché**. |
+| El mapa sale como un círculo | Es el esquema provisional. El trazado real se dibuja solo durante la primera vuelta con coches en pista. |
+| El chat no vota | Comprueba que pone "conectado a #tu_canal" y que está marcado *El chat elige coche*. Usa el dorsal que se ve en la clasificación. |
+| Twitch: "sin conexión" o "sesión caducada" | Revisa internet y pulsa *Iniciar sesión en Twitch* otra vez. Si no usas el programa en 30 días, la sesión caduca. |
+| El móvil o el PC de streaming no cargan nada | Marca la casilla *otro equipo de casa*, y comprueba que los dos equipos están en la misma red. Acepta el cortafuegos de Windows en red privada. |
+
+## Aviso de versión nueva
+
+Al abrir el programa, mira en GitHub si sentry391 ha publicado una versión nueva de pythonLMU. Si la hay, lo verás en la barra de arriba y en el panel **Risan**, con el último cambio y un botón para verlo en GitHub. No descarga ni instala nada: pásale la versión nueva a Claude para adaptarla con todo lo de Risan Apps. También puedes comprobarlo en **Ayuda > Buscar versión nueva de pythonLMU**.

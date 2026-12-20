@@ -1,4 +1,4 @@
-"""Arranca el BroadcastBackend real en modo DEMO (como start_mock.bat) sin ventana."""
+"""Arranca el BroadcastBackend real con datos de prueba (modo interno --mock) sin ventana."""
 import sys, types, os, tempfile, time, json, urllib.request
 SRC = sys.argv[1]
 work = tempfile.mkdtemp(); os.chdir(work); os.environ["LOCALAPPDATA"] = work; os.environ["APPDATA"] = work

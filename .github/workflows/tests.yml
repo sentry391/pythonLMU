@@ -27,7 +27,6 @@ jobs:
         run: |
           set LMU_NO_PAUSE=1
           call start.bat --check || exit /b 1
-          call start_mock.bat --check || exit /b 1
           call start_autonomous.bat --check || exit /b 1
       - name: Run offline tests
         run: python -m pytest -m "not network and not skip_ci" --junitxml=test-results.xml

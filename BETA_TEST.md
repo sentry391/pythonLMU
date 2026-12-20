@@ -7,7 +7,7 @@ Candidato experimental distribuido como código fuente. Mantener la Beta 9 publi
 - Con el director activo, elige Persecución, pulsa el nombre de un piloto y prueba Next best. Auto debe seguir marcado, ambos automatismos deben continuar activos y el botón debe seguir indicando Detener director automático. Comprueba que pueden cambiar el coche y la cámara sin pulsar Auto. Repite al volver de una repetición. Con el director apagado, comprueba que la vista manual se conserva hasta que la liberes.
 - Al final de carrera comprueba CHECKERED en la fase 8 incluso por debajo del 100 %. En la clasificación de OBS comprueba HYPER y el intervalo dorado solo para P1, con algún coche doblado.
 
-- En OBS, actualiza la fuente de clasificación `http://127.0.0.1:8081/standings.html`. Comprueba LIVE en directo, REPLAY en una repetición automática, manual y externa, y LIVE al volver. Durante las transiciones puede aparecer EN ESPERA. Al cerrar el programa con la fuente aún abierta debe aparecer SIN CONEXIÓN. En una ejecución con `start_mock.bat` debe aparecer DEMO.
+- En OBS, actualiza la fuente de clasificación `http://127.0.0.1:8081/standings.html`. Comprueba EN DIRECTO en directo, REPETICIÓN en una repetición automática, manual y externa, y EN DIRECTO al volver. Durante las transiciones puede aparecer EN ESPERA. Al cerrar el programa con la fuente aún abierta debe aparecer SIN CONEXIÓN.
 
 - Con Texto y voz, escuchar una lucha estable y un acercamiento entre otros dos pilotos. Deben oírse los nombres y la categoría. Comprobar que la variación de la diferencia no provoca nuevas lecturas y que un cambio de liderato tiene prioridad.
 - Tras una repetición corta en la misma carrera, comprobar que el progreso conserva la posición de referencia y que las visitas confirmadas a boxes siguen contabilizadas. La duración del liderato y el cálculo de ritmo se miden de nuevo desde el directo. Un cambio de sesión debe borrar el historial anterior.
@@ -31,16 +31,16 @@ Candidato experimental distribuido como código fuente. Mantener la Beta 9 publi
 
 1. Extraer el ZIP en una carpeta nueva. Conservar la versión anterior y sus ajustes. Antes del primer arranque real, copiar `config/settings.json` de la versión anterior a `config/settings.json` de la candidata si se desea importar sus preferencias. No sobrescribir un perfil personal ya existente.
 2. Instalar Python 3.12 de 64 bits si falta. Ejecutar `install.bat` (perfil completo para probar LSTM).
-3. Ejecutar `start.bat --check` y luego `start_mock.bat` para comprobar el arranque.
-4. Abrir LMU, entrar en una sesión y ejecutar `start.bat`. No usar DEMO para recoger datos.
+3. Ejecutar `start.bat --check` para comprobar el arranque (o instalar con doble clic en `INSTALAR_RISAN.bat`).
+4. Abrir LMU, entrar en una sesión y ejecutar `start.bat`.
 
 ## Persistencia y repeticiones inválidas (beta.6)
 
-- En Windows, el perfil real se guarda en `%LOCALAPPDATA%\PythonLMU\settings.json`; DEMO usa `settings-demo.json` y una distribución de ventanas independiente. La primera ejecución real importa solo el archivo local de la instalación actual, sin modificarlo. Si ya existe el perfil personal, este tiene prioridad.
+- En Windows, el perfil real se guarda en `%LOCALAPPDATA%\PythonLMU\settings.json`. La primera ejecución real importa solo el archivo local de la instalación actual, sin modificarlo. Si ya existe el perfil personal, este tiene prioridad.
 - Activar recopilación, aprendizaje adaptativo y director; ajustar Go back, filtros de incidentes y categoría. Cerrar normalmente y reiniciar. Comprobar preferencias y estados efectivos por separado: los procesos esperan datos válidos y directo confirmado. Pulsar OBSERVAR manualmente cuando corresponda.
 - Desactivar cada opción y repetir el reinicio. Comprobar que no se reactiva una preferencia cancelada. El aprendizaje adaptativo depende de la recopilación; detener esta última desactiva ambos. Si el trabajador adaptativo falla, no se reintenta automáticamente en bucle: la preferencia permanece y se puede desactivar/reactivar manualmente.
 - La autorización híbrida, los pilotos fijados, la cámara manual y los favoritos por slot no se restauran. No se restauran pesos aprendidos por el proceso adaptativo.
-- Verificar que DEMO no altera los ajustes del modo real. Cerrar una versión antes de abrir otra: el perfil personal no está diseñado para escrituras concurrentes.
+- Cerrar una versión antes de abrir otra: el perfil personal no está diseñado para escrituras concurrentes.
 - Si aparece un incidente de piloto no identificado o desconectado, debe quedar en el historial pero no iniciar una repetición automática ni una repetición solicitada desde ese incidente. El registro de replay indicará el motivo del descarte. Se comprueba identidad y generación de la sesión a partir de datos recientes, no se garantiza que LMU conserve el vídeo.
 - El botón Vaciar cola elimina las repeticiones pendientes sin abortar la actual ni borrar el historial. La Beta 7 añade un margen de confirmación de entrada de dos segundos, con reintentos limitados y diagnósticos de cancelación.
 - Conservar la Beta 9 para volver atrás si fuera necesario. Cerrar una versión antes de abrir otra porque comparten el perfil personal.
