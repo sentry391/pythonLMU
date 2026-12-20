@@ -86,6 +86,7 @@ function patch(selector, html) {
 
 // Risan Apps - modo piloto: el overlay se oculta con un fundido suave.
 (function () {
+    if (typeof document === "undefined" || typeof location === "undefined") return;  // fuera del navegador (pruebas)
     if (location.pathname === "/" || location.pathname.endsWith("/index.html")) return;
     const root = document.documentElement;
     root.style.transition = "opacity 0.6s ease";
