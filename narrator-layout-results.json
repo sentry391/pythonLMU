@@ -1,0 +1,516 @@
+[
+  {
+    "name": "full-hd",
+    "width": 1920,
+    "height": 1080,
+    "dual": true,
+    "bannerHeight": 199,
+    "storyLines": 1,
+    "elements": {
+      "rank": {
+        "left": 59.6796875,
+        "top": 903.59375,
+        "right": 112.5078125,
+        "bottom": 948.953125,
+        "width": 52.828125,
+        "height": 45.359375
+      },
+      "category": {
+        "left": 59.6796875,
+        "top": 950.234375,
+        "right": 97.4921875,
+        "bottom": 971.609375,
+        "width": 37.8125,
+        "height": 21.375
+      },
+      "name": {
+        "left": 127.8671875,
+        "top": 903.59375,
+        "right": 397.3515625,
+        "bottom": 940.71875,
+        "width": 269.484375,
+        "height": 37.125
+      },
+      "metric": {
+        "left": 931.8046875,
+        "top": 903.59375,
+        "right": 1065.0546875,
+        "bottom": 940.71875,
+        "width": 133.25,
+        "height": 37.125
+      },
+      "headline": {
+        "left": 59.6796875,
+        "top": 982.328125,
+        "right": 1217.7109375,
+        "bottom": 1005.328125,
+        "width": 1158.03125,
+        "height": 23
+      },
+      "story": {
+        "left": 59.6796875,
+        "top": 1005.328125,
+        "right": 1217.7109375,
+        "bottom": 1034.390625,
+        "width": 1158.03125,
+        "height": 29.0625
+      },
+      "secondaryRank": {
+        "left": 1264.7734375,
+        "top": 929.453125,
+        "right": 1288.5546875,
+        "bottom": 949.859375,
+        "width": 23.78125,
+        "height": 20.40625
+      },
+      "secondaryMeta": {
+        "left": 1264.7734375,
+        "top": 951.140625,
+        "right": 1349.0546875,
+        "bottom": 972.515625,
+        "width": 84.28125,
+        "height": 21.375
+      },
+      "secondaryName": {
+        "left": 1361.5234375,
+        "top": 929.453125,
+        "right": 1864.3046875,
+        "bottom": 957.265625,
+        "width": 502.78125,
+        "height": 27.8125
+      },
+      "secondaryMetric": {
+        "left": 1264.7734375,
+        "top": 977.375,
+        "right": 1864.3046875,
+        "bottom": 1017.375,
+        "width": 599.53125,
+        "height": 40
+      }
+    },
+    "failures": []
+  },
+  {
+    "name": "half-hd",
+    "width": 960,
+    "height": 540,
+    "dual": true,
+    "bannerHeight": 103,
+    "storyLines": 1,
+    "elements": {
+      "rank": {
+        "left": 31.84375,
+        "top": 448.765625,
+        "right": 58.265625,
+        "bottom": 471.4375,
+        "width": 26.421875,
+        "height": 22.671875
+      },
+      "category": {
+        "left": 31.84375,
+        "top": 472.078125,
+        "right": 50.75,
+        "bottom": 482.765625,
+        "width": 18.90625,
+        "height": 10.6875
+      },
+      "name": {
+        "left": 65.9375,
+        "top": 448.765625,
+        "right": 200.5625,
+        "bottom": 467.328125,
+        "width": 134.625,
+        "height": 18.5625
+      },
+      "metric": {
+        "left": 466.65625,
+        "top": 448.765625,
+        "right": 533.21875,
+        "bottom": 467.328125,
+        "width": 66.5625,
+        "height": 18.5625
+      },
+      "headline": {
+        "left": 31.84375,
+        "top": 488.609375,
+        "right": 609.546875,
+        "bottom": 499.609375,
+        "width": 577.703125,
+        "height": 11
+      },
+      "story": {
+        "left": 31.84375,
+        "top": 499.609375,
+        "right": 609.546875,
+        "bottom": 514.140625,
+        "width": 577.703125,
+        "height": 14.53125
+      },
+      "secondaryRank": {
+        "left": 633.578125,
+        "top": 461.1875,
+        "right": 645.46875,
+        "bottom": 471.390625,
+        "width": 11.890625,
+        "height": 10.203125
+      },
+      "secondaryMeta": {
+        "left": 633.578125,
+        "top": 472.03125,
+        "right": 675.71875,
+        "bottom": 482.71875,
+        "width": 42.140625,
+        "height": 10.6875
+      },
+      "secondaryName": {
+        "left": 681.953125,
+        "top": 461.1875,
+        "right": 932.15625,
+        "bottom": 475.09375,
+        "width": 250.203125,
+        "height": 13.90625
+      },
+      "secondaryMetric": {
+        "left": 633.578125,
+        "top": 485.140625,
+        "right": 932.15625,
+        "bottom": 506.140625,
+        "width": 298.578125,
+        "height": 21
+      }
+    },
+    "failures": []
+  },
+  {
+    "name": "720p",
+    "width": 1280,
+    "height": 720,
+    "dual": true,
+    "bannerHeight": 133,
+    "storyLines": 1,
+    "elements": {
+      "rank": {
+        "left": 41.109375,
+        "top": 602.375,
+        "right": 76.34375,
+        "bottom": 632.609375,
+        "width": 35.234375,
+        "height": 30.234375
+      },
+      "category": {
+        "left": 41.109375,
+        "top": 633.46875,
+        "right": 66.3125,
+        "bottom": 647.703125,
+        "width": 25.203125,
+        "height": 14.234375
+      },
+      "name": {
+        "left": 86.578125,
+        "top": 602.375,
+        "right": 266.234375,
+        "bottom": 627.125,
+        "width": 179.65625,
+        "height": 24.75
+      },
+      "metric": {
+        "left": 621.71875,
+        "top": 602.375,
+        "right": 710.546875,
+        "bottom": 627.125,
+        "width": 88.828125,
+        "height": 24.75
+      },
+      "headline": {
+        "left": 41.109375,
+        "top": 655.171875,
+        "right": 812.28125,
+        "bottom": 670.171875,
+        "width": 771.171875,
+        "height": 15
+      },
+      "story": {
+        "left": 41.109375,
+        "top": 670.171875,
+        "right": 812.28125,
+        "bottom": 689.546875,
+        "width": 771.171875,
+        "height": 19.375
+      },
+      "secondaryRank": {
+        "left": 844,
+        "top": 617.609375,
+        "right": 859.84375,
+        "bottom": 631.203125,
+        "width": 15.84375,
+        "height": 13.59375
+      },
+      "secondaryMeta": {
+        "left": 844,
+        "top": 632.0625,
+        "right": 900.171875,
+        "bottom": 646.296875,
+        "width": 56.171875,
+        "height": 14.234375
+      },
+      "secondaryName": {
+        "left": 908.484375,
+        "top": 617.609375,
+        "right": 1242.875,
+        "bottom": 636.15625,
+        "width": 334.390625,
+        "height": 18.546875
+      },
+      "secondaryMetric": {
+        "left": 844,
+        "top": 649.53125,
+        "right": 1242.875,
+        "bottom": 676.53125,
+        "width": 398.875,
+        "height": 27
+      }
+    },
+    "failures": []
+  },
+  {
+    "name": "small-no-secondary",
+    "width": 640,
+    "height": 360,
+    "dual": false,
+    "bannerHeight": 67,
+    "storyLines": 1,
+    "elements": {
+      "rank": {
+        "left": 22.5546875,
+        "top": 301.1875,
+        "right": 40.1640625,
+        "bottom": 316.3125,
+        "width": 17.609375,
+        "height": 15.125
+      },
+      "category": {
+        "left": 22.5546875,
+        "top": 316.734375,
+        "right": 35.1484375,
+        "bottom": 323.859375,
+        "width": 12.59375,
+        "height": 7.125
+      },
+      "name": {
+        "left": 49.1171875,
+        "top": 301.1875,
+        "right": 138.9453125,
+        "bottom": 313.5625,
+        "width": 89.828125,
+        "height": 12.375
+      },
+      "metric": {
+        "left": 526.2109375,
+        "top": 301.1875,
+        "right": 570.6328125,
+        "bottom": 313.5625,
+        "width": 44.421875,
+        "height": 12.375
+      },
+      "headline": {
+        "left": 22.5546875,
+        "top": 328.078125,
+        "right": 621.4453125,
+        "bottom": 335.078125,
+        "width": 598.890625,
+        "height": 7
+      },
+      "story": {
+        "left": 22.5546875,
+        "top": 335.078125,
+        "right": 621.4453125,
+        "bottom": 344.765625,
+        "width": 598.890625,
+        "height": 9.6875
+      }
+    },
+    "failures": []
+  },
+  {
+    "name": "long-category-and-story",
+    "width": 960,
+    "height": 540,
+    "dual": true,
+    "bannerHeight": 130,
+    "storyLines": 2,
+    "elements": {
+      "rank": {
+        "left": 65.4375,
+        "top": 424.203125,
+        "right": 97.125,
+        "bottom": 451.40625,
+        "width": 31.6875,
+        "height": 27.203125
+      },
+      "category": {
+        "left": 65.4375,
+        "top": 452.046875,
+        "right": 135.390625,
+        "bottom": 464.859375,
+        "width": 69.953125,
+        "height": 12.8125
+      },
+      "name": {
+        "left": 143.0625,
+        "top": 424.203125,
+        "right": 302.859375,
+        "bottom": 446.46875,
+        "width": 159.796875,
+        "height": 22.265625
+      },
+      "metric": {
+        "left": 519.515625,
+        "top": 424.203125,
+        "right": 599.46875,
+        "bottom": 446.46875,
+        "width": 79.953125,
+        "height": 22.265625
+      },
+      "headline": {
+        "left": 65.4375,
+        "top": 470.703125,
+        "right": 599.46875,
+        "bottom": 484.703125,
+        "width": 534.03125,
+        "height": 14
+      },
+      "story": {
+        "left": 65.4375,
+        "top": 484.703125,
+        "right": 599.46875,
+        "bottom": 519.578125,
+        "width": 534.03125,
+        "height": 34.875
+      },
+      "secondaryRank": {
+        "left": 623.5,
+        "top": 437.625,
+        "right": 637.765625,
+        "bottom": 449.859375,
+        "width": 14.265625,
+        "height": 12.234375
+      },
+      "secondaryMeta": {
+        "left": 623.5,
+        "top": 450.5,
+        "right": 674.046875,
+        "bottom": 463.3125,
+        "width": 50.546875,
+        "height": 12.8125
+      },
+      "secondaryName": {
+        "left": 680.28125,
+        "top": 437.625,
+        "right": 898.5625,
+        "bottom": 454.3125,
+        "width": 218.28125,
+        "height": 16.6875
+      },
+      "secondaryMetric": {
+        "left": 623.5,
+        "top": 465.734375,
+        "right": 898.5625,
+        "bottom": 489.734375,
+        "width": 275.0625,
+        "height": 24
+      }
+    },
+    "failures": []
+  },
+  {
+    "name": "record-without-extra-text",
+    "width": 960,
+    "height": 540,
+    "dual": true,
+    "bannerHeight": 103,
+    "storyLines": 0,
+    "elements": {
+      "rank": {
+        "left": 31.84375,
+        "top": 448.765625,
+        "right": 58.265625,
+        "bottom": 471.4375,
+        "width": 26.421875,
+        "height": 22.671875
+      },
+      "category": {
+        "left": 31.84375,
+        "top": 472.078125,
+        "right": 50.75,
+        "bottom": 482.765625,
+        "width": 18.90625,
+        "height": 10.6875
+      },
+      "name": {
+        "left": 65.9375,
+        "top": 448.765625,
+        "right": 200.5625,
+        "bottom": 467.328125,
+        "width": 134.625,
+        "height": 18.5625
+      },
+      "metric": {
+        "left": 466.65625,
+        "top": 448.765625,
+        "right": 533.21875,
+        "bottom": 467.328125,
+        "width": 66.5625,
+        "height": 18.5625
+      },
+      "headline": {
+        "left": 31.84375,
+        "top": 488.609375,
+        "right": 609.546875,
+        "bottom": 499.609375,
+        "width": 577.703125,
+        "height": 11
+      },
+      "story": {
+        "left": 31.84375,
+        "top": 499.609375,
+        "right": 609.546875,
+        "bottom": 499.609375,
+        "width": 577.703125,
+        "height": 0
+      },
+      "secondaryRank": {
+        "left": 633.578125,
+        "top": 461.1875,
+        "right": 645.46875,
+        "bottom": 471.390625,
+        "width": 11.890625,
+        "height": 10.203125
+      },
+      "secondaryMeta": {
+        "left": 633.578125,
+        "top": 472.03125,
+        "right": 675.71875,
+        "bottom": 482.71875,
+        "width": 42.140625,
+        "height": 10.6875
+      },
+      "secondaryName": {
+        "left": 681.953125,
+        "top": 461.1875,
+        "right": 932.15625,
+        "bottom": 475.09375,
+        "width": 250.203125,
+        "height": 13.90625
+      },
+      "secondaryMetric": {
+        "left": 633.578125,
+        "top": 485.140625,
+        "right": 932.15625,
+        "bottom": 506.140625,
+        "width": 298.578125,
+        "height": 21
+      }
+    },
+    "failures": []
+  }
+]

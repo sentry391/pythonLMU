@@ -397,3 +397,9 @@ body.map { align-items: flex-start; }
 .vote-panel { width: 380px; padding: 0; overflow: hidden; transition: opacity .4s ease; }
 .vote-panel.hidden { opacity: 0; }
 .vote-cmd { font-family: var(--r-mono); color: var(--r-gold); }
+
+/* Estado de la emision (data-state, como en pythonLMU) */
+.live-tag[data-state="replay"] { background: #ffc23a; color: #1a1200; }
+.live-tag[data-state="replay"]::before { background: #1a1200; animation: none; }
+.live-tag[data-state="waiting"], .live-tag[data-state="offline"], .live-tag[data-state="demo"] { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
+.live-tag[data-state="waiting"]::before, .live-tag[data-state="offline"]::before, .live-tag[data-state="demo"]::before { background: #94a3b8; animation: none; }
