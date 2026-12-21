@@ -44,3 +44,8 @@ dist/
 *.egg-info/
 .env
 .env.*
+
+# Datos de cada instalación (Risan Apps): nunca al repositorio ni al ZIP
+config/stream_deck_clave.txt
+config/campeonato.json
+narrator-layout-results.json
