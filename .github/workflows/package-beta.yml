@@ -38,7 +38,7 @@ jobs:
           foreach ($path in $paths) {
             if (!(Test-Path $path)) { throw "Missing distribution path: $path" }
           }
-          git archive --format=zip --prefix="$name/" --output="$name.zip" HEAD -- $paths
+          git archive --format=zip --prefix="$name/" --output="$name.zip" HEAD -- $paths ':(exclude)config/stream_deck_clave.txt' ':(exclude)config/campeonato.json'
           if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
           $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $name.zip" | Set-Content "$name.zip.sha256" -Encoding ascii
