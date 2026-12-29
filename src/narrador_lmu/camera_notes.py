@@ -17,8 +17,8 @@ def camera_notes(car, group, active, memory, pace, pits, summaries):
         if event['kind'] == 'pace':
             value = gap_text(event['value'])
             yield (('pace', identity(rival)),
-                   (f'{name} ha sido más rápido que {other} en las tres últimas vueltas. La diferencia mediana es de {value} por vuelta.',
-                    f'Tres vueltas seguidas en las que {name} mejora el ritmo de {other}. La mediana de la diferencia es de {value}.'),
+                   (f'{name} ha rodado más rápido que {other} en las tres últimas vueltas. La mediana de la ventaja es de {value} por vuelta.',
+                    f'{name} ha marcado mejor tiempo que {other} tres vueltas seguidas. La diferencia mediana es de {value}.'),
                    f'{name} has been quicker than {other} over the last three laps. The median advantage is {value} per lap.')
         elif event['kind'] == 'closing' and event['value'] >= .75:
             delta, gap = gap_text(event['value']), gap_text(event['gap'])
@@ -30,7 +30,7 @@ def camera_notes(car, group, active, memory, pace, pits, summaries):
     if gain:
         yield (('gain', gain['initial'], rank),
                (f'Desde que seguimos la carrera, {name} ha pasado del puesto {gain["initial"]} al {rank} en {cls}.',
-                f'{name} ha ganado {gain["gain"]} posiciones desde que empezamos a seguirle. Ahora ocupa la plaza {rank} de {cls}.'),
+                f'{name} ha ganado {gain["gain"]} posiciones desde el inicio del seguimiento. Ahora ocupa la plaza {rank} de {cls}.'),
                f'Since we started tracking the race, {name} has moved from position {gain["initial"]} to position {rank} in {cls}.')
     for event in pits:
         if event['subject'] is car and event['kind'] == 'stint' and event['laps'] >= 3:
@@ -61,7 +61,7 @@ def camera_notes(car, group, active, memory, pace, pits, summaries):
     if rank == 1:
         yield (('margin', identity(rival)),
                (f'{name} lidera {cls} con {value} de ventaja sobre {other}.',
-                f'Así está la cabeza de {cls}. Primero, {name}. A {value} rueda {other}.'),
+                f'Así está la cabeza de {cls}. Lidera {name} y a {value} rueda {other}.'),
                f'{name} leads {cls} by {value} over {other}.')
     else:
         yield (('target', identity(rival)),

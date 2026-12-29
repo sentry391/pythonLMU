@@ -142,3 +142,16 @@ class CameraTests(unittest.TestCase):
         self.assertEqual(service.get_focused_car().slot_id, 1)
         service._readiness.ready = lambda now: False
         self.assertIsNone(service.get_focused_car())
+
+    def test_pace_requires_three_confirmed_laps_and_no_repeat(self):
+        for t in range(0, 301, 3):
+            rows = board(3, 10)
+            for i, car in enumerate(rows):
+                car.update(lapsCompleted=10+t//60, lastLapTime=60.6 if i == 2 else 60.0)
+            sent = self.voice.observe(LIVE, self.frame(t, rows))
+            self.assertEqual(sent, t == 243)
+            if sent:
+                self.wait_done(1)
+        spoken = self.engine.speak.call_args.args[0]
+        self.assertIn('Luis ha rodado más rápido que Eva', spoken)
+        self.assertIn('600 milisegundos', spoken)
