@@ -80,7 +80,19 @@ class CameraTests(unittest.TestCase):
         self.wait_done(1)
         for t in range(51, 93, 3):
             self.assertFalse(self.voice.observe(LIVE, self.frame(t, board(2))))
-        self.assertTrue(self.voice.observe(LIVE, self.frame(93, board(2))))
+        # A change of car should not make a string of gap announcements.
+        self.assertFalse(self.voice.observe(LIVE, self.frame(93, board(2))))
+
+    def test_intervals_are_spaced_and_wording_rotates_across_cars(self):
+        for t in range(0, 196, 3):
+            rows = board(3 if t <= 45 else 1, 3.5)
+            rows[1]['timeBehindNext'] = 2.5
+            sent = self.voice.observe(LIVE, self.frame(t, rows))
+            self.assertEqual(sent, t in (45, 195))
+            if sent:
+                self.wait_done(1 if t == 45 else 2)
+        self.assertIn('Luis rueda', self.engine.speak.call_args_list[0].args[0])
+        self.assertIn('referencia para Iván', self.engine.speak.call_args_list[1].args[0])
 
     def test_ambiguous_focus_yellow_and_finish_do_not_generate_notes(self):
         rows = board(3)
