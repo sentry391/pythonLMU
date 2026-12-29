@@ -919,9 +919,8 @@ class BroadcastBackend:
             st.incidents = [row for row in self._incidents
                             if self._mock or row.replay_generation == self._incident_generation]
         st.pinned = self.pinned_car.get_pinned_info()
-        focused = self.client.last_focused_slot_id
-        st.focused_slot = focused if focused is not None else -1
-        st.focused_driver = self.focused_driver_name
+        st.focused_slot = st.focused.slot_id if st.focused is not None else -1
+        st.focused_driver = st.focused.driver_name if st.focused is not None else ""
         st.last_status = self.last_status
         if manual_status.startswith('Replay pendiente:'):
             st.last_status = manual_status
@@ -1159,6 +1158,8 @@ class BroadcastBackend:
                     "speed": focused.speed,
                     "pitting": bool(getattr(focused, "pitting", False)),
                 })
+            else:
+                self.overlay_server.update_focused_car({})
             with self._incidents_lock:
                 incidents = [i for i in self._incidents
                              if self._mock or i.replay_generation == self._incident_generation]

@@ -1,0 +1,105 @@
+"""Optional race commentary from facts already verified by the sporting trackers."""
+from .pace_news import PaceNews
+from .secondary_news import class_gap, gap_text
+from .sporting_memory import identity
+
+
+def camera_notes(car, group, active, memory, pace, pits, summaries):
+    """Stable fact keys deliberately omit continuously changing intervals."""
+    if not PaceNews.eligible(car, active):
+        return
+    name, cls, rank = car['name'], car['cls'], car['rank']
+    for event in pace:
+        if event['subject'] is not car:
+            continue
+        rival = event['rival']
+        other = rival['name']
+        if event['kind'] == 'pace':
+            value = gap_text(event['value'])
+            yield (('pace', identity(rival)),
+                   f'En las tres últimas vueltas, {name} ha sido más rápido que {other}. La diferencia mediana es de {value} por vuelta.',
+                   f'{name} has been quicker than {other} over the last three laps. The median advantage is {value} per lap.')
+        elif event['kind'] == 'closing' and event['value'] >= .75:
+            delta, gap = gap_text(event['value']), gap_text(event['gap'])
+            yield (('closing', identity(rival)),
+                   f'{name} le ha recortado {delta} a {other} en {event["seconds"]} segundos. Ahora les separan {gap}.',
+                   f'{name} has gained {delta} on {other} in {event["seconds"]} seconds. The gap is now {gap}.')
+    gain = memory.get(identity(car))
+    if gain:
+        yield (('gain', gain['initial'], rank),
+               f'Desde que seguimos la carrera, {name} ha pasado del puesto {gain["initial"]} al {rank} en {cls}.',
+               f'Since we started tracking the race, {name} has moved from position {gain["initial"]} to position {rank} in {cls}.')
+    for event in pits:
+        if event['subject'] is car and event['kind'] == 'stint' and event['laps'] >= 3:
+            laps = event['laps']
+            yield (('stint', laps // 5),
+                   f'{name} lleva {laps} vueltas completas desde su última salida de boxes. Marcha en la posición {rank} de {cls}.',
+                   f'{name} has completed {laps} full laps since leaving the pits and runs in position {rank} in {cls}.')
+    for event in summaries:
+        if event['subject'] is car and event['kind'] == 'lead_tenure' and event['value'] >= 120:
+            minutes = event['value'] // 60
+            yield (('lead', minutes // 5),
+                   f'{name} lleva al menos {minutes} minutos al frente de {cls}.',
+                   f'{name} has led {cls} for at least {minutes} minutes.')
+    if len(group) < 2:
+        return
+    # Compare only adjacent class rivals with a validated same-lap interval.
+    front, rear = group[:2] if rank == 1 else group[rank-2:rank]
+    rival = rear if rank == 1 else front
+    if not PaceNews.eligible(rival, active):
+        return
+    gap = class_gap(front, rear)
+    if gap is None or not 1.2 < gap <= 6:
+        return
+    value = gap_text(gap)
+    other = rival['name']
+    if rank == 1:
+        yield (('margin', identity(rival)),
+               f'{name} lidera {cls} con {value} de ventaja sobre {other}.',
+               f'{name} leads {cls} by {value} over {other}.')
+    else:
+        yield (('target', identity(rival)),
+               f'Por delante de {name}, a {value}, está {other}, que ocupa la posición {rank-1} de {cls}.',
+               f'{other} is {value} ahead of {name} in position {rank-1} in {cls}.')
+
+
+class QuietCommentary:
+    """A pause permits a new fact. No periodic announcement or backlog."""
+    MIN_QUIET = 45
+    DRIVER_BREAK = 120
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.last = {}
+        self.facts = set()
+        self.shot = self.sample = self.session = None
+
+    def observe(self, session, data):
+        if session != self.session:
+            self.reset()
+            self.session = session
+        shot, sample = data.get('_shot'), data.get('_sample')
+        stable = (shot is not None and shot == self.shot and sample is not None
+                  and self.sample is not None and 0 < sample - self.sample <= 6)
+        self.shot, self.sample = shot, sample
+        return stable
+
+    def offer(self, data, queue, now, render):
+        notes = data.get('_notes')
+        if not notes or queue.quiet_seconds() < self.MIN_QUIET:
+            return False
+        if now - self.last.get(self.shot, -1e9) < self.DRIVER_BREAK:
+            return False
+        for fact, es, en in notes:
+            key = (self.shot, fact)
+            if key in self.facts:
+                continue
+            line = en if data.get('lang') == 'en' else es
+            if queue.submit('camera-' + repr(key), render(line), priority=15, ttl=5):
+                self.last[self.shot] = now
+                self.facts.add(key)
+                return True
+            return False
+        return False

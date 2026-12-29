@@ -25,6 +25,7 @@ class VoiceQueue:
         self._condition = threading.Condition()
         self._pending = []
         self._seen = {}
+        self._quiet_since = self.clock()
         self._active = None
         self._cancel = None
         self._closed = False
@@ -109,7 +110,14 @@ class VoiceQueue:
                     metrics = getattr(self.engine, "metrics", None)
                     if isinstance(metrics, dict):
                         self._last_finished.update(metrics)
+                    self._quiet_since = self.clock()
                     self._active = self._cancel = None
+
+    def quiet_seconds(self):
+        with self._condition:
+            if self._closed or self._active or self._pending:
+                return 0
+            return self.clock() - self._quiet_since
 
     def retain_pending(self, key):
         """Keep only the current editorial story; do not interrupt active speech."""
@@ -127,6 +135,7 @@ class VoiceQueue:
     def clear(self, preserve_active_key=None, preserve_confirmed=False):
         """Discard queued items; retain only verified event keys within the same session."""
         with self._condition:
+            self._quiet_since = self.clock()
             self._pending.clear()
             if preserve_confirmed:
                 now = self.clock()
