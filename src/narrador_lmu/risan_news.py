@@ -59,7 +59,11 @@ class RisanNews:
             self.current = None
         if not self.current or data.get('title') in KEEP or data.get('status') not in ('live', None):
             return data
-        return dict(data, secondary=None, ve='—', **self.current[1])
+        headline = self.current[1]
+        if (headline['title'] != 'CAMBIO METEOROLÓGICO' and data.get('focus_slot') is not None
+                and headline.get('_subject_slot') != data['focus_slot']):
+            return data
+        return dict(data, secondary=None, ve='—', fuel='—', **headline)
 
     # ------------------------------------------------------------ lluvia
     def _rain(self, session, now):
@@ -107,18 +111,21 @@ class RisanNews:
             group = sorted(group, key=lambda c: c.get('position') if _num(c.get('position')) else 999)
             for rank, c in enumerate(group, 1):
                 slot = c.get('slotId')
-                pit = bool(c.get('pitting')) and not c.get('inGarageStall') and not c.get('disconnected')
+                if c.get('inGarageStall') or c.get('disconnected') or c.get('suspended'):
+                    self.pitting.pop(slot, None)
+                    continue
+                pit = bool(c.get('pitting'))
                 was = self.pitting.get(slot)
                 self.pitting[slot] = pit
                 if was is None or pit == was or rank > self.top or news is not None:
                     continue
                 name = _clean(c.get('driverName'))
                 if pit:
-                    news = dict(title='PARADA EN BOXES', story=f'{name}, P{rank} de {cls}, entra en boxes.',
+                    news = dict(_subject_slot=slot, title='PARADA EN BOXES', story=f'{name}, P{rank} de {cls}, entra en boxes.',
                                 name=name, category=_clean(cls), rank=f'P{rank}',
                                 vehicle=_clean(c.get('vehicleName')), metric='BOXES', detail='Entrada en boxes')
                 else:
-                    news = dict(title='SALIDA DE BOXES', story=f'{name} sale de boxes y es P{rank} de {cls}.',
+                    news = dict(_subject_slot=slot, title='SALIDA DE BOXES', story=f'{name} sale de boxes y es P{rank} de {cls}.',
                                 name=name, category=_clean(cls), rank=f'P{rank}',
                                 vehicle=_clean(c.get('vehicleName')), metric='EN PISTA', detail='Salida de boxes')
         return news

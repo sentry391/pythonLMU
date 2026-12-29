@@ -33,11 +33,9 @@ Si el puerto 8765 está ocupado o no se puede iniciar el servicio, el panel
 muestra el error. Cierra el servicio que ocupa el puerto y pulsa Restablecer
 narrador antes de volver a activarlo. No arranques simultáneamente ambas variantes.
 
-En la beta 10, al elegir una nueva lucha de carrera, el narrador favorece al piloto enfocado
-si participa en un duelo de tendencia y prioridad deportiva comparables y la diferencia no supera en más de
-0,30 s a la de la alternativa. La preferencia se aplica tanto al perseguidor como al
-piloto que defiende la posición. Se respetan la rotación, el tiempo de lectura y
-la prioridad de los incidentes y cambios de posición. El narrador no mueve la cámara.
+En directo, un cambio de cámara confirmado da paso al nuevo piloto aunque
+el tiempo de lectura de la lucha anterior no se haya agotado. Las frases
+ya iniciadas pueden terminar. El narrador no mueve la cámara.
 
 ## Luchas y regreso al directo
 
@@ -50,3 +48,22 @@ Una repetición confirmada puede conservar hasta dos minutos los puestos inicial
 El progreso compara posiciones observadas. No implica que se haya visto un adelantamiento. Se vuelven a medir el ritmo, el tiempo en cabeza y las diferencias. Los movimientos de entrada y salida de boxes requieren observaciones nuevas.
 
 La Beta 10 es candidata experimental a pruebas reales. Conserva la Beta 9 publicada para volver atrás y no ejecutes ambas simultáneamente. La voz y el aspecto de OBS deben comprobarse en una retransmisión real.
+
+
+### Cámara y pausas del narrador integrado
+
+El panel principal sigue al coche que LMU identifica de forma inequívoca en
+la clasificación. La última orden del director puede preceder a la imagen.
+El narrador comprueba el foco en cada lectura de su fuente de datos. El panel
+secundario puede mostrar otra noticia, identificada con «Además». Se mantienen
+los avisos generales, las incidencias, los cambios de líder y los mejores
+tiempos de categoría. Las noticias de otro piloto ajeno a la acción enfocada
+llevan un aviso de cambio de contexto. Las repeticiones usan su propia fuente.
+
+En carrera con bandera verde se permiten comentarios breves de ritmo, progreso,
+relevos, liderato o diferencias de categoría tras al menos 45 segundos sin voz.
+Se necesitan dos lecturas consecutivas con el mismo foco y tiempo en avance.
+Los comentarios adicionales del mismo piloto se separan al menos dos minutos.
+Las noticias deportivas tienen prioridad y no se fuerza una frase periódica.
+El historial del narrador guarda `focus`, `focus_slot` y `scope` para contrastar
+la cámara comunicada por LMU con cada noticia.

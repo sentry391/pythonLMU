@@ -5,6 +5,8 @@ import math
 import re
 import time
 
+from .camera_notes import QuietCommentary
+
 
 # Match the exact visual lap format and explicit time units, not arbitrary
 # decimal numbers, car identifiers or the session clock.
@@ -143,7 +145,7 @@ def _duel_announcement(data):
     if title != data.get('title') or not isinstance(token, str) or type(rank) is not int or rank < 1:
         return None
     names = []
-    for value in (ahead, data.get('name')):
+    for value in (ahead, data.get('_chaser') or data.get('name')):
         if not isinstance(value, str):
             return None
         name = _speech_name(value, value)
@@ -172,6 +174,7 @@ class VoiceEditorial:
     PAIR_INTERVAL = 120.0
 
     def __init__(self, queue, *, clock=time.monotonic):
+        self.quiet = QuietCommentary()
         self.queue = queue
         self._clock = clock
         self._session = None
@@ -231,6 +234,16 @@ class VoiceEditorial:
             self.queue.retain_pending(None)
             return False
         title = data.get('title')
+        stable = self.quiet.observe(self.live_identity, data) if self.live_identity is not None else False
+
+        def add_context():
+            if not stable or status != 'live' or data.get('scope') != 'focus':
+                return False
+            def render(line):
+                line = re.sub(r'#\d+\b', '', line)
+                return spoken_story(line, data.get('lang', 'es'))
+            return self.quiet.offer(data, self.queue, self._clock(), render)
+
         duel = _duel_announcement(data) if self.live_identity is not None else None
         if duel:
             token, message = duel
@@ -239,9 +252,9 @@ class VoiceEditorial:
             now = self._clock()
             self._duels = {k:v for k,v in self._duels.items() if v > now}
             if token in self._duels:
-                # A continuous battle stays silent even beyond two minutes.
+                # Do not repeat the same headline. A fresh fact may still qualify.
                 self._duels[token] = now + self.PAIR_INTERVAL
-                return False
+                return add_context()
             if now < self._next_duel:
                 return False
             accepted = self.queue.submit(key, _say(message, data), priority=25, ttl=6)
@@ -256,10 +269,12 @@ class VoiceEditorial:
             # Do not vocalize constantly changing generic telemetry.
             if priority is None:
                 self.queue.retain_pending(None)
-                return False
+                return title == 'SITUACIÓN DE CARRERA' and add_context()
         signature = (status, title, data.get('name'), data.get('category'),
                      data.get('incident_id'), data.get('metric'), data.get('replay_kind'),
                      data.get('incident_event_time'))
+        if title in ('CAMBIO DE POSICIÓN', 'CAMBIO DE LIDERATO') and data.get('_change_at') is not None:
+            signature += (data['_change_at'],)
         if status == 'replay' and incident is not None:
             signature = (status, incident)
         key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode('utf-8')).hexdigest()
@@ -288,7 +303,10 @@ class VoiceEditorial:
                 text = f'Accidente de {name}.'
         confirmed = self.live_identity is not None and (incident is not None or
                     (status == 'live' and title in TIMED_TITLES))
-        accepted = self.queue.submit(key, _say(_speech_name(text, data.get('name')), data),
+        line = _say(_speech_name(text, data.get('name')), data)
+        if data.get('scope') == 'elsewhere':
+            line = ('Elsewhere on track. ' if data.get('lang') == 'en' else 'En otro punto del circuito. ') + line
+        accepted = self.queue.submit(key, line,
                                      priority=priority, ttl=12, confirmed=confirmed)
         if generic and accepted:
             self._generic_handled = True
