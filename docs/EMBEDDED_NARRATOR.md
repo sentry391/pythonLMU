@@ -64,6 +64,8 @@ En carrera con bandera verde se permiten comentarios breves de ritmo, progreso,
 relevos, liderato o diferencias de categoría tras al menos 45 segundos sin voz.
 Se necesitan dos lecturas consecutivas con el mismo foco y tiempo en avance.
 Los comentarios adicionales del mismo piloto se separan al menos dos minutos.
-Las noticias deportivas tienen prioridad y no se fuerza una frase periódica.
+Entre dos comentarios adicionales de diferencia estable pasan al menos 150
+segundos, aunque cambie la cámara. Las noticias deportivas tienen prioridad
+y no se fuerza una frase periódica.
 El historial del narrador guarda `focus`, `focus_slot` y `scope` para contrastar
 la cámara comunicada por LMU con cada noticia.
