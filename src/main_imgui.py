@@ -506,7 +506,7 @@ class BroadcastBackend:
         if not self._mock:
             # Default on for new/existing profiles, unless explicitly disabled.
             self._safe(lambda: self.embedded_narrator.start(
-                self.narrator_feed,
+                getattr(self, "narrator_feed", self.overlay_server.narrator_provider),
                 enabled=self.settings.get("narrator_requested", True) is not False),
                 "EmbeddedNarrator")
 
@@ -584,7 +584,7 @@ class BroadcastBackend:
         if self._mock:
             return False
         accepted = self.embedded_narrator.request_enabled(
-            self.narrator_feed, bool(enabled))
+            getattr(self, "narrator_feed", self.overlay_server.narrator_provider), bool(enabled))
         if accepted:
             self.settings.set("narrator_requested", bool(enabled))
             self._schedule_settings_save()
