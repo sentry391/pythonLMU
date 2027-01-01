@@ -23,10 +23,10 @@ CAR_FIELDS = {
     "penalties": "penalties", "frontCompound": "tire_compound_name_front",
     "rearCompound": "tire_compound_name_rear", "tyreCompound": "actual_tyre_compound",
     "frontWear": "tire_wear_front", "rearWear": "tire_wear_rear",
-    "lapDistance": "lap_distance",
+    "lapDistance": "lap_distance", "pitState": "pit_status",
 }
 SESSION_FIELDS = {
-    "remaining": "time_remaining_in_game_phase", "endEventTime": "end_event_time",
+    "maxTime": "max_time", "remaining": "time_remaining_in_game_phase", "endEventTime": "end_event_time",
     "numberOfVehicles": "number_of_vehicles", "trackLength": "lap_distance",
 }
 
@@ -81,6 +81,8 @@ def make_narrator_provider(race_data, live_allowed, replay_snapshot=None, incide
                        vehicleName=r.vehicle_name, focus=r.is_focused is True,
                        hasFocus=r.has_focus is True)
             car.update(optional_fields(r, CAR_FIELDS))
+            if getattr(r, "forced_pit_stop", False) is True:
+                car["forcedPitStop"] = True
             v = r.ve_fraction
             if (r.ve_available and isinstance(v, (int, float))
                     and not isinstance(v, bool) and math.isfinite(v) and 0 <= v <= 1):

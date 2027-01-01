@@ -20,12 +20,12 @@ from .pace_news import PaceNews
 from .camera_notes import camera_notes
 from .session_commentary import Note, SessionCommentary, neutralisation
 from .weather_news import WeatherNews
+from .strategy_weather import WeatherStrategy
 from .pit_news import PitNews
 from .driver_status import terminal_status
 from .bridge import BridgeUnavailable, read_bridge, decode_snapshot
 from .replay_memory import ReplayMemory
 from .incident_news import IncidentNews, IncidentConsequences, collision_cars, collision_text
-from .risan_news import RisanNews
 from .idioma import localize
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 
@@ -377,6 +377,9 @@ def build_story(session, standings, director=None):
     if on_air and (race or timed):
         running = neutralisation(session) == 'green'
         report = director.weather.observe(session, running)
+        analysis = director.strategy.observe(session, cars, camera, active, running, report,
+                                             director.energy if camera is subject and green else None)
+        data['_commentary'] = analysis + data['_commentary']
         if report:
             data['weather'] = report
         if running:
@@ -449,6 +452,7 @@ class StoryDirector:
         self.pits = PitNews()
         self.commentary = SessionCommentary()
         self.weather = WeatherNews()
+        self.strategy = WeatherStrategy()
         self.reset()
 
     def reset(self):
@@ -462,6 +466,7 @@ class StoryDirector:
         self.pits.reset()
         self.commentary.reset()
         self.weather.reset()
+        self.strategy.reset()
         self.editorial_key = self.editorial_clock = self.editorial_current = None
         self.editorial_since = None
         self.editorial_seen = {}
@@ -802,8 +807,14 @@ class NarratorDiagnostics:
         secondary = data.get('secondary')
         secondary = {k: secondary[k] for k in ('title','name','category','rank','metric','detail') if k in secondary} if isinstance(secondary, dict) else None
         weather = data.get('weather') or {}
+        forecast = weather.get('forecast') or {}
+        affected = weather.get('tyres', ())
+        if affected:
+            weather = dict(weather, tyres=affected[:3], tyreCount=len(affected))
         # Coarse buckets avoid a disk write for every oscillation of a sensor.
-        weather_key = (weather.get('rain'), weather.get('wetnessTrend'), weather.get('trackTrend'),
+        weather_key = (forecast.get('point'), forecast.get('chance'), forecast.get('minutes'),
+                       tuple((t['kind'], t['slot']) for t in affected[:3]), len(affected),
+                       weather.get('rain'), weather.get('wetnessTrend'), weather.get('trackTrend'),
                        *(round(weather[k]/step) if k in weather else None
                          for k, step in (('wetness', 5), ('air', 2), ('track', 2), ('wind', 5))))
         signature = (weather_key,) + tuple(data.get(k) for k in ('focus_slot', 'focus', 'scope', 'status', 'title', 'name', 'category', 'rank', 'incident_id', 'incident_event_time', 'reason', 'replay_kind', 'replay_driver', 'metric', 'story')) + (tuple(sorted(secondary.items())) if secondary else None,)
@@ -878,7 +889,6 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
     bridge_identity = None
     incident_news = IncidentNews()
     consequences = IncidentConsequences()
-    risan_news = RisanNews()
     if diagnostics is None and provider is not None:
         diagnostics = NarratorDiagnostics(SETTINGS.parent / 'logs' / 'narrator_diagnostics.json')
     while not stop.is_set():
@@ -989,7 +999,6 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                                     detail='Clasificación de categoría', secondary=None,
                                     story=f'{name} ha pasado de P{before} a P{after} de {key[2]} desde el incidente registrado.')
                         consequences.mark_shown(key, session['currentEventTime'], after)
-                    data = risan_news.apply(data, session, cars, director.weather)
             else:
                 data=build_story(fetch('sessioninfo'),fetch('standings'),director)
             mark_scope(data)

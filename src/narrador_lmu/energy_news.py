@@ -1,7 +1,7 @@
 """Conservative VE estimates from sampled completed laps, with no simulator writes."""
 import math
 from collections import deque
-from statistics import median
+from .risan_news import recent_consumption
 from .resources import resource_fraction
 
 
@@ -50,7 +50,8 @@ class EnergyNews:
                 if (old is None or lap < old['lap'] or lap > old['lap']+1
                         or ve > old['ve']+.002 or (not advancing and lap != old['lap'])):
                     old = {'lap': lap, 've': ve, 'boundary': None,
-                           'samples': deque(maxlen=3), 'reported': False}
+                           'samples': deque(maxlen=3), 'lap_times': deque(maxlen=3),
+                           'reported': False}
                     self.tracks[ident] = old
                 elif advancing:
                     if lap == old['lap']+1:
@@ -58,13 +59,18 @@ class EnergyNews:
                             consumed = old['boundary'] - ve
                             if .002 <= consumed <= .5:
                                 old['samples'].append(consumed)
+                                seconds = car.get('lastLapTime')
+                                if finite(seconds) and 30 <= seconds <= 600:
+                                    old['lap_times'].append(seconds)
+                                else:
+                                    old['lap_times'].clear()
                             else:
                                 old['samples'].clear()
+                                old['lap_times'].clear()
                         old['boundary'] = ve
                     old['lap'], old['ve'] = lap, ve
-                samples = old['samples']
-                if len(samples) >= 2 and max(samples) <= 1.5*min(samples):
-                    consumption = median(samples)
+                consumption = recent_consumption(old['samples'])
+                if consumption is not None:
                     remaining = ve / consumption
                     if remaining <= 2 and ve <= .20:
                         eligible[ident] = dict(subject=car, remaining=remaining, consumption=consumption)

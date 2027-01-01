@@ -4,7 +4,8 @@ dependencias externas; todo se calcula con la clasificacion que ya existe.
 """
 import math
 from collections import deque
-from statistics import median
+from narrador_lmu.risan_news import recent_consumption
+from narrador_lmu.weather_news import rain_level, valid
 
 PHASE_FORMATION = (1, 2, 3)
 PHASE_COUNTDOWN = 4
@@ -154,28 +155,31 @@ class EnergyTable:
     def update(self, standings, key=None):
         if key != self.key:
             self.reset(key)
+        current = {}
         for car in standings or []:
-            if not getattr(car, "ve_available", False):
+            if (not getattr(car, "ve_available", False) or getattr(car, "disconnected", False)
+                    or getattr(car, "suspended", False) or getattr(car, "in_garage_stall", False)):
                 continue
             ve, lap = getattr(car, "ve_fraction", None), getattr(car, "laps_completed", None)
-            if not (_finite(ve) and 0 <= ve <= 1 and isinstance(lap, int)):
+            if not (_finite(ve) and 0 <= ve <= 1 and type(lap) is int and lap >= 0):
                 continue
+            ident = (car.driver_name, _cls(car), _num(car), getattr(car, "vehicle_name", ""))
+            clean = not (getattr(car, "pitting", False) or getattr(car, "under_yellow", False))
             t = self.tracks.get(car.slot_id)
-            if t is None or lap < t["lap"] or ve > t["ve"] + 0.02:
-                # nuevo coche, sesion reiniciada o recarga en boxes
-                t = dict(lap=lap, ve=ve, boundary=None, samples=deque(maxlen=3))
-                self.tracks[car.slot_id] = t
+            if (not t or t["ident"] != ident or not clean or not t["clean"]
+                    or not 0 <= lap-t["lap"] <= 1 or ve > t["ve"] + .002):
+                t = dict(ident=ident, clean=clean, boundary=None, samples=deque(maxlen=3))
             elif lap == t["lap"] + 1:
                 if t["boundary"] is not None:
                     used = t["boundary"] - ve
-                    if 0.002 <= used <= 0.5 and not getattr(car, "pitting", False):
+                    if .002 <= used <= .5:
                         t["samples"].append(used)
+                    else:
+                        t["samples"].clear()
                 t["boundary"] = ve
-                t["lap"] = lap
-            elif lap > t["lap"] + 1:
-                t.update(lap=lap, boundary=ve)
-                t["samples"].clear()
-            t["ve"] = ve
+            t.update(lap=lap, ve=ve)
+            current[car.slot_id] = t
+        self.tracks = current
 
     def rows(self, standings, car_class=None, limit=10):
         out = []
@@ -183,7 +187,7 @@ class EnergyTable:
             t = self.tracks.get(car.slot_id)
             if t is None or (car_class and _cls(car) != car_class):
                 continue
-            per_lap = median(t["samples"]) if len(t["samples"]) >= 2 else None
+            per_lap = recent_consumption(t["samples"])
             laps_left = t["ve"] / per_lap if per_lap else None
             out.append(dict(slot_id=car.slot_id, number=_num(car), driver_name=car.driver_name,
                             car_class=_cls(car), pos=getattr(car, "position_in_class", 0),
@@ -244,55 +248,54 @@ class GapHistory:
 RAIN_LABELS = {0: "seco", 1: "llovizna", 2: "lluvia", 3: "lluvia fuerte"}
 
 
-def rain_level(raining):
-    if not _finite(raining) or raining < 0.05:
-        return 0
-    if raining < 0.3:
-        return 1
-    if raining < 0.7:
-        return 2
-    return 3
+def _weather_value(session, key, attr):
+    # The model also has zero-valued defaults for fields absent from LMU.
+    raw = getattr(session, "narrator_conditions", None)
+    if isinstance(raw, dict):
+        return raw.get(key)
+    return getattr(session, attr, None)
 
 
 class RainWatch:
-    """Avisa cuando cambia la lluvia (estable 10 s para no parpadear)."""
+    """Only for the short OBS alert. Never generate a spoken headline here."""
 
     def __init__(self):
-        self.level = None
-        self.candidate = None
-        self.since = 0.0
-        self.event = None
+        self.reset()
+
+    def reset(self):
+        self.key = self.last = self.level = self.candidate = self.since = self.event = None
 
     def update(self, session, now):
-        if session is None:
-            return None
-        raining = getattr(session, "raining", 0.0)
-        level = rain_level(raining)
-        if self.level is None:
-            self.level = level
-            return None
+        level = rain_level(_weather_value(session, "raining", "raining"))
+        if level is None or not _finite(now):
+            self.reset()
+            return
+        key = tuple(getattr(session, field, None) for field in ("track_name", "session", "start_event_time"))
+        if key != self.key or self.last is None or not 0 <= now-self.last <= 8:
+            self.reset()
+            self.key, self.level = key, level
+        self.last = now
         if level == self.level:
             self.candidate = None
-            return None
-        if level != self.candidate:
+        elif level != self.candidate:
             self.candidate, self.since = level, now
-            return None
-        if now - self.since >= 10.0 or now < self.since:
+            self.event = None
+        elif now - self.since >= 10:
             old, self.level, self.candidate = self.level, level, None
-            self.event = dict(time=now, old=old, new=level, label=RAIN_LABELS[level],
-                              starts=level > old, raining=round(float(raining or 0), 2),
-                              wetness=round(float(getattr(session, "average_path_wetness", 0) or 0), 2))
+            self.event = dict(time=now, old=old, new=level, label=RAIN_LABELS[level], starts=level > old)
             return self.event
-        return None
 
     def snapshot(self, session, now):
-        level = self.level if self.level is not None else rain_level(getattr(session, "raining", 0) if session else 0)
+        if self.level is None or not 0 <= now-self.last <= 8:
+            return
+        rain = _weather_value(session, "raining", "raining")
+        wet = _weather_value(session, "averagePathWetness", "average_path_wetness")
+        temp = _weather_value(session, "trackTemp", "track_temp")
         recent = self.event if self.event and 0 <= now - self.event["time"] <= 15 else None
-        return dict(level=level, label=RAIN_LABELS[level],
-                    raining=round(float(getattr(session, "raining", 0) or 0), 2) if session else 0,
-                    wetness=round(float(getattr(session, "average_path_wetness", 0) or 0), 2) if session else 0,
-                    track_temp=round(float(getattr(session, "track_temp", 0) or 0)) if session else None,
-                    alert=recent)
+        return dict(level=self.level, label=RAIN_LABELS[self.level],
+                    raining=round(rain, 2) if valid(rain, 0, 1) else None,
+                    wetness=round(wet, 2) if valid(wet, 0, 1) else None,
+                    track_temp=round(temp) if valid(temp, -30, 90) else None, alert=recent)
 
 
 # ------------------------------------------------------- parrilla y podio

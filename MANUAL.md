@@ -130,7 +130,7 @@ Pulsa **Añadir todos los overlays a OBS** (panel Risan > Escenas de OBS). El pr
 
 - Crea en OBS la escena **Risan Apps - Overlays** con todos los overlays ya colocados y del tamaño de tu lienzo.
 - La mete dentro de tus escenas de directo, repetición y podio.
-- Deja visibles los que se esconden solos cuando no hacen falta. Mapa, energía, diferencia, campeonato y narrador quedan ocultos: enciéndelos con el ojo de OBS si los quieres.
+- Deja visibles los que se esconden solos cuando no hacen falta. Mapa, energía, diferencia, campeonato, meteorología y narrador quedan ocultos: enciéndelos con el ojo de OBS si los quieres.
 - Pone él mismo la dirección correcta, también si OBS está en otro PC.
 
 Puedes pulsarlo otra vez cuando quieras: actualiza las direcciones sin duplicar nada y sin mover lo que hayas recolocado tú. La contraseña se guarda en el perfil de usuario del programa, en este PC.
@@ -157,6 +157,7 @@ Lo más fácil es el botón **Añadir todos los overlays a OBS** (sección 6). S
 | **Podio** | `/podio.html` | Los 3 primeros de cada clase y la vuelta rápida, al terminar la carrera. |
 | **Campeonato** | `/campeonato.html` | Clasificación general. Con `?clase=Hypercar` muestra una sola clase y con `?max=10` limita las filas. |
 | **El chat elige** | `/votacion.html` | Votación del chat en directo y coche elegido. |
+| Meteorología y estrategia | `http://127.0.0.1:8765/weather` | Franja de 720 × 100 con previsión y neumáticos. Activa el narrador y muestra **Risan - Meteorologia** en OBS. |
 | Narrador | `http://127.0.0.1:8765/overlay` | Texto del narrador. En el OBS del PC de streaming usa la IP del PC del juego (`http://IP:8765/overlay`) con la casilla *otro equipo de casa* marcada. |
 
 Todas las direcciones empiezan por `http://127.0.0.1:8081` salvo la del narrador. Los overlays de duelo, vuelta rápida y boxes se ocultan solos durante las repeticiones. El tiempo en boxes cuenta desde que el coche entra al pit lane hasta que sale.
@@ -167,12 +168,11 @@ Si actualizas el programa, en OBS haz clic derecho sobre cada fuente y pulsa **A
 
 ## 8. Narrador y voz
 
-**Noticias nuevas:**
+La voz da prioridad a los incidentes y a los cambios de posición. Las entradas y salidas de boxes de los tres primeros de cada clase se anuncian al mantener la cámara sobre el protagonista. El panel secundario y el overlay de boxes permiten seguir al resto.
 
-- **Cambio de tiempo:** cuando empieza o para de llover, o cambia la intensidad.
-- **Paradas en boxes:** entrada y salida de boxes de los 3 primeros de cada clase.
+El narrador distingue la lluvia observada de la probabilidad prevista para cada tramo de sesión. Puede avisar cuando faltan 15 y 5 minutos para una referencia con al menos un 50 % de probabilidad. El tiempo es aproximado. Si LMU no facilita una previsión válida, solo se usan las condiciones observadas.
 
-Las dos se leen en voz alta y nunca tapan noticias más importantes, como incidentes o cambios de posición. Las noticias de energía y de boxes en el panel secundario ya existían.
+En carrera, si la autonomía estimada del coche en pantalla coincide con ese tramo, el narrador puede mencionar ambas cosas en la misma frase. Así se puede valorar un cambio a neumáticos de lluvia aprovechando la parada. Solo habla de parada obligatoria cuando LMU la confirma. Los comentarios de estrategia meteorológica están disponibles en español.
 
 **Idioma:** en *Configuración de voz > Idioma*, elige **English** para que el narrador escriba y hable en inglés. Para la voz en inglés, deja la voz en "Automática" (usa la voz neural inglesa si está instalada) o elige una voz inglesa de la lista.
 
@@ -180,7 +180,8 @@ Las dos se leen en voz alta y nunca tapan noticias más importantes, como incide
 En el panel **Overlay > NarradorLMU > Configuración de voz**:
 
 - **Modo:** Solo texto, Solo voz o Texto y voz.
-- **Voz:** "Automática" usa la voz neural si está instalada. Las voces que empiezan por **Neural** son las nuevas; el resto son voces de Windows.
+- **Voz:** "Automática" usa la voz neural si está instalada. Las voces locales de Piper se identifican con el prefijo **Piper**. También puedes elegir una voz de Windows.
+- Para capturar el sonido en el mismo PC, selecciona **Audio de aplicación**. Para enviarlo a otro PC, selecciona **Navegador OBS** y utiliza la fuente **Risan - Voz del narrador**. Evita capturar las dos salidas a la vez.
 - Ajustes de volumen y velocidad, y una voz de prueba (con el modo en *Solo texto*).
 
 Para instalar la voz neural más tarde, ejecuta `instalar_voz_neural.bat`. Si la voz neural falla, el narrador usa la voz de Windows.

@@ -162,10 +162,12 @@ class BroadcastBackend:
                 on_evaluation=self._on_native_evaluation)
         if not mock:
             from services.narrator_bridge import make_narrator_provider
+            from services.weather_forecast import ForecastFeed
             self.overlay_server.narrator_provider = make_narrator_provider(
                 self.race_data, self.replay_manager.narrator_live_allowed,
                 self.replay_manager.narrator_replay_snapshot,
                 incident_snapshot=self._narrator_incident_snapshot)
+            self.narrator_feed = ForecastFeed(self.overlay_server.narrator_provider, self.client.base_url)
         from services.risan_features import RisanFeatures
         self.risan = RisanFeatures(self)
         self.driving_mode = False
@@ -512,7 +514,7 @@ class BroadcastBackend:
         if not self._mock:
             # Default on for new/existing profiles, unless explicitly disabled.
             self._safe(lambda: self.embedded_narrator.start(
-                self.overlay_server.narrator_provider,
+                getattr(self, "narrator_feed", self.overlay_server.narrator_provider),
                 enabled=self.settings.get("narrator_requested", True) is not False),
                 "EmbeddedNarrator")
 
@@ -639,7 +641,7 @@ class BroadcastBackend:
         if self._mock:
             return False
         accepted = self.embedded_narrator.request_enabled(
-            self.overlay_server.narrator_provider, bool(enabled))
+            getattr(self, "narrator_feed", self.overlay_server.narrator_provider), bool(enabled))
         if accepted:
             self.settings.set("narrator_requested", bool(enabled))
             self._schedule_settings_save()

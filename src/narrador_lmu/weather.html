@@ -26,6 +26,16 @@ header b{font-size:2.95cqw}
 i{font-style:normal;color:#81d4ff;font-size:2.6cqw}
 #bar{display:block;height:.42cqw;background:#ffffff30;margin:.68cqw 2cqw 0 0}
 #fill{display:block;height:100%;background:#79d3ff}
+main.with-strategy section{height:69%}
+footer{height:31%;display:flex;align-items:center;gap:1.55cqw;padding:0 1.4cqw;
+ background:rgba(13,34,56,.96);border-left:.7cqw solid #77ceff;font-size:2cqw;
+ white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
+#prediction{color:#8edbff}
+#reason{color:#ffcb78}
+#cars{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#more{margin-left:auto;color:#bcd1e6}
+main.only-strategy section{display:none}
+main.only-strategy footer{height:100%}
 </style>
 </head>
 <body>
@@ -42,6 +52,8 @@ i{font-style:normal;color:#81d4ff;font-size:2.6cqw}
 <span id="bar"><span id="fill"></span></span></div>
 <div><small>Viento</small><b id="wind"></b></div>
 </section>
+<footer id="strategy" hidden><span id="prediction"></span><span id="reason"></span>
+<span id="cars"></span><span id="more"></span></footer>
 </main>
 <script>
 const el = id => document.getElementById(id);
@@ -65,7 +77,28 @@ function render(data) {
     if (trend) trend.textContent = ({up:' ↑',down:' ↓'})[w[id+'Trend']] || '';
   }
   el('fill').style.width = (w.wetness || 0)+'%';
-  panel.hidden = !visible;
+  const f = w.forecast;
+  const labels = {watch:'CON GOMAS DE SECO', slicks:'LISOS EN MOJADO',
+                  wets:'GOMAS DE LLUVIA EN SECO', forced:'PARADA OBLIGATORIA'};
+  const list = w.tyres || [];
+  const kind = list[0]?.kind;
+  const group = list.filter(c=>c.kind === kind);
+  const label = c => (c.number ? '#'+c.number+' ' : '') + c.name +
+    (Number.isFinite(c.energyLaps) ? ' · VE ~'+c.energyLaps+' vueltas' : '');
+  const prediction = f ? 'LLUVIA · '+f.chance+' % · ~'+f.minutes+' min' : '';
+  el('prediction').textContent = prediction;
+  el('prediction').hidden = !f;
+  el('reason').textContent = labels[kind] || '';
+  el('reason').hidden = !kind;
+  const car = group.length && !group[0].focused
+    ? group[Math.floor(Date.now()/6000) % group.length] : group[0];
+  el('cars').textContent = car ? label(car) : '';
+  el('more').textContent = group.length>1 ? '+'+(group.length-1) : '';
+  const strategy = !!(f || car);
+  el('strategy').hidden = !strategy;
+  panel.classList.toggle('with-strategy',strategy);
+  panel.classList.toggle('only-strategy',strategy && !visible);
+  panel.hidden = !visible && !strategy;
 }
 async function refresh() {
   const abort = new AbortController();

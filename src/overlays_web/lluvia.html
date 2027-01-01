@@ -11,13 +11,23 @@
 const ALWAYS = new URLSearchParams(location.search).get("siempre") === "1";
 async function tick() {
   const x = await api("extras"); const r = x && x.rain;
-  if (!r) return;
+  if (!r || x.replay) {
+    document.getElementById("box").classList.remove("show");
+    return;
+  }
   const a = r.alert;
   document.getElementById("box").classList.toggle("show", !!a || ALWAYS);
   const label = (a ? a.label : r.label).toUpperCase();
   setText("icon", (a ? a.new : r.level) === 0 ? "☀" : "🌧");
-  setText("title", a ? (a.starts ? "EMPIEZA A LLOVER" : "LA LLUVIA AFLOJA") : "METEOROLOGÍA");
-  setText("msg", `${label} · PISTA ${Math.round((r.wetness || 0) * 100)}% MOJADA`);
+  let title = "METEOROLOGÍA";
+  if (a) {
+    if (a.new === 0) title = "DEJA DE LLOVER";
+    else if (a.old === 0) title = "EMPIEZA A LLOVER";
+    else title = a.starts ? "AUMENTA LA LLUVIA" : "LA LLUVIA AFLOJA";
+  }
+  setText("title", title);
+  const surface = Number.isFinite(r.wetness) ? " · HUMEDAD DE PISTA " + Math.round(r.wetness * 100) + "%" : "";
+  setText("msg", label + surface);
 }
 poll(tick, 1000);
 </script></body></html>

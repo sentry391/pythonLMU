@@ -1,7 +1,6 @@
 import sys, json
 sys.path.insert(0, sys.argv[1])
 from narrador_lmu.idioma import localize, translate_story, looks_spanish, TITLES
-from narrador_lmu.risan_news import RisanNews
 from narrador_lmu.voice_editorial import VoiceEditorial, spoken_story
 from narrador_lmu.voice_preferences import VoicePreferences
 from narrador_lmu import narrador as N
@@ -47,20 +46,27 @@ en = localize(data, "en")
 print("REAL:", data["title"], "->", en["title"], "|", en["story"], "|", en["detail"], "|", en["session"])
 assert not looks_spanish(en["story"]) and en["title_key"] == data["title"]
 assert localize(data, "es") is data
-# noticias Risan
-rn = RisanNews(); base = dict(title="SITUACIÓN DE CARRERA", status="live", story="x")
-sess = dict(session="RACE", trackName="Spa", startEventTime=0, currentEventTime=0, gamePhase=5, raining=0.0, pathWetness=0.0)
-cars = [dict(slotId=1, driverName="A", carClass="Hypercar", position=1, pitting=False), dict(slotId=2, driverName="B", carClass="Hypercar", position=2, pitting=False)]
-out = None
-for t in range(0, 200, 2):
+# La misma ruta editorial que usa la retransmisión, sin un segundo generador.
+d = N.StoryDirector()
+d.begin_live(("risan", 1))
+sess = dict(session="RACE", trackName="Spa", startEventTime=0, gamePhase=5, raining=0.0)
+cars = [dict(slotId=i, driverName=name, carClass="Hypercar", position=i, pitting=False,
+             focus=i==2, inGarageStall=False, lapsCompleted=5) for i, name in enumerate(("Ana", "Luis"), 1)]
+out = set()
+for t in range(0, 160, 2):
     sess["currentEventTime"] = t
-    if t >= 100: sess["raining"] = 0.5; sess["pathWetness"] = 0.25
-    if t == 80: cars[1]["pitting"] = True
-    o = rn.apply(base, sess, cars)
-    if o["title"] != base["title"]: out = (out or []) + [(t, o["title"], o["story"])]
-print("noticias:", sorted(set((x[1], x[2]) for x in out)))
-assert any(x[1] == "PARADA EN BOXES" for x in out) and any(x[1] == "CAMBIO METEOROLÓGICO" for x in out)
-assert rn.apply(dict(base, title="CAMBIO DE LIDERATO"), sess, cars)["title"] == "CAMBIO DE LIDERATO", "no tapa noticias importantes"
+    if t >= 100:
+        sess.update(raining=0.5, averagePathWetness=0.25)
+    cars[1]["pitting"] = 80 <= t < 140
+    o = N.build_story(sess, cars, d)
+    N.mark_scope(o)
+    if o["title"] in ("ENTRADA EN BOXES", "SALIDA DE BOXES"):
+        assert o["name"] == "Luis" and o["scope"] == "focus"
+    if o["title"] == "CAMBIO METEOROLÓGICO":
+        assert o["weather"]["wetness"] == 25 and o["scope"] == "general"
+    out.add(o["title"])
+assert {"ENTRADA EN BOXES", "SALIDA DE BOXES", "CAMBIO METEOROLÓGICO"} <= out, out
+assert "PARADA EN BOXES" not in out
 # voz: prioridad por clave interna y texto en ingles
 sent = []
 class Q:

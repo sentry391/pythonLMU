@@ -307,6 +307,8 @@ class ObsController:
         items = [(n, base_url + p, w, h, x, y, on) for n, p, w, h, x, y, on in OVERLAYS]
         if narrator_url:
             items.append(("Narrador", narrator_url, 1920, 1080, 0, 0, False))
+            items.append(("Meteorologia", narrator_url.rsplit("/", 1)[0] + "/weather",
+                          720, 100, 640, 350, False))
             # Voz del narrador por el mezclador de OBS (Salida > Navegador OBS):
             # sirve aunque OBS esté en otro PC.
             items.append(("Voz del narrador", narrator_url.rsplit("/", 1)[0] + "/audio", 8, 8, 0, 0, True))

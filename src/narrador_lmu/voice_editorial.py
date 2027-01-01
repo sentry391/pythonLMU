@@ -93,10 +93,6 @@ PRIORITIES = {
     'MEJOR VUELTA PERSONAL': 40,
     'PRIMER TIEMPO REGISTRADO': 40,  # Let routine lap announcements finish.
     'ESTRATEGIA ENERGÉTICA': 30,
-    # Risan
-    'CAMBIO METEOROLÓGICO': 75,
-    'PARADA EN BOXES': 55,
-    'SALIDA DE BOXES': 45,
     'EVOLUCIÓN DE LA LUCHA': 24,
 }
 

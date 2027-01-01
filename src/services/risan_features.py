@@ -118,11 +118,21 @@ class RisanFeatures:
         # Escenas de OBS en repeticiones
         self.obs.on_replay_state(st.replay_active)
 
-        # Datos de informacion
+        # Do not infer changes from a replay, a neutralisation or a clock reset.
+        live_green = (not st.replay_active and session is not None and getattr(st, "rest_ok", True)
+                      and getattr(session, "game_phase", 5) == 5
+                      and str(getattr(session, "yellow_flag_state", "") or "").lower() in ("", "none", "0"))
+        previous = getattr(self, "_last_live_sample", None)
+        energy_key = (key, getattr(session, "start_event_time", None))
+        if not live_green or previous is None or not 0 <= now - previous <= 8:
+            self.energy.reset()
+            self.rain.reset()
+        self._last_live_sample = now if live_green else None
+
         track_length = getattr(session, "lap_distance", 0.0) if session is not None else 0.0
         for name, fn in (("map", lambda: self.track_map.update(standings, track_length, key)),
-                         ("energy", lambda: self.energy.update(standings, key)),
-                         ("rain", lambda: self.rain.update(session, now))):
+                         ("energy", lambda: self.energy.update(standings if live_green else [], energy_key)),
+                         ("rain", lambda: self.rain.update(session if live_green else None, now))):
             try:
                 fn()
             except Exception as exc:

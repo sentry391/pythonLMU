@@ -1,5 +1,11 @@
 # Changelog
 
+## Integración en pruebas de Risan y estrategia meteorológica
+
+- Una sola voz para cada parada y cada cambio de lluvia. Se conserva el foco del piloto y se descartan transiciones durante repeticiones.
+- Previsión por sesión, neumáticos y autonomía estimada en la misma intervención.
+- Fuente opcional de meteorología en OBS y alertas breves de lluvia sin inventar datos de humedad.
+
 
 ## Risan Apps · beta 11 (1 de enero de 2027)
 
