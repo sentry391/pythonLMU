@@ -37,7 +37,7 @@ class MultiCarDetector:
     def _with_contacts(self, incident):
         others = set(incident.involved_drivers)
         for contact in self._contacts:
-            if abs(contact.game_time - incident.game_time) <= C.IMPACT_CORRELATION_WINDOW:
+            if abs(contact.game_time - incident.game_time) <= C.COLLISION_SPAN:
                 pair = self._participants(contact)
                 if incident.driver_id in pair:
                     others.update(pair - {incident.driver_id})
@@ -59,7 +59,7 @@ class MultiCarDetector:
                     and (IncidentType.IMPACT in a.modifiers or IncidentType.IMPACT in b.modifiers)
                     and (bool(cls._participants(a) & cls._participants(b))
                          or (length(a.world_pos) > 0 and length(b.world_pos) > 0
-                             and length(a.world_pos - b.world_pos) <= 10.0)))
+                             and length(a.world_pos - b.world_pos) <= C.SECONDARY_IMPACT_METERS)))
         if cls._participants(a) & cls._participants(b):
             return True
         return (length(a.world_pos) > 0 and length(b.world_pos) > 0

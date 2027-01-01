@@ -1,6 +1,8 @@
 """Isolated native contact diagnostics; never commands the simulator."""
+from dataclasses import replace
 import threading
 import time
+from incidents.participants import standing_car
 from incidents.native_contacts import NativeContactTracker, resolve_player, contact_group, parse_contacts
 from models.driver_identity import driver_identity
 from incidents.diagnostics import shared_diagnostics
@@ -114,6 +116,11 @@ class NativeContactMonitor:
                 continuation=continued, generation=generation,
                 live_time=live_time, time_delta=age, replay_enabled=False)
             if self.on_contact is not None and not self.stop_event.is_set():
+                if group[0] == "pair":
+                    pair = tuple(standing_car(row) for row in rows if row.slot_id in group[1:]
+                                 and not getattr(row, "disconnected", False)
+                                 and not getattr(row, "suspended", False))
+                    contact = replace(contact, participants=pair)
                 self.on_contact(contact, continued, slot, generation, group)
             if self.evidence is not None and slot is not None:
                 if -2.0 <= session.current_event_time-contact.et <= 8.0:

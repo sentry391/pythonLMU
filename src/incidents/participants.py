@@ -26,10 +26,14 @@ def standing_car(row):
 def native_pair(contact, slot, group):
     # contact_group has already resolved BOTH names uniquely in the same frame.
     other = getattr(contact, "contact_with", "")
-    if (len(group) != 3 or group[0] != "pair" or slot not in group[1:]
+    if (not group or len(group) != 3 or group[0] != "pair" or slot not in group[1:]
             or group[1] == group[2] or not isinstance(other, str) or not other.strip()):
         return ()
     partner = group[1] if group[2] == slot else group[2]
+    recorded = getattr(contact, "participants", ())
+    if (isinstance(recorded, tuple) and len(recorded) == 2
+            and contains(recorded, slot, contact.player) and contains(recorded, partner, other)):
+        return recorded
     return (Car(slot, contact.player.strip()), Car(partner, other.strip()))
 
 
@@ -63,10 +67,15 @@ def bind_pair(event, pair, at):
         return False
     ordered = sorted(pair, key=lambda car: car.slot != event.driver_id)
     event.participants = combine(event.participants, ordered)
+    _sync_slots(event)
     return True
 
 
 def combine_events(kept, other):
     kept.participants = combine(kept.participants, other.participants)
-    ids = {car.slot for car in kept.participants} | set(kept.involved_drivers) | set(other.involved_drivers)
-    kept.involved_drivers = type(kept.involved_drivers)(sorted(ids - {kept.driver_id}))
+    _sync_slots(kept, other.involved_drivers)
+
+
+def _sync_slots(event, extra=()):
+    slots = {car.slot for car in event.participants} | set(event.involved_drivers) | set(extra)
+    event.involved_drivers = type(event.involved_drivers)(sorted(slots - {event.driver_id}))

@@ -137,3 +137,47 @@ class CollisionTest(unittest.TestCase):
             second.driver_name, second.replay_generation = name, generation
             manager.queue_incident(ReplayIncidentEvent.from_incident(second, name))
             self.assertEqual(len(manager.get_queue()), 2)
+
+    def test_slow_damage_confirmation_keeps_both_names_from_the_impact(self):
+        for distance in (4, 800):
+            detector = IncidentDetector()
+            a, b = [DriverInfo(id=i, name=str(i), speed=110, status=DriverStatus.RUNNING,
+                               world_pos=Vector3(x, 0, 0)) for i, x in [(0, 100), (80, 100+distance)]]
+            state = GameState(game_phase=5, drivers=[a, b], game_time=9.9)
+            detector.analyze(state)
+            events = []
+            for t in (10, 10.1, 10.65, 11, 11.6, 12.2, 12.9, 14):
+                state.game_time = t
+                for car, hit, damage in ((a, 10, 10.1), (b, 11, 12.2)):
+                    car.has_impact = hit <= t <= hit + 2
+                    car.last_impact_et = hit
+                    car.last_impact_magnitude = 50
+                    if t >= damage:
+                        car.dent_severity[0] = 2
+                events.extend(detector.analyze(state))
+            if distance == 4:
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0].involved_drivers, [80])
+            else:
+                self.assertEqual(len(events), 2)
+                self.assertTrue(all(not event.involved_drivers for event in events))
+
+    def test_native_contact_enriches_but_never_queues_on_its_own(self):
+        from services.native_contact_monitor import NativeContactMonitor
+        client, manager = Mock(), ReplayManager()
+        race = Mock()
+        session = SimpleNamespace(session="RACE", track_name="Spa", current_event_time=8)
+        race.get_narrator_snapshot.return_value = (4, .1, session, self.rows)
+        monitor = NativeContactMonitor(client, race, lambda: True, on_contact=manager.record_native_contact)
+        client.get_native_incidents.return_value = []
+        monitor.poll()
+        session.current_event_time = 11
+        client.get_native_incidents.return_value = [
+            {"player": "Inés#120", "contactWith": "Juan", "et": 10.0}]
+        monitor.poll()
+        self.assertEqual(manager.get_queue(), [])
+        event = accident(80, 10, 10)
+        capture_incident_target(self.cache, event)
+        manager.queue_incident(ReplayIncidentEvent.from_incident(event, event.driver_name))
+        queued, = manager.get_queue()
+        self.assertEqual({car.number for car in queued.participants}, {"51", "92"})

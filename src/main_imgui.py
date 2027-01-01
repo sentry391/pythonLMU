@@ -1663,7 +1663,8 @@ class BroadcastBackend:
         accepted = self.replay_manager.trigger_incident_replay(
             int(slot), ts, driver_name=getattr(incident, 'driver_name', ''),
             target_generation=getattr(incident, 'replay_generation', None),
-            participants=getattr(incident, 'participants', ()) if not incident.native_unverified else ())
+            participants=() if getattr(incident, 'native_unverified', False)
+            else getattr(incident, 'participants', ()))
         self.last_status = (self.replay_manager.manual_request_status() or
                             ("Replay solicitado: " + self.driver_name_for(incident)
                              if accepted else "Replay no disponible; comprueba el estado"))

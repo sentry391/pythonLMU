@@ -379,10 +379,13 @@ class ReplayManager:
             self._queue = retained
 
     def _attach_participants(self, event):
+        # Only classified automatic events may acquire extra participants.
+        # Keep other recorded targets subject to the reciprocal-evidence rule.
+        if not event.automatic_incident or event.target_generation is None:
+            return
         for row in self._native_contacts:
-            if row[0] == event.target_generation and bind_pair(event, row[5], row[3]):
-                event.involved_drivers = tuple(sorted(set(event.involved_drivers) |
-                    {c.slot for c in event.participants if c.slot != event.driver_id}))
+            if row[0] == event.target_generation:
+                bind_pair(event, row[5], row[3])
 
     def _extend_from_native(self, event):
         # Caller holds the queue lock. Never mutate the active replay or manual plans.

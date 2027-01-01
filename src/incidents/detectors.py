@@ -127,20 +127,24 @@ class ContactDetector(IDetector):
         mine = self._last_impact.get(driver_id)
         is_new = (mine is None) or (mine.et == 0.0) or \
                  abs(mine.et - current.last_impact_et) > C.IMPACT_HYSTERESIS_SECONDS
-        self._last_impact[driver_id] = frame
-
         if not is_new:
             return None
+        # Keep the original position, even when the SDK repeats an old impact
+        # and the car has already moved away from the contact site.
+        self._last_impact[driver_id] = frame
 
         for other in self._last_impact.values():
             if other.driver_id == driver_id:
                 continue
             if other.et == 0.0:
                 continue
-            if abs(other.et - frame.et) > C.IMPACT_CORRELATION_WINDOW:
+            delta = abs(other.et - frame.et)
+            if delta > C.COLLISION_SPAN:
                 continue
+            radius = (C.GROUPING_DISTANCE_METERS if delta <= C.IMPACT_CORRELATION_WINDOW
+                      else C.SECONDARY_IMPACT_METERS)
             if not (0 < length(frame.pos) < math.inf and 0 < length(other.pos) < math.inf
-                    and length(frame.pos - other.pos) <= C.GROUPING_DISTANCE_METERS):
+                    and length(frame.pos - other.pos) <= radius):
                 continue
 
             inc = Incident()
