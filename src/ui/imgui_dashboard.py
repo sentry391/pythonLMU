@@ -369,12 +369,15 @@ class ImGuiDashboard:
         imgui.text_colored(flag_color, flag_text)
 
         imgui.separator()
-        weather = "SECO"
-        if session.raining > 0.5:
-            weather = "MOJADO"
-        elif session.raining > 0:
-            weather = "SEMI-SECO"
-        imgui.text_disabled(f"Clima: {weather}  |  Amb: {session.ambient_temp:.0f}C  |  Pista: {session.track_temp:.0f}C")
+        from services.narrator_bridge import weather_fields
+        from narrador_lmu.weather_news import readings
+        weather = readings(weather_fields(session))
+        fields = [weather["rain"]] if "rain" in weather else []
+        for key, label, unit in (("air", "Amb.", "°C"), ("track", "Asfalto", "°C"),
+                                 ("wetness", "Humedad en pista", "%"), ("wind", "Viento", " km/h")):
+            if key in weather:
+                fields.append(f"{label} {weather[key]:.0f}{unit}")
+        imgui.text_wrapped("  |  ".join(fields) or "Meteorología sin datos")
 
         on_track = pitting = total = 0
         for s in st.standings:
@@ -933,6 +936,17 @@ class ImGuiDashboard:
             if imgui.button("Abrir configuración del narrador"):
                 self.b.open_narrator_config()
         self._narrator_obs_source()
+        if imgui.button("Copiar URL de meteorología"):
+            url = "http://127.0.0.1:8765/weather"
+            try:
+                imgui.set_clipboard_text(url)
+                copied = imgui.get_clipboard_text() == url
+            except Exception:
+                copied = False
+            self._weather_feedback = "URL copiada · OBS 720 × 100" if copied else url
+            self._weather_until = time.monotonic() + 3
+        if time.monotonic() < getattr(self, "_weather_until", 0):
+            imgui.text_wrapped(self._weather_feedback)
         diagnostics = self.b.narrator_diagnostics_status()
         if diagnostics['error']:
             imgui.text_wrapped("Error de escritura: " + diagnostics['error'])
@@ -1054,7 +1068,8 @@ class ImGuiDashboard:
                 imgui.text_disabled("Voz de Windows")
             if imgui.button("Detectar voces instaladas"):
                 controls.discover()
-            options = [("", "Windows en español (automático)")]
+            options = [("", "Windows en español (automático)"),
+                       ("Piper: auto", "Piper en español (automático)")]
             options += [(v["name"], v.get("label") or f'{v["name"]} ({v["culture"]})')
                         for v in snapshot["voices"]]
             selected = next((label for name, label in options if name == prefs["voice"]),

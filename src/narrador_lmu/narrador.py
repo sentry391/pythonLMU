@@ -17,7 +17,8 @@ from .secondary_news import SecondaryNews, class_gap
 from .sporting_memory import SportingMemory
 from .pace_news import PaceNews
 from .camera_notes import camera_notes
-from .session_commentary import SessionCommentary
+from .session_commentary import Note, SessionCommentary, neutralisation
+from .weather_news import WeatherNews
 from .pit_news import PitNews
 from .driver_status import terminal_status
 from .bridge import BridgeUnavailable, read_bridge, decode_snapshot
@@ -348,22 +349,42 @@ def build_story(session, standings, director=None):
     if director:
         director.resume_facts()
     summaries = director.memory.summaries(groups, active) if director and green else ()
-    secondary=(director.secondary.choose(session, groups, subject, excluded, active, race, timed, memory, pace, pits, summaries, primary_title=title)
+    extras = director.commentary.observe(session, groups, camera, active, race, timed, pits,
+                                         director.pace, context) if on_air else ()
+    panel_pits = pits
+    if on_air and timed and session['currentEventTime'] >= 60:
+        panel_pits = [item for item in director.commentary.timed_pits
+                      if item['kind'] in ('entry', 'exit') and item['subject']['rank'] <= 3]
+    secondary=(director.secondary.choose(session, groups, subject, excluded, active, race, timed, memory, pace, panel_pits, summaries, primary_title=title)
                if director else None)
     notes = ()
     if (camera and green and (title == 'SITUACIÓN DE CARRERA' or duel)
             and len({c['position'] for c in cars}) == len(cars)):
         notes = tuple(camera_notes(camera, groups[camera['cls']], active, memory, pace, pits, summaries))
-    extras = director.commentary.observe(session, groups, camera, active, race, timed, pits,
-                                         director.pace, context) if on_air else ()
     can_resume = bool(camera and active(camera) and not camera.get('underYellow')
                       and session.get('gamePhase') == 5 and (green or timed)
                       and str(session.get('yellowFlagState', '')).strip().lower() in ('', 'none', '0'))
-    return dict(_commentary=extras, _can_resume=can_resume, _duel=duel, _chaser=chaser, _notes=notes, _change_at=change_at,
+    data = dict(_commentary=extras, _can_resume=can_resume, _duel=duel, _chaser=chaser, _notes=notes, _change_at=change_at,
                 _shot=(camera['slot'], camera['name'], camera['cls']) if camera and (green or timed) else None,
                 _sample=session['currentEventTime'], focus_slot=focus['slot'] if focus else None,
                 _participants=tuple(excluded), _original_title=title, _subject_slot=subject['slot'],
                 voice_story=voice_story,secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=resource_text(subject, 've'),fuel=resource_text(subject, 'fuel'),focus=focus['name'] if focus else '',status='live')
+    if on_air and (race or timed):
+        running = neutralisation(session) == 'green'
+        report = director.weather.observe(session, running)
+        if report:
+            data['weather'] = report
+        if running:
+            data['_commentary'] += tuple(
+                Note(kind, key, (line,), pause, 480 if kind == 'weather' else 180, True)
+                for kind, key, line, pause in director.weather.reports(report))
+            if title in ('SITUACIÓN DE CARRERA', 'TIEMPOS DE SESIÓN'):
+                headline = director.weather.headline(report, track.replace('_', ' '))
+                if not headline and camera is subject:
+                    headline = director.commentary.pit_headline
+                if headline:
+                    data.update(headline)
+    return data
 
 
 
@@ -422,6 +443,7 @@ class StoryDirector:
         self.pace = PaceNews()
         self.pits = PitNews()
         self.commentary = SessionCommentary()
+        self.weather = WeatherNews()
         self.reset()
 
     def reset(self):
@@ -434,6 +456,7 @@ class StoryDirector:
         self.pace.reset()
         self.pits.reset()
         self.commentary.reset()
+        self.weather.reset()
         self.editorial_key = self.editorial_clock = self.editorial_current = None
         self.editorial_since = None
         self.editorial_seen = {}
@@ -773,7 +796,12 @@ class NarratorDiagnostics:
     def observe(self, data, elapsed_ms):
         secondary = data.get('secondary')
         secondary = {k: secondary[k] for k in ('title','name','category','rank','metric','detail') if k in secondary} if isinstance(secondary, dict) else None
-        signature = tuple(data.get(k) for k in ('focus_slot', 'focus', 'scope', 'status', 'title', 'name', 'category', 'rank', 'incident_id', 'incident_event_time', 'reason', 'replay_kind', 'replay_driver', 'metric', 'story')) + (tuple(sorted(secondary.items())) if secondary else None,)
+        weather = data.get('weather') or {}
+        # Coarse buckets avoid a disk write for every oscillation of a sensor.
+        weather_key = (weather.get('rain'), weather.get('wetnessTrend'), weather.get('trackTrend'),
+                       *(round(weather[k]/step) if k in weather else None
+                         for k, step in (('wetness', 5), ('air', 2), ('track', 2), ('wind', 5))))
+        signature = (weather_key,) + tuple(data.get(k) for k in ('focus_slot', 'focus', 'scope', 'status', 'title', 'name', 'category', 'rank', 'incident_id', 'incident_event_time', 'reason', 'replay_kind', 'replay_driver', 'metric', 'story')) + (tuple(sorted(secondary.items())) if secondary else None,)
         if signature == self.last and self.write_error is None:
             return
         if signature != self.last:
@@ -781,6 +809,8 @@ class NarratorDiagnostics:
             row = {k: data[k] for k in ('focus_slot', 'focus', 'scope', 'status', 'title', 'name', 'category', 'rank', 'clock', 'story', 'reason', 'incident_id', 'incident_event_time', 'replay_kind', 'replay_driver', 'metric') if k in data}
             if secondary:
                 row['secondary'] = secondary
+            if weather:
+                row['weather'] = dict(weather)
             row['processing_ms'] = round(elapsed_ms, 3)
             row['unix_time'] = time.time()
             self.rows.append(row)
@@ -1018,6 +1048,8 @@ class Handler(BaseHTTPRequestHandler):
         path=self.path.split('?')[0]
         if path == '/audio' and getattr(self.server, 'obs_audio', None) is not None:
             self.send_body(200, 'text/html; charset=utf-8', (ROOT / 'audio.html').read_bytes())
+        elif path == '/weather':
+            self.send_body(200, 'text/html; charset=utf-8', (ROOT / 'weather.html').read_bytes())
         elif path in ('/','/overlay'):
             self.send_body(200,'text/html; charset=utf-8',overlay_document()[1])
         elif path=='/api/state':
@@ -1032,6 +1064,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         data['status']='stale'
                         data.pop('secondary',None)
+                        data.pop('weather',None)
                 data['settings']=read_settings()
                 data['source']=getattr(self.server, 'source_mode', 'unknown')
             data['overlay_revision'] = overlay_document()[0]

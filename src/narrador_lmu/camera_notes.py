@@ -141,6 +141,9 @@ class QuietCommentary:
             key = (subject, note.kind, note.fact)
             if key not in self.previous or key in self.told:
                 continue
+            meteorology = note.kind in ('weather', 'patches', 'temperature', 'wet')
+            if meteorology and now-self.topics.get('conditions', -1e9) < 120:
+                continue
             if now-self.topics.get(note.kind, -1e9) < note.cooldown:
                 continue
             if not note.general and note.pause >= 20 and now-self.last.get(subject, -1e9) < 48:
@@ -151,6 +154,8 @@ class QuietCommentary:
             line = render(note.lines[count % len(note.lines)])
             if not queue.submit('detail-' + repr(key), line, priority=15, ttl=5):
                 return False
+            if meteorology:
+                self.topics['conditions'] = now
             self.told[key] = now
             if len(self.told) > 1024:
                 self.told.pop(next(iter(self.told)))

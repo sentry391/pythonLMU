@@ -9,7 +9,7 @@ import threading
 import time
 
 from . import application_audio
-from .piper_setup import SHARVARD, interpreter, piper_home
+from .piper_setup import MODEL, SHARVARD, interpreter, piper_home
 from .windows_voice import WindowsVoice, _AUDIO_LOCK
 
 PREFIX = "Piper: "
@@ -56,6 +56,9 @@ def installed_voices():
 
 
 def local_voice(name="", rate=0, volume=80, *, obs=None):
+    if name == PREFIX + "auto":
+        choices = [v["name"] for v in neural_voices() if v["culture"].lower().startswith("es-")]
+        name = PREFIX + MODEL if PREFIX + MODEL in choices else next(iter(choices), "")
     if name.startswith(PREFIX):
         return PiperVoice(name[len(PREFIX):], rate, volume, obs=obs)
     return WindowsVoice(name, rate, volume, obs=obs)

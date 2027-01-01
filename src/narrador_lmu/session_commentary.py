@@ -84,7 +84,8 @@ class SessionCommentary:
     def reset(self):
         self.key = self.last = self.start = None
         self.changes = {}
-        self.wet_trend = None
+        self.pit_candidate = self.pit_headline = None
+        self.timed_pits = ()
         self.pits.reset()
         self.pace.reset()
 
@@ -107,7 +108,10 @@ class SessionCommentary:
         if key != self.key or self.last is None or not 0 <= now-self.last <= 8:
             self.reset()
             self.key, self.start = key, now
+        self.pit_headline = None
+        self.timed_pits = ()
         if self.last == now:
+            self.pit_candidate = None
             return ()
         self.last = now
         cars = sorted((c for g in groups.values() for c in g), key=lambda c: c['position'])
@@ -119,7 +123,7 @@ class SessionCommentary:
         flag = neutralisation(session)
         green = flag == 'green'
         if timed:
-            pits = self.pits.observe(session, groups, green, active)
+            pits = self.timed_pits = self.pits.observe(session, groups, green, active)
             self.pace.observe(session, groups, green, active)
             pace = self.pace
         notes = list(self.general(session, cars, groups, flag, phase, label, race, active))
@@ -130,6 +134,20 @@ class SessionCommentary:
                                             active, timed, pits, pace))
         else:
             self.changes = {k:v for k,v in self.changes.items() if isinstance(k, str)}
+        # Promote a confirmed stop only if this car remains on screen.
+        candidate = None
+        if camera and camera['rank'] <= 3 and now >= 60:
+            pit = next((n for n in notes if n.kind in ('pit_entry', 'pit_exit')), None)
+            if pit:
+                candidate = (identity(camera), camera['cls'], pit.kind, pit.fact)
+                if candidate == self.pit_candidate:
+                    entry = pit.kind == 'pit_entry'
+                    story = (f"{driver(camera)} entra en boxes. Ocupa el puesto {camera['rank']} "
+                             f"de {camera['cls']}." if entry else pit.lines[0])
+                    self.pit_headline = dict(title='ENTRADA EN BOXES' if entry else 'SALIDA DE BOXES',
+                                             metric='BOXES' if entry else 'EN PISTA', story=story,
+                                             detail='Primeros de categoría', _bulletin_at=pit.fact[0])
+        self.pit_candidate = candidate
         return tuple(sorted(notes, key=lambda note: note.pause))
 
     def general(self, session, cars, groups, flag, phase, label, race, active):
@@ -175,32 +193,6 @@ class SessionCommentary:
                     amount = 'el último minuto' if minutes == 1 else f'los últimos {minutes} minutos'
                     yield Note('clock', (minutes,), (f'Entramos en {amount} de {mode}.',
                                f'En {track} ya estamos en {amount} de {mode}.'), 12, 45, True)
-        rain = session.get('raining')
-        rain = rain > 0 if numeric(rain) and 0 <= rain <= 1 else None
-        rain_change = self.change('rain', rain, now, 45)
-        if rain_change:
-            line = f'Empieza a llover en {track}.' if rain else 'Ha dejado de llover en el circuito.'
-            yield Note('rain', (rain_change[1],), (line,), 10, 60, True)
-        wet = session.get('averagePathWetness')
-        if numeric(wet) and 0 <= wet <= 1:
-            baseline, at = self.changes.setdefault('wet', (wet, now))
-            if abs(wet-baseline) >= .08 and now-at >= 30:
-                self.wet_trend = (baseline, now, wet > baseline)
-                self.changes['wet'] = wet, now
-            if self.wet_trend:
-                initial, since, wetter = self.wet_trend
-                if now-since <= 45 and (wet-initial if wetter else initial-wet) >= .06:
-                    line = 'Aumenta la humedad de la trazada.' if wetter else 'La trazada se está secando.'
-                    yield Note('wet', (since,), (line,), 29, 180, True)
-        else:
-            self.wet_trend = None
-            self.changes.pop('wet', None)
-        air, asphalt = session.get('ambientTemp'), session.get('trackTemp')
-        if positive(air, 60) and positive(asphalt, 90):
-            yield Note('weather', (round(air/5), round(asphalt/5)),
-                       (f'En {track} tenemos {round(air)} grados de ambiente y {round(asphalt)} en el asfalto.',
-                        f'La pista está a {round(asphalt)} grados, con {round(air)} de temperatura ambiente.'),
-                       39, 480, True)
         if not race and now-self.start >= 75:
             for cls, group in groups.items():
                 if len(group) < 3 or not all(positive(c.get('bestLapTime')) for c in group):

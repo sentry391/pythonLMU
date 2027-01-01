@@ -130,3 +130,42 @@ const audioTest = spawnSync(process.platform === 'win32' ? 'python' : 'python3',
 if (audioTest.error || audioTest.status !== 0) {
     throw new Error('Chromium audio check failed: ' + (audioTest.error || audioTest.status));
 }
+
+// Run the actual standalone weather view with synthetic snapshots and no network.
+const weatherFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'lmu-weather-'));
+try {
+    const weather = fs.readFileSync(path.join(root, 'src/narrador_lmu/weather.html'), 'utf8');
+    const meteoFile = path.join(weatherFolder, 'weather.html');
+    const exercise = `
+      for (const width of [360, 720, 1440]) {
+        el('panel').style.width=width+'px';
+        for(const weather of [{rain:'Lluvia fuerte',wetness:100,wetnessTrend:'up',air:19,track:26,trackTrend:'down',wind:120},
+            {rain:'Sin lluvia',air:18,track:25,wetness:0},{rain:'Llovizna',wetness:82},{track:20}]) {
+          render({status:'live',weather});
+          if(el('panel').hidden || el('sky').hidden === !!weather.rain) throw Error('weather visibility');
+          for (const elem of document.querySelectorAll('section>div,header,small,b')) {
+            if (elem.offsetWidth && elem.scrollWidth > elem.clientWidth+1) {
+              document.body.textContent=width+'px overflow: '+elem.innerText;
+              throw Error('overflow');
+            }
+          }
+        }
+      }
+      for(const status of ['replay','stale','waiting','live']) {
+        render({status,weather:status==='live'?{}:{rain:'Lluvia'}});
+        if(!el('panel').hidden) throw Error('stale weather');
+      }
+      document.body.textContent='Weather OK';`;
+    fs.writeFileSync(meteoFile, weather.replace('\nrefresh();', '\n'+exercise));
+    const meteo = spawnSync(process.env.NARRATOR_CHROME || 'google-chrome', [
+        '--headless=new','--disable-gpu','--disable-dev-shm-usage','--no-sandbox',
+        '--window-size=1600,600','--user-data-dir='+path.join(weatherFolder,'weather-profile'),
+        '--dump-dom',pathToFileURL(meteoFile).href
+    ], {encoding:'utf8', timeout:30000});
+    if (meteo.status !== 0 || !meteo.stdout.includes('<body>Weather OK')) {
+        throw Error('Weather geometry or stale data: '+meteo.stdout?.slice(-500));
+    }
+    console.log('Weather: full and partial measurements, stale and replay states OK');
+} finally {
+    fs.rmSync(weatherFolder, { recursive: true, force: true, maxRetries: 3 });
+}
