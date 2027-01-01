@@ -17,6 +17,7 @@ from .secondary_news import SecondaryNews, class_gap
 from .sporting_memory import SportingMemory
 from .pace_news import PaceNews
 from .camera_notes import camera_notes
+from .session_commentary import SessionCommentary
 from .pit_news import PitNews
 from .driver_status import terminal_status
 from .bridge import BridgeUnavailable, read_bridge, decode_snapshot
@@ -126,15 +127,24 @@ def timed_voice_variant(kind, name, category, metric, gain_ms=None):
             f'{name} mejora en {category}: {metric}. Gana {gain_ms} ms.',
             f'Nueva mejor vuelta de {name} en {category}: {metric}. Recorta {gain_ms} ms.',
             f'{name} baja su marca en {category} a {metric}. Mejora {gain_ms} ms.',
+            f'Paso por meta de {name} en {category}. Marca {metric}. Gana {gain_ms} ms.',
+            f'{name} firma su mejor giro en {category} con {metric}. Ha recortado {gain_ms} ms.',
+            f'Nuevo registro personal para {name} en {category}. {metric}. Una mejora de {gain_ms} ms.',
         ),
         'first': (
             f'{name} registra su primer tiempo en {category}: {metric}.',
             f'Primer tiempo de {name} en {category}: {metric}.',
+            f'{name} se estrena en la tabla de {category} con {metric}.',
+            f'Ya tenemos la primera referencia de {name} en {category}. Ha marcado {metric}.',
+            f'{name} completa su primera vuelta cronometrada en {category} con {metric}.',
         ),
         'class_best': (
             f'{name} marca el mejor tiempo de {category}: {metric}.',
             f'Nueva referencia en {category}: {name} con {metric}.',
             f'{name} logra la mejor vuelta de {category}: {metric}.',
+            f'Cambia la referencia de {category}. {name} acaba de marcar {metric}.',
+            f'El crono se para en {metric} para {name}. Es el mejor tiempo de {category}.',
+            f'{name} deja el tiempo a batir en {category} en {metric}.',
         ),
     }[kind]
     key = json.dumps([kind, name, category, metric, gain_ms], ensure_ascii=False)
@@ -164,8 +174,8 @@ def build_story(session, standings, director=None):
         group.append(c)
         c['rank'] = len(group)
     race = mode.upper().startswith('RACE')
-    timed = mode.upper().startswith(('PRACTICE', 'QUAL', 'WARMUP'))
-    context = 'CARRERA' if race else 'CLASIFICACIÓN' if mode.upper().startswith('QUAL') else 'ENTRENAMIENTOS' if timed else mode
+    timed = mode.upper().startswith(('PRACTICE', 'QUAL', 'WARMUP', 'TESTDAY', 'HYPERPOLE'))
+    context = 'CARRERA' if race else 'CLASIFICACIÓN' if mode.upper().startswith(('QUAL', 'HYPERPOLE')) else 'ENTRENAMIENTOS' if timed else mode
     active = lambda c: not (c.get('pitting') or c.get('inGarageStall') or c.get('disconnected') or c.get('suspended')) and not terminal_status(c.get('finishStatus'))
     focused = [c for c in cars if c.get('focus') is True or c.get('hasFocus') is True]
     focus = focused[0] if len(focused) == 1 else None
@@ -344,8 +354,13 @@ def build_story(session, standings, director=None):
     if (camera and green and (title == 'SITUACIÓN DE CARRERA' or duel)
             and len({c['position'] for c in cars}) == len(cars)):
         notes = tuple(camera_notes(camera, groups[camera['cls']], active, memory, pace, pits, summaries))
-    return dict(_duel=duel, _chaser=chaser, _notes=notes, _change_at=change_at,
-                _shot=(camera['slot'], camera['name'], camera['cls']) if camera and green else None,
+    extras = director.commentary.observe(session, groups, camera, active, race, timed, pits,
+                                         director.pace, context) if on_air else ()
+    can_resume = bool(camera and active(camera) and not camera.get('underYellow')
+                      and session.get('gamePhase') == 5 and (green or timed)
+                      and str(session.get('yellowFlagState', '')).strip().lower() in ('', 'none', '0'))
+    return dict(_commentary=extras, _can_resume=can_resume, _duel=duel, _chaser=chaser, _notes=notes, _change_at=change_at,
+                _shot=(camera['slot'], camera['name'], camera['cls']) if camera and (green or timed) else None,
                 _sample=session['currentEventTime'], focus_slot=focus['slot'] if focus else None,
                 _participants=tuple(excluded), _original_title=title, _subject_slot=subject['slot'],
                 voice_story=voice_story,secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=resource_text(subject, 've'),fuel=resource_text(subject, 'fuel'),focus=focus['name'] if focus else '',status='live')
@@ -406,6 +421,7 @@ class StoryDirector:
         self.memory = SportingMemory()
         self.pace = PaceNews()
         self.pits = PitNews()
+        self.commentary = SessionCommentary()
         self.reset()
 
     def reset(self):
@@ -417,6 +433,7 @@ class StoryDirector:
         self.memory.reset()
         self.pace.reset()
         self.pits.reset()
+        self.commentary.reset()
         self.editorial_key = self.editorial_clock = self.editorial_current = None
         self.editorial_since = None
         self.editorial_seen = {}
@@ -798,7 +815,7 @@ def mark_scope(data):
         return
     slot = data.get('focus_slot')
     if data['title'] != data.get('_original_title'):
-        data.update(_notes=(), _duel=None, _change_at=None, _participants=())
+        data.update(_notes=(), _commentary=(), _duel=None, _change_at=None, _participants=())
     if slot is None or data['title'] == 'CAMBIO METEOROLÓGICO':
         data['scope'] = 'general'
     elif slot == data.get('_subject_slot') or any(

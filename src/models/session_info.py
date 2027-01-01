@@ -37,8 +37,12 @@ class SessionInfo:
     server_port: int = 0
     player_name: str = ""
     player_file_name: str = ""
+    # Preserve the difference between an omitted weather reading and an explicit zero.
+    narrator_conditions: Dict[str, float] = None
     
     def __post_init__(self):
+        if self.narrator_conditions is None:
+            self.narrator_conditions = {}
         if self.sector_flags is None:
             self.sector_flags = []
         if self.race_completion is None:

@@ -85,7 +85,10 @@ class QuietCommentary:
         self.last = {}
         self.facts = set()
         self.counts = {}
-        self.last_interval = -1e9
+        self.last_interval = self.last_extra = -1e9
+        self.topics, self.told = {}, {}
+        self.previous, self.present = set(), set()
+        self.advancing = False
         self.shot = self.sample = self.session = None
 
     def observe(self, session, data):
@@ -95,6 +98,9 @@ class QuietCommentary:
         shot, sample = data.get('_shot'), data.get('_sample')
         stable = (shot is not None and shot == self.shot and sample is not None
                   and self.sample is not None and 0 < sample - self.sample <= 6)
+        self.advancing = (sample is not None and self.sample is not None and 0 < sample-self.sample <= 6)
+        self.previous = self.present
+        self.present = {(None if n.general else shot, n.kind, n.fact) for n in data.get('_commentary', ())}
         self.shot, self.sample = shot, sample
         return stable
 
@@ -122,4 +128,35 @@ class QuietCommentary:
                     self.last_interval = now
                 return True
             return False
+        return False
+
+    def offer_more(self, data, queue, now, render, stable):
+        """One confirmed fact, with no backlog. Urgent news keeps the normal voice path."""
+        if not self.advancing or data.get('lang') == 'en':
+            return False
+        for note in data.get('_commentary', ()):
+            if not note.general and (not stable or data.get('scope') != 'focus'):
+                continue
+            subject = None if note.general else self.shot
+            key = (subject, note.kind, note.fact)
+            if key not in self.previous or key in self.told:
+                continue
+            if now-self.topics.get(note.kind, -1e9) < note.cooldown:
+                continue
+            if not note.general and note.pause >= 20 and now-self.last.get(subject, -1e9) < 48:
+                continue
+            if queue.quiet_seconds() < note.pause or now-self.last_extra < note.pause:
+                continue
+            count = self.counts.get(note.kind, 0)
+            line = render(note.lines[count % len(note.lines)])
+            if not queue.submit('detail-' + repr(key), line, priority=15, ttl=5):
+                return False
+            self.told[key] = now
+            if len(self.told) > 1024:
+                self.told.pop(next(iter(self.told)))
+            self.last_extra = self.topics[note.kind] = now
+            if not note.general:
+                self.last[subject] = now
+            self.counts[note.kind] = count + 1
+            return True
         return False
