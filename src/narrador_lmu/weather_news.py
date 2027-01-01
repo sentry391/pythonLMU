@@ -23,7 +23,7 @@ def readings(session):
         value = session.get(src)
         if valid(value, -30, maximum):
             result[name] = round(value, 1)
-    wet = session.get('averagePathWetness')
+    wet = session.get('averagePathWetness', session.get('pathWetness'))
     if valid(wet, 0, 1):
         result['wetness'] = round(wet * 100)
         low, high = session.get('minPathWetness'), session.get('maxPathWetness')

@@ -17,9 +17,9 @@ print("demo EN:", s.get("status"), "|", s.get("title"), "|", s.get("story"))
 assert s.get("lang") == "en" and not __import__("narrador_lmu.idioma", fromlist=["x"]).looks_spanish(s.get("story", ""))
 v = FakeVoice("es"); s = run(demo=True, live_voice=v); print("demo ES:", s.get("title"), "|", s.get("story")); assert "lang" not in s
 # formato del puente real del programa (con lluvia)
-inst = uuid.uuid4().hex; t0 = time.monotonic()
+inst = uuid.uuid4().hex
 def provider():
-    now = 5000 + (time.monotonic() - t0) * 10
+    now = stop.now
     return {"schema": "narrador.lmu.v1", "instance": inst, "status": "live", "generation": 1, "age_s": 0.1,
             "session": dict(session="RACE", trackName="Spa", currentEventTime=now, startEventTime=0, gamePhase=5,
                             yellowFlagState="NONE", raining=0.0 if now < 5050 else 0.6, pathWetness=0.2),
@@ -30,13 +30,31 @@ def provider():
                                lastLapTime=208.1, pitting=False, inGarageStall=False, disconnected=False, suspended=False, finishStatus="",
                                underYellow=False, lapsBehindNext=0, lapsBehindLeader=0, timeBehindLeader=0.8, timeBehindNext=0.8, vehicleName="P", focus=False, hasFocus=False)],
             "incidents": []}
-v = FakeVoice("en"); stop = threading.Event()
-th = threading.Thread(target=N.poll, kwargs=dict(demo=False, stop=stop, provider=provider, live_voice=v), daemon=True); th.start()
-titles = set()
-for _ in range(56):
-    time.sleep(0.25)
-    with N.LOCK: titles.add((N.STATE.get("title"), N.STATE.get("story")))
-stop.set(); th.join(5)
-for t in sorted(titles, key=str): print("puente EN:", t)
-assert any(t[0] == "WEATHER CHANGE" for t in titles), "aviso de lluvia en ingles"
+# El bucle espera tres segundos por lectura. Avanzar el reloj simulado con
+# esa misma cadencia mantiene la cobertura sin depender de la carga del equipo.
+class Clock:
+    def __init__(self, step):
+        self.now, self.step, self.frames = 5000, step, []
+
+    def is_set(self):
+        return self.now > 5120
+
+    def wait(self, seconds):
+        with N.LOCK:
+            self.frames.append((self.now, N.STATE.get("title"), N.STATE.get("story")))
+        self.now += self.step
+
+for step in (3, 30):
+    stop = Clock(step)
+    v = FakeVoice("en")
+    N.poll(False, stop, provider=provider, live_voice=v, diagnostics=False)
+    changes = [f for f in stop.frames if f[1] == "WEATHER CHANGE"]
+    if step == 30:
+        assert not changes, "No inferir lluvia entre lecturas separadas por 30 segundos"
+        continue
+    assert stop.frames[0][1] == "BATTLE FOR THE LEAD"
+    assert changes and changes[0][0] >= 5060, "aviso de lluvia confirmado en inglés"
+    assert "Rain is starting to fall" in changes[0][2] and "20 percent" in changes[0][2], changes
+    assert stop.frames[-1][1] == "BATTLE FOR THE LEAD"
+    assert len({d.get("_bulletin_at") for d in v.seen if d["title"] == "CAMBIO METEOROLÓGICO"}) == 1
 print("OK poll")

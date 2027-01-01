@@ -386,9 +386,11 @@ def build_story(session, standings, director=None):
             data['_commentary'] += tuple(
                 Note(kind, key, (line,), pause, 480 if kind == 'weather' else 180, True)
                 for kind, key, line, pause in director.weather.reports(report))
-            if title in ('SITUACIÓN DE CARRERA', 'TIEMPOS DE SESIÓN'):
+            routine = title in ('SITUACIÓN DE CARRERA', 'TIEMPOS DE SESIÓN')
+            # A sustained battle can otherwise hide every confirmed rain transition.
+            if routine or title.startswith('LUCHA POR '):
                 headline = director.weather.headline(report, track.replace('_', ' '))
-                if not headline and camera is subject:
+                if not headline and routine and camera is subject:
                     headline = director.commentary.pit_headline
                 if headline:
                     data.update(headline)
