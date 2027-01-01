@@ -702,6 +702,7 @@ class BroadcastBackend:
         from incidents.incident_fusion import add_incident, extend_contact
         if self.race_data.control_generation() != generation:
             return
+        from incidents.participants import native_pair
         self.replay_manager.record_native_contact(contact, continued, slot, generation, group)
         with self._incidents_lock:
             if self.race_data.control_generation() != generation:
@@ -713,7 +714,8 @@ class BroadcastBackend:
                 driver_name=contact.player, game_time=contact.et,
                 description=f"LMU: {contact.contact_with} (severity unverified)",
                 active=False, replay_generation=generation, native_unverified=True,
-                native_group=group, native_last_et=contact.et))
+                native_group=group, native_last_et=contact.et,
+                participants=native_pair(contact, slot, group)))
             from incidents.incident_fusion import trim_incident_history
             trim_incident_history(self._incidents)
 
@@ -976,9 +978,8 @@ class BroadcastBackend:
             st.incidents = [row for row in self._incidents
                             if self._mock or row.replay_generation == self._incident_generation]
         st.pinned = self.pinned_car.get_pinned_info()
-        focused = self.client.last_focused_slot_id
-        st.focused_slot = focused if focused is not None else -1
-        st.focused_driver = self.focused_driver_name
+        st.focused_slot = st.focused.slot_id if st.focused is not None else -1
+        st.focused_driver = st.focused.driver_name if st.focused is not None else ""
         st.last_status = self.last_status
         if manual_status.startswith('Replay pendiente:'):
             st.last_status = manual_status
@@ -1221,6 +1222,8 @@ class BroadcastBackend:
                     "speed": focused.speed,
                     "pitting": bool(getattr(focused, "pitting", False)),
                 })
+            else:
+                self.overlay_server.update_focused_car({})
             with self._incidents_lock:
                 incidents = [i for i in self._incidents
                              if self._mock or i.replay_generation == self._incident_generation]
@@ -1839,7 +1842,9 @@ class BroadcastBackend:
         ts = float(getattr(incident, "game_time", 0.0) or 0.0)
         accepted = self.replay_manager.trigger_incident_replay(
             int(slot), ts, driver_name=getattr(incident, 'driver_name', ''),
-            target_generation=getattr(incident, 'replay_generation', None))
+            target_generation=getattr(incident, 'replay_generation', None),
+            participants=() if getattr(incident, 'native_unverified', False)
+            else getattr(incident, 'participants', ()))
         self.last_status = (self.replay_manager.manual_request_status() or
                             ("Replay solicitado: " + self.driver_name_for(incident)
                              if accepted else "Replay no disponible; comprueba el estado"))

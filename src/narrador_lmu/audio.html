@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PythonLMU · Audio del narrador</title>
+<style>html,body{background:transparent;margin:0;overflow:hidden}</style>
+<body>
+<script>
+"use strict";
+const client = crypto.randomUUID().replaceAll("-", "");
+let current = "", player = null;
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+function send(seen, result = "") {
+  return fetch("/api/audio", {
+    method: "POST", cache: "no-store", signal: AbortSignal.timeout(3000),
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({client, seen, result})
+  });
+}
+function stop() {
+  if (player) {
+    player.onended = player.onerror = null;
+    player.pause();
+    URL.revokeObjectURL(player.src);
+    player = null;
+  }
+  current = "";
+}
+function play(id, blob) {
+  stop();
+  current = id;
+  const audio = new Audio(URL.createObjectURL(blob));
+  player = audio;
+  function finish(result) {
+    if (player !== audio) return;
+    stop();
+    send(id, result).catch(() => {});
+  }
+  audio.onended = () => finish("ended");
+  audio.onerror = () => finish("error");
+  audio.play().catch(() => finish("error"));
+}
+async function listen() {
+  for (;;) {
+    try {
+      const response = await send(current);
+      if (!response.ok) throw new Error("Fuente ocupada o desconectada");
+      const id = response.headers.get("X-Clip");
+      if (response.status === 200) {
+        play(id, await response.blob());
+      } else if (!id) {
+        stop();
+      }
+    } catch {
+      stop();
+      await delay(800);
+    }
+  }
+}
+window.addEventListener("pagehide", stop);
+listen();
+</script>
+</body>
+</html>

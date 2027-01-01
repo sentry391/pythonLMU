@@ -25,7 +25,55 @@ El modo autónomo de consola todavía no incluye este controlador.
 
 ## Voz local experimental
 
-En **Overlay**, abre **Configuración de voz (experimental)**. Selecciona Solo texto, Solo voz o Texto y voz. La voz usa System.Speech de Windows, sin servicios de nube ni paquetes nuevos. En Solo texto puedes seleccionar una voz instalada y pulsar Escuchar voz de prueba. Ajusta volumen y velocidad antes de activar la voz en directo. Si no hay una voz española compatible instalada, selecciona una voz disponible o conserva Solo texto. En Solo voz, el banner vuelve a mostrarse si la reproducción no está confirmada o falla. Comprueba en OBS la captura del dispositivo de audio de Windows; la voz no se transmite como audio de la fuente de navegador.
+En **Overlay**, abre **Configuración de voz (experimental)**. Selecciona Solo texto, Solo voz o Texto y voz. Por defecto se usa System.Speech de Windows, sin servicios de nube ni paquetes nuevos. También puedes instalar Piper por separado. En Solo texto puedes seleccionar una voz instalada y pulsar Escuchar voz de prueba. Ajusta volumen y velocidad antes de activar la voz en directo. Si no hay una voz española compatible instalada, selecciona una voz disponible o conserva Solo texto. En Solo voz, el banner vuelve a mostrarse si la reproducción no está confirmada o falla. La reproducción local es la salida inicial. El cartel de OBS en `/overlay` sigue siendo exclusivamente visual.
+
+### Captura directa de PythonLMU en OBS
+
+1. En **Overlay > Configuración de voz (experimental)**, selecciona **Solo texto** para hacer la prueba. En **Salida**, elige **Audio de aplicación**. Si usabas el navegador, el programa conserva esa elección hasta que la cambies.
+2. En OBS añade una fuente de **Captura de audio de aplicación** y selecciona la ventana **LMU Broadcasting**. Puede aparecer junto a `python.exe` o `pythonw.exe`. Comprueba el título de la ventana si tienes varias aplicaciones Python abiertas.
+3. Pulsa **Escuchar voz de prueba**. Comprueba el medidor de la fuente y haz una grabación breve. Si oyes la voz dos veces, revisa si el audio del escritorio también la está capturando.
+4. Activa **Texto y voz** o **Solo voz** para el directo. Conserva el cartel de `/overlay`. Puedes dejar inactiva la fuente de audio de `/audio`.
+
+Tanto Piper como Windows generan la frase en memoria. PythonLMU la reproduce en su propio proceso por el dispositivo predeterminado de Windows. La voz de prueba y el respaldo de Windows utilizan la misma salida que el directo. La reproducción local funciona con OBS cerrado. Si la captura de la aplicación falla, puedes elegir **Navegador OBS**.
+
+### Salida por navegador en OBS
+
+1. Activa el narrador en **Overlay**. En **Configuración de voz (experimental)** selecciona **Solo texto**, elige **Navegador OBS** en **Salida** y pulsa **Copiar URL de audio**.
+2. En la escena de OBS añade una fuente de **Navegador** llamada **Voz del narrador**. Pega `http://127.0.0.1:8765/audio` y marca **Controlar audio vía OBS**. Es una página transparente. Mantén la fuente activa y conserva la URL del cartel en su fuente habitual.
+3. Comprueba que PythonLMU indica **Fuente de audio conectada**. Selecciona la voz, pulsa **Escuchar voz de prueba** y observa el medidor de la fuente en OBS. La confirmación del navegador indica que ha terminado de reproducir la frase. Comprueba también el volumen, el silencio y las pistas de emisión y grabación en OBS.
+4. Selecciona **Texto y voz** o **Solo voz** para el directo. Si también quieres oír al narrador, abre **Propiedades de Audio avanzadas** en OBS. En **Monitorización de audio** selecciona **Monitorización activada** (en algunas versiones, **Monitorización y salida**). La opción **Solo monitorización (salida silenciada)** deja la voz fuera de la emisión. Evita capturar el dispositivo de monitorización otra vez por el audio de escritorio. Deselige **Navegador OBS** en **Salida** para recuperar la reproducción local.
+
+La salida se guarda en el perfil y funciona con Piper y las voces de Windows, incluido el respaldo. Al enviar a OBS, PythonLMU suprime su propia reproducción local. Usa **Añadir existente** para compartir una sola fuente entre escenas. Evita abrir la URL de audio en otro navegador, ya que el primer receptor activo conserva la conexión. Si iniciaste OBS antes que el narrador, actualiza la fuente de audio en OBS después de activar el narrador.
+
+La fuente recibe solo la locución actual por el servidor local de PythonLMU. Si se desconecta, se descarta la frase pendiente y el modo **Solo voz** vuelve a mostrar texto al detectar la pérdida. Los diagnósticos de voz incluyen `output` y `obs_connected`. La conexión no indica si OBS ha incluido la voz en la pista de emisión. Verifica una grabación breve antes del directo.
+
+### Voz neuronal opcional con Piper (Windows x64)
+
+1. Abre **Overlay > Configuración de voz (experimental)**, elige **Solo texto** y despliega **Descargar voces de Piper**. Marca uno o varios modelos y pulsa **Descargar selección**. La aplicación prepara [Piper 1.9.2](https://pypi.org/project/piper-tts/1.9.2/) en un entorno separado si hace falta. Se necesita Internet durante la instalación. El tamaño indicado corresponde a los modelos, sin contar el motor.
+2. Espera a que termine la comprobación de síntesis. La lista **Voz** se actualiza sin reiniciar y conserva tu elección anterior. Selecciona una voz, pulsa **Escuchar voz de prueba** y prueba **Texto y voz** en DEMO. Comprueba el medidor de la salida elegida en OBS. **Detectar voces instaladas** también actualiza las voces de Windows y las que copies manualmente.
+3. Para volver a Windows, selecciona **Windows en español (automático)** u otra voz instalada. Para quitar Piper, cambia primero de voz, cierra PythonLMU y elimina únicamente la carpeta `%LOCALAPPDATA%\PythonLMU\piper`. Esta instalación es compartida por las copias del programa del mismo usuario.
+
+Los cinco [modelos de español de España](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES) ofrecen seis voces. Los archivos se descargan del proveedor bajo demanda y se guardan en `%LOCALAPPDATA%\PythonLMU\piper\voices`. Consulta la ficha de cada modelo y los créditos de los datos de entrenamiento.
+
+| Número | Modelo | Descarga aproximada |
+|---|---|---:|
+| 1 | [DaveFX](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/davefx/medium/MODEL_CARD) | 63 MB |
+| 2 | [SHARVARD](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/sharvard/medium/MODEL_CARD), masculina y femenina | 77 MB |
+| 3 | [CarlFM](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/carlfm/x_low/MODEL_CARD) | 28 MB |
+| 4 | [MLS 10246](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/mls_10246/low/MODEL_CARD) | 63 MB |
+| 5 | [MLS 9972](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/mls_9972/low/MODEL_CARD) | 63 MB |
+
+SHARVARD utiliza el [conjunto de grabaciones de la Universidad de Edimburgo](https://datashare.ed.ac.uk/handle/10283/574), con licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Ambas voces comparten una descarga y se distinguen en la lista de reproducción y en la prueba de síntesis.
+
+También puedes usar `scripts\install_piper.bat`. Escribe los números separados por comas, por ejemplo `1,2`, o pulsa `T` para todas. Intro conserva la opción inicial de DaveFX. Con `LMU_NO_PAUSE` definido, el instalador mantiene el comportamiento automático anterior. Para interrumpir una instalación desde el panel pulsa **Cancelar descarga**. Los modelos ya descargados se conservan.
+
+Si usas Python de Microsoft Store, Windows puede guardar el entorno en la carpeta privada del paquete. El instalador utiliza el Python de la aplicación cuando está disponible y muestra la ruta real de Piper. Si una instalación anterior se interrumpió al crear el entorno, cierra PythonLMU y vuelve a ejecutar el instalador actualizado. Reutiliza el entorno sin borrarlo. No hace falta mover carpetas ni cambiar de distribución de Python.
+
+El modelo se ejecuta en CPU y se reutiliza entre locuciones en directo. La voz de prueba usa su propio proceso y muestra el error si falla. En directo, si Piper falla antes de autorizar la reproducción de una frase todavía vigente, el narrador intenta usar una voz española de Windows. Después de autorizar el audio, evita repetir la frase. Al interrumpir una frase que ya está sonando, Piper conserva el modelo cargado. Si se cancela durante la síntesis o se cambia de voz, el proceso se cierra y la siguiente locución puede tardar más.
+
+**Diagnóstico.** El botón **Abrir registros del narrador** abre `%LOCALAPPDATA%\PythonLMU\logs`. El instalador escribe `piper_install.json` con la selección, los modelos comprobados, la fase alcanzada, el resultado y si la ruta se redirigió. También imprime su ubicación real en la consola. Si falla antes de iniciar Python, no se genera este informe. El archivo `piper_check.json` contiene el resultado de la comprobación del último modelo probado, los tiempos de carga y síntesis y la duración del audio en milisegundos. Puedes compartirlo sin incluir los nombres de los pilotos. No mide la reproducción ni el rendimiento durante una carrera. Si la instalación falla antes de la comprobación, el archivo puede faltar o corresponder a una ejecución anterior.
+
+En directo, consulta `last_finished` en `narrator_voice_history_*.jsonl`. Para Piper se registra el motor utilizado, el modelo, si se cargó en esa petición (`cold_start`), la síntesis (`synthesis_ms`), el tiempo hasta tener el audio listo (`ready_ms`) y su duración (`audio_ms`) cuando estén disponibles. `fallback` indica por qué se intentó el respaldo. Estos historiales sí pueden contener nombres y frases.
 
 Usa Abrir registros del narrador para localizar el JSON y los historiales rotativos, incluso cuando Windows redirige el perfil de Python. Los registros pueden incluir nombres de pilotos.
 
@@ -33,11 +81,9 @@ Si el puerto 8765 está ocupado o no se puede iniciar el servicio, el panel
 muestra el error. Cierra el servicio que ocupa el puerto y pulsa Restablecer
 narrador antes de volver a activarlo. No arranques simultáneamente ambas variantes.
 
-En la beta 10, al elegir una nueva lucha de carrera, el narrador favorece al piloto enfocado
-si participa en un duelo de tendencia y prioridad deportiva comparables y la diferencia no supera en más de
-0,30 s a la de la alternativa. La preferencia se aplica tanto al perseguidor como al
-piloto que defiende la posición. Se respetan la rotación, el tiempo de lectura y
-la prioridad de los incidentes y cambios de posición. El narrador no mueve la cámara.
+En directo, un cambio de cámara confirmado da paso al nuevo piloto aunque
+el tiempo de lectura de la lucha anterior no se haya agotado. Las frases
+ya iniciadas pueden terminar. El narrador no mueve la cámara.
 
 ## Luchas y regreso al directo
 
@@ -50,3 +96,24 @@ Una repetición confirmada puede conservar hasta dos minutos los puestos inicial
 El progreso compara posiciones observadas. No implica que se haya visto un adelantamiento. Se vuelven a medir el ritmo, el tiempo en cabeza y las diferencias. Los movimientos de entrada y salida de boxes requieren observaciones nuevas.
 
 La Beta 10 es candidata experimental a pruebas reales. Conserva la Beta 9 publicada para volver atrás y no ejecutes ambas simultáneamente. La voz y el aspecto de OBS deben comprobarse en una retransmisión real.
+
+
+### Cámara y pausas del narrador integrado
+
+El panel principal sigue al coche que LMU identifica de forma inequívoca en
+la clasificación. La última orden del director puede preceder a la imagen.
+El narrador comprueba el foco en cada lectura de su fuente de datos. El panel
+secundario puede mostrar otra noticia, identificada con «Además». Se mantienen
+los avisos generales, las incidencias, los cambios de líder y los mejores
+tiempos de categoría. Las noticias de otro piloto ajeno a la acción enfocada
+llevan un aviso de cambio de contexto. Las repeticiones usan su propia fuente.
+
+En carrera con bandera verde se permiten comentarios breves de ritmo, progreso,
+relevos, liderato o diferencias de categoría tras al menos 45 segundos sin voz.
+Se necesitan dos lecturas consecutivas con el mismo foco y tiempo en avance.
+Los comentarios adicionales del mismo piloto se separan al menos dos minutos.
+Entre dos comentarios adicionales de diferencia estable pasan al menos 150
+segundos, aunque cambie la cámara. Las noticias deportivas tienen prioridad
+y no se fuerza una frase periódica.
+El historial del narrador guarda `focus`, `focus_slot` y `scope` para contrastar
+la cámara comunicada por LMU con cada noticia.

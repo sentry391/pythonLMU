@@ -55,7 +55,7 @@ if errorlevel 1 goto failed_log
 echo    Listo.
 
 REM ---- 4. Voz del narrador ----------------------------------------------
-echo [4/5] Descargando la voz natural del narrador (espanol e ingles)...
+echo [4/5] Descargando la voz natural del narrador (castellano)...
 call "%DEST%\instalar_voz_neural.bat" >> "%DEST%\instalacion.log" 2>&1
 if errorlevel 1 (echo    No se pudo descargar; el narrador usara la voz de Windows.) else (echo    Listo.)
 

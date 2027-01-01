@@ -307,11 +307,14 @@ class ObsController:
         items = [(n, base_url + p, w, h, x, y, on) for n, p, w, h, x, y, on in OVERLAYS]
         if narrator_url:
             items.append(("Narrador", narrator_url, 1920, 1080, 0, 0, False))
+            # Voz del narrador por el mezclador de OBS (Salida > Navegador OBS):
+            # sirve aunque OBS esté en otro PC.
+            items.append(("Voz del narrador", narrator_url.rsplit("/", 1)[0] + "/audio", 8, 8, 0, 0, True))
         created = updated = 0
         for name, url, w, h, x, y, on in items:
             input_name = "Risan - " + name
             settings = {"url": url, "width": int(w * sx), "height": int(h * sy), "shutdown": False,
-                        "reroute_audio": False}
+                        "reroute_audio": name == "Voz del narrador"}
             item_id = None
             try:
                 item_id = self._request(ws, "CreateInput", {

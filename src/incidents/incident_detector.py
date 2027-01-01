@@ -126,6 +126,7 @@ class IncidentDetector:
         for slot_id in state.slot_resets:
             self._history.pop(slot_id, None)
             self._classifier.reset_driver(slot_id)
+            self._multi_car.reset_driver(slot_id)
             for det in self._detectors:
                 det.reset_driver(slot_id)
 
@@ -176,6 +177,7 @@ class IncidentDetector:
             self._classifier.process([], state)
             return []
 
+        self._multi_car.observe_contacts(raw, state.game_time)
         incidents = self._classifier.process(raw, state)
 
         incidents = self._multi_car.update(incidents, state.game_time)

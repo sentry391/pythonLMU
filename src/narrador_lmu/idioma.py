@@ -225,11 +225,37 @@ def _parse(text, memo):
     return None
 
 
+_COLLISION = re.compile(r"^(Repetición del incidente|Incidente) entre (.+)\.$")
+_CAR = re.compile(r"\bel (coche|.+?)(?: número (\S+))? de ")
+
+
+def _collision(text):
+    """Avisos de colisión de pythonLMU ('Incidente entre el ... número 6 de X y ...')."""
+    m = _COLLISION.match(text)
+    if not m:
+        return None
+    def car(c):
+        label = "car" if c.group(1) == "coche" else "the " + c.group(1)
+        if c.group(2):
+            label = ("car" if c.group(1) == "coche" else label) + " #" + c.group(2)
+        return label + " of "
+    names = m.group(2).split(", ")
+    last = names.pop().rsplit(" y ", 1)
+    names += last
+    cars = [_CAR.sub(car, n) for n in names]
+    joined = ", ".join(cars[:-1]) + " and " + cars[-1] if len(cars) > 1 else cars[0]
+    head = "Replay of the incident between" if m.group(1).startswith("Repetición") else "Incident between"
+    return f"{head} {joined}."
+
+
 def translate_story(text, name="", cls=""):
     """Traduce una o varias frases. Si no se reconoce, se usa una frase generica
     en ingles para no mezclar idiomas."""
     if not isinstance(text, str) or not text.strip():
         return text
+    collision = _collision(text.strip())
+    if collision:
+        return collision
     parts = _parse(text.strip(), {})
     if parts is None:
         # Traduce lo que se reconozca desde el principio y omite el resto.

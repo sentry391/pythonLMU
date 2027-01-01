@@ -238,7 +238,7 @@ class TimedVoiceVariantsTests(unittest.TestCase):
             for fact in (name, category, metric, '243 ms'):
                 self.assertIn(fact, text)
             forms.add(text.replace(metric, 'LAP'))
-        self.assertEqual(len(forms), 3)
+        self.assertEqual(len(forms), 6)
 
     def test_first_and_class_record_retain_lap_and_category(self):
         for kind in ('first', 'class_best'):

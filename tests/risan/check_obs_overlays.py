@@ -77,7 +77,10 @@ print("1ª vez:", obs.overlay_status)
 ov = obs_state["scenes"][OVERLAY_SCENE]
 print("en la escena:", len(ov), "| visibles:", sum(i["enabled"] for i in ov), "| clasificación en", ov[0]["pos"], "| ancho", obs_state["inputs"]["Risan - Clasificacion"]["width"])
 print("dentro de Directo:", [i["src"] for i in obs_state["scenes"]["Directo"]], "| Repeticion:", [i["src"] for i in obs_state["scenes"]["Repeticion"]])
-assert len(ov) == len(OVERLAYS) + 1 and ov[0]["pos"] == (26.7, 26.7)
+assert len(ov) == len(OVERLAYS) + 2 and ov[0]["pos"] == (26.7, 26.7)
+voz = obs_state["inputs"]["Risan - Voz del narrador"]
+assert voz["url"] == "http://127.0.0.1:8765/audio" and voz.get("reroute_audio") is True, voz
+assert obs_state["inputs"]["Risan - Clasificacion"].get("reroute_audio") is False
 assert obs_state["inputs"]["Risan - Clasificacion"]["url"] == "http://127.0.0.1:8081/standings.html"
 # 2ª vez con otra IP: actualiza direcciones, no duplica, no mueve lo colocado
 ov[0]["pos"] = (5, 5); obs.overlay_status = ""
@@ -87,6 +90,6 @@ for _ in range(50):
     time.sleep(0.1)
 print("2ª vez:", obs.overlay_status)
 print("url ahora:", obs_state["inputs"]["Risan - Clasificacion"]["url"], "| posición respetada:", ov[0]["pos"], "| elementos:", len(ov), "| en Directo:", len(obs_state["scenes"]["Directo"]))
-assert ov[0]["pos"] == (5, 5) and len(ov) == len(OVERLAYS) + 1 and len(obs_state["scenes"]["Directo"]) == 1
+assert ov[0]["pos"] == (5, 5) and len(ov) == len(OVERLAYS) + 2 and len(obs_state["scenes"]["Directo"]) == 1
 assert obs_state["inputs"]["Risan - Clasificacion"]["url"].startswith("http://192.168.1.50:8081/")
 obs.stop(); print("OK obs overlays")

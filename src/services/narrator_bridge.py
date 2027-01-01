@@ -3,6 +3,35 @@ import math
 import uuid
 
 
+def optional_fields(source, fields):
+    """Only copy finite measurements and plain text from the cached LMU frame."""
+    result = {}
+    for key, attr in fields.items():
+        value = getattr(source, attr, None)
+        if isinstance(value, str) and value.strip():
+            result[key] = value.strip()[:100]
+        elif type(value) in (int, float) and math.isfinite(value):
+            result[key] = value
+    return result
+
+
+CAR_FIELDS = {
+    "carNumber": "display_car_number", "estimatedLapTime": "estimated_lap_time",
+    "timeIntoLap": "time_into_lap", "currentSectorTime1": "current_sector_time_1",
+    "bestSectorTime1": "best_sector_time_1",
+    "totalPitStops": "total_pit_stops", "lastPitStopTime": "last_pit_stop_time",
+    "penalties": "penalties", "frontCompound": "tire_compound_name_front",
+    "rearCompound": "tire_compound_name_rear", "tyreCompound": "actual_tyre_compound",
+    "frontWear": "tire_wear_front", "rearWear": "tire_wear_rear",
+    "lapDistance": "lap_distance",
+}
+SESSION_FIELDS = {
+    "remaining": "time_remaining_in_game_phase", "endEventTime": "end_event_time",
+    "ambientTemp": "ambient_temp", "trackTemp": "track_temp",
+    "numberOfVehicles": "number_of_vehicles", "trackLength": "lap_distance",
+}
+
+
 def make_narrator_provider(race_data, live_allowed, replay_snapshot=None, incident_snapshot=None):
     instance = uuid.uuid4().hex
 
@@ -33,6 +62,7 @@ def make_narrator_provider(race_data, live_allowed, replay_snapshot=None, incide
                        timeBehindNext=r.time_behind_next,
                        vehicleName=r.vehicle_name, focus=r.is_focused is True,
                        hasFocus=r.has_focus is True)
+            car.update(optional_fields(r, CAR_FIELDS))
             v = r.ve_fraction
             if (r.ve_available and isinstance(v, (int, float))
                     and not isinstance(v, bool) and math.isfinite(v) and 0 <= v <= 1):
@@ -47,14 +77,17 @@ def make_narrator_provider(race_data, live_allowed, replay_snapshot=None, incide
             incidents = narrator_incidents(incident_snapshot(), generation, session.current_event_time)
         if not live_allowed() or race_data.control_generation() != generation:
             return dict(result, status="not_live")
+        extra = optional_fields(session, SESSION_FIELDS)
+        for key in ("raining", "averagePathWetness"):
+            value = getattr(session, "narrator_conditions", {}).get(key)
+            if type(value) in (int, float) and math.isfinite(value):
+                extra[key] = value
         return dict(result, status="live", generation=generation, age_s=age,
                     session=dict(session=session.session, trackName=session.track_name,
                                  currentEventTime=session.current_event_time,
                                  startEventTime=session.start_event_time,
                                  gamePhase=session.game_phase,
-                                 yellowFlagState=session.yellow_flag_state,
-                                 raining=getattr(session, "raining", 0.0),
-                                 pathWetness=getattr(session, "average_path_wetness", 0.0)),
+                                 yellowFlagState=session.yellow_flag_state, **extra),
                     standings=cars, **({"incidents": incidents} if incident_snapshot is not None else {}))
 
     return snapshot
@@ -81,6 +114,8 @@ def narrator_incidents(rows, generation, live_time):
                     source="REST+damage" if inc.native_promoted else
                            "REST+SHM" if inc.native_confirmed else "SHM",
                     involvedSlots=list(inc.involved_drivers))
+        if len(inc.participants) > 1:
+            item["participants"] = [car.payload() for car in inc.participants]
         if not inc.native_promoted and math.isfinite(inc.magnitude) and inc.magnitude > 0:
             # Only a genuine impact modifier justifies reporting raw SDK magnitude.
             if IncidentType.IMPACT in inc.modifiers:

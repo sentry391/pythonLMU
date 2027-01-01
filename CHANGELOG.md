@@ -1,6 +1,15 @@
 # Changelog
 
 
+## Risan Apps · beta 11 (1 de enero de 2027)
+
+Integradas las mejoras nuevas de sentry391 en la versión Risan Apps:
+
+- Voz con su motor Piper (DaveFX y SHARVARD masculina/femenina), que se ejecuta aparte y usa la voz de Windows como respaldo. El instalador la prepara sola y reutiliza las voces ya descargadas; los nombres guardados «Neural · …» se convierten solos.
+- Salida de voz por «Audio de aplicación» o por «Navegador OBS». El botón de overlays crea también la fuente «Risan - Voz del narrador», que funciona con OBS en otro PC.
+- Cortes de cámara y comentario más espaciado, avisos de colisión unificados (también en inglés) y narración en español de entrenamientos, clasificación y carrera.
+- Se mantienen el idioma del narrador, el modo piloto, la red local y la marca Risan Apps.
+
 ## Unificación con la versión Risan Apps (RISAN LMU Director)
 
 - Instalación con doble clic (`INSTALAR_RISAN.bat`): instala Python si hace falta, sin preguntas, con accesos directos y desinstalador. Sin modo DEMO para el usuario (el modo `--mock` interno se mantiene para las pruebas).

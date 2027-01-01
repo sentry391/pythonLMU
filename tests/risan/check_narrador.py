@@ -30,6 +30,8 @@ samples = [
  "Empieza a llover en Spa: lluvia. La pista está un 30% mojada.", "Deja de llover en Spa. La pista está un 10% mojada.",
  "La lluvia aumenta en Spa: lluvia fuerte. La pista está un 70% mojada.",
  "S. Buemi, P3 de Hypercar, entra en boxes.", "S. Buemi sale de boxes y es P5 de Hypercar.",
+ "Incidente entre el Porsche 963 número 6 de K. Estre y el coche número 50 de A. Fuoco.",
+ "Repetición del incidente entre K. Estre, A. Fuoco y S. Buemi.",
 ]
 bad = 0
 for s in samples:

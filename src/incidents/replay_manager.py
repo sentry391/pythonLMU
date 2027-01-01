@@ -21,6 +21,7 @@ from typing import Callable, Deque, List, Optional
 
 from incidents.models import GameState, ReplayConfig, ReplayState
 from incidents.diagnostics import shared_diagnostics
+from incidents.participants import bind_pair, combine_events, native_pair, same_collision
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ class ReplayIncidentEvent:
     requires_recorded_target: bool = False
     severity_estimated: bool = False
     automatic_incident: bool = False
+    participants: tuple = ()
 
     @classmethod
     def from_incident(cls, incident, driver_name=''):
@@ -78,6 +80,7 @@ class ReplayIncidentEvent:
                    urgent=incident.severity >= Severity.SEVERE or bool(incident.involved_drivers),
                    incident_id=incident.id, severity_name=incident.severity.name,
                    involved_drivers=tuple(incident.involved_drivers),
+                   participants=getattr(incident, "participants", ()),
                    target_generation=getattr(incident, 'replay_generation', None),
                    requires_recorded_target=True, automatic_incident=True,
                    severity_estimated=getattr(incident, 'native_promoted', False))
@@ -247,10 +250,12 @@ class ReplayManager:
         state = self._state
         if state == ReplayState.PLAYING:
             event = self._current_event
-            incident = event.automatic_incident or event.incident_id > 0
+            incident = event.automatic_incident or event.incident_id > 0 or len(event.participants) > 1
             payload = {"kind": "incident" if incident else "manual",
                        "driver_name": event.driver_name if incident else "",
                        "event_time": event.game_time if incident else None}
+            if incident and len(event.participants) > 1:
+                payload["participants"] = [car.payload() for car in event.participants]
             if incident and event.severity_name in ("LIGHT", "MODERATE", "SEVERE", "CRITICAL"):
                 payload["severity"] = event.severity_name
                 payload["severity_estimated"] = event.severity_estimated
@@ -354,19 +359,33 @@ class ReplayManager:
             if self._session_generation is not None and generation < self._session_generation:
                 return
             self._native_contacts.append((generation, slot, contact.player.strip().casefold(),
-                                          contact.et, group))
+                                          contact.et, group, native_pair(contact, slot, group)))
             for event in self._queue:
+                self._attach_participants(event)
                 self._extend_from_native(event)
             # Native evidence can arrive after both SHM requests were queued.
             # Queue order already expresses editorial priority.
             retained = deque()
             for event in self._queue:
-                if any(self._same_automatic_accident(other, event)
-                       for other in (*self._recent_automatic, *retained)):
+                if any(self._same_automatic_accident(other, event) for other in self._recent_automatic):
+                    self._diag("discarded", event, reason="native_correlated_duplicate")
+                    continue
+                match = next((other for other in retained if self._same_automatic_accident(other, event)), None)
+                if match is not None:
+                    combine_events(match, event)
                     self._diag("discarded", event, reason="native_correlated_duplicate")
                 else:
                     retained.append(event)
             self._queue = retained
+
+    def _attach_participants(self, event):
+        # Only classified automatic events may acquire extra participants.
+        # Keep other recorded targets subject to the reciprocal-evidence rule.
+        if not event.automatic_incident or event.target_generation is None:
+            return
+        for row in self._native_contacts:
+            if row[0] == event.target_generation:
+                bind_pair(event, row[5], row[3])
 
     def _extend_from_native(self, event):
         # Caller holds the queue lock. Never mutate the active replay or manual plans.
@@ -409,8 +428,10 @@ class ReplayManager:
             return True
         if a.driver_id == b.driver_id or not a.driver_name.strip() or not b.driver_name.strip():
             return False
-        # Require reciprocal, identity-matched native evidence. Time proximity
-        # alone does not establish that different vehicles collided.
+        if same_collision(a, b):
+            return True
+        # Older contact sources without a resolved partner name still need
+        # reciprocal, identity-matched evidence.
         def groups(event):
             return {row[4] for row in self._native_contacts
                     if row[0] == event.target_generation
@@ -431,6 +452,7 @@ class ReplayManager:
             if not self._config.auto_replay_enabled:
                 self._diag('rejected', event, reason='automatic_disabled')
                 return
+            self._attach_participants(event)
             if any(self._same_automatic_accident(e, event) for e in self._recent_automatic):
                 self._diag('rejected', event, reason='recent_automatic_duplicate')
                 return
@@ -439,9 +461,11 @@ class ReplayManager:
                     # Prefer the highest-priority camera target before selection.
                     # Never replace an already selected replay.
                     if e.driver_id != event.driver_id and event.priority > e.priority:
+                        combine_events(event, e)
                         self._queue.remove(e)
                         self._diag('discarded', e, reason='higher_priority_correlated_target')
                         break
+                    combine_events(e, event)
                     self._diag('rejected', event, reason='correlated_duplicate')
                     return
                 if e.driver_id == event.driver_id and \
@@ -539,14 +563,14 @@ class ReplayManager:
             self._last_manual_event = event
 
     def trigger_incident_replay(self, driver_id: int, game_time: float,
-                                camera_id: int = 4, *, driver_name="", target_generation=None) -> bool:
+                                camera_id: int = 4, *, driver_name="", target_generation=None, participants=()) -> bool:
         # LMU slot IDs are sparse identifiers, not a 0..63 grid index.
         if driver_id < 0:
             self._diag("manual_rejected", reason="invalid_slot", requested_slot=driver_id)
             return False
         event = ReplayIncidentEvent(driver_id=driver_id, camera_id=camera_id,
                                     game_time=game_time, driver_name=driver_name,
-                                    target_generation=target_generation,
+                                    target_generation=target_generation, participants=participants,
                                     requires_recorded_target=True)
         self._cancel_pending_manual('superseded')
         self._manual_status = ''

@@ -57,6 +57,7 @@ function set(id, text, visible) {
 
 async function tick() {
     const f = await api("focused");
+    document.querySelector(".focused-panel").hidden = !f || !f.driver_name;
     if (!f || !f.driver_name) {
         set("driverName", "Esperando foco...");
         return;

@@ -17,11 +17,13 @@ from .resources import resource_text
 from .secondary_news import SecondaryNews, class_gap
 from .sporting_memory import SportingMemory
 from .pace_news import PaceNews
+from .camera_notes import camera_notes
+from .session_commentary import SessionCommentary
 from .pit_news import PitNews
 from .driver_status import terminal_status
 from .bridge import BridgeUnavailable, read_bridge, decode_snapshot
 from .replay_memory import ReplayMemory
-from .incident_news import IncidentNews, IncidentConsequences
+from .incident_news import IncidentNews, IncidentConsequences, collision_cars, collision_text
 from .risan_news import RisanNews
 from .idioma import localize
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
@@ -130,15 +132,24 @@ def timed_voice_variant(kind, name, category, metric, gain_ms=None):
             f'{name} mejora en {category}: {metric}. Gana {gain_ms} ms.',
             f'Nueva mejor vuelta de {name} en {category}: {metric}. Recorta {gain_ms} ms.',
             f'{name} baja su marca en {category} a {metric}. Mejora {gain_ms} ms.',
+            f'Paso por meta de {name} en {category}. Marca {metric}. Gana {gain_ms} ms.',
+            f'{name} firma su mejor giro en {category} con {metric}. Ha recortado {gain_ms} ms.',
+            f'Nuevo registro personal para {name} en {category}. {metric}. Una mejora de {gain_ms} ms.',
         ),
         'first': (
             f'{name} registra su primer tiempo en {category}: {metric}.',
             f'Primer tiempo de {name} en {category}: {metric}.',
+            f'{name} se estrena en la tabla de {category} con {metric}.',
+            f'Ya tenemos la primera referencia de {name} en {category}. Ha marcado {metric}.',
+            f'{name} completa su primera vuelta cronometrada en {category} con {metric}.',
         ),
         'class_best': (
             f'{name} marca el mejor tiempo de {category}: {metric}.',
             f'Nueva referencia en {category}: {name} con {metric}.',
             f'{name} logra la mejor vuelta de {category}: {metric}.',
+            f'Cambia la referencia de {category}. {name} acaba de marcar {metric}.',
+            f'El crono se para en {metric} para {name}. Es el mejor tiempo de {category}.',
+            f'{name} deja el tiempo a batir en {category} en {metric}.',
         ),
     }[kind]
     key = json.dumps([kind, name, category, metric, gain_ms], ensure_ascii=False)
@@ -168,11 +179,16 @@ def build_story(session, standings, director=None):
         group.append(c)
         c['rank'] = len(group)
     race = mode.upper().startswith('RACE')
-    timed = mode.upper().startswith(('PRACTICE', 'QUAL', 'WARMUP'))
-    context = 'CARRERA' if race else 'CLASIFICACIÓN' if mode.upper().startswith('QUAL') else 'ENTRENAMIENTOS' if timed else mode
+    timed = mode.upper().startswith(('PRACTICE', 'QUAL', 'WARMUP', 'TESTDAY', 'HYPERPOLE'))
+    context = 'CARRERA' if race else 'CLASIFICACIÓN' if mode.upper().startswith(('QUAL', 'HYPERPOLE')) else 'ENTRENAMIENTOS' if timed else mode
     active = lambda c: not (c.get('pitting') or c.get('inGarageStall') or c.get('disconnected') or c.get('suspended')) and not terminal_status(c.get('finishStatus'))
     focused = [c for c in cars if c.get('focus') is True or c.get('hasFocus') is True]
-    focus = focused[0] if len(focused)==1 else None
+    focus = focused[0] if len(focused) == 1 else None
+    # Only the live bridge has a validated session and camera snapshot.
+    on_air = bool(director and director.live_identity is not None)
+    if focus and (focus.get('disconnected') or focus.get('suspended')):
+        focus = None
+    camera = focus if on_air else None
     pairs = []
     green = (race and session.get('gamePhase') == 5
              and str(session.get('yellowFlagState', '')).strip().casefold() in ('', 'none', '0'))
@@ -196,7 +212,20 @@ def build_story(session, standings, director=None):
         and str(session.get('yellowFlagState', '')).strip().casefold() in ('', 'none', '0')) if director else None
     energy_event = director.energy.observe(session, groups, green, active,
         higher_priority=bool(position_event or timed_event)) if director else None
+    # Track the entire field even when only one battle is being shown.
+    # Preserve major headlines, including changes of class leader.
+    if camera:
+        if position_event and position_event[0]['rank'] != 1 and camera not in position_event:
+            position_event = None
+        if followup and camera not in followup[:2]:
+            followup = None
+        if energy_event and energy_event['subject'] != camera:
+            energy_event = None
+        if timed_event and timed_event['kind'] != 'class_best' and timed_event['subject']['slot'] != camera['slot']:
+            timed_event = None
     excluded = set()
+    chaser = None
+    change_at = None
     voice_story = None
     duel = None
     if timed_event:
@@ -244,6 +273,7 @@ def build_story(session, standings, director=None):
             director.timed.extend_reading_window(reading_seconds(story))
     elif position_event:
         subject, rival = position_event
+        change_at = director.positions.since
         excluded.add(rival['slot'])
         rank = subject["rank"]
         title = "CAMBIO DE LIDERATO" if rank == 1 else "CAMBIO DE POSICIÓN"
@@ -286,12 +316,17 @@ def build_story(session, standings, director=None):
         subject=b
         metric=fmt_gap(gap)
         detail=f'Diferencia con {a["name"]}'
+        if camera is a:
+            # Keep the header, car, fuel and rank on the car actually on screen.
+            subject, chaser = a, b['name']
+            excluded.add(b['slot'])
+            detail = f'Ventaja sobre {b["name"]}'
         if director:
             director.set_battle_reading_window(story)
             duel = director.confirmed_duel(title, a, b, closing)
     else:
         subject=focus or min(cars,key=lambda c:c['position'])
-        if timed and director:
+        if timed and director and not camera:
             subject=director.practice_subject(session, cars, subject, active)
         title='SITUACIÓN DE CARRERA' if race else 'TIEMPOS DE SESIÓN' if timed else 'INFORMACIÓN DE SESIÓN'
         best=subject.get('bestLapTime')
@@ -317,9 +352,23 @@ def build_story(session, standings, director=None):
     pits = director.pits.observe(session, groups, green, active) if director else []
     if director:
         director.resume_facts()
-    secondary=(director.secondary.choose(session, groups, subject, excluded, active, race, timed, memory, pace, pits, director.memory.summaries(groups, active) if green else (), primary_title=title)
+    summaries = director.memory.summaries(groups, active) if director and green else ()
+    secondary=(director.secondary.choose(session, groups, subject, excluded, active, race, timed, memory, pace, pits, summaries, primary_title=title)
                if director else None)
-    return dict(_duel=duel,voice_story=voice_story,secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=resource_text(subject, 've'),fuel=resource_text(subject, 'fuel'),focus=focus['name'] if focus else '',status='live')
+    notes = ()
+    if (camera and green and (title == 'SITUACIÓN DE CARRERA' or duel)
+            and len({c['position'] for c in cars}) == len(cars)):
+        notes = tuple(camera_notes(camera, groups[camera['cls']], active, memory, pace, pits, summaries))
+    extras = director.commentary.observe(session, groups, camera, active, race, timed, pits,
+                                         director.pace, context) if on_air else ()
+    can_resume = bool(camera and active(camera) and not camera.get('underYellow')
+                      and session.get('gamePhase') == 5 and (green or timed)
+                      and str(session.get('yellowFlagState', '')).strip().lower() in ('', 'none', '0'))
+    return dict(_commentary=extras, _can_resume=can_resume, _duel=duel, _chaser=chaser, _notes=notes, _change_at=change_at,
+                _shot=(camera['slot'], camera['name'], camera['cls']) if camera and (green or timed) else None,
+                _sample=session['currentEventTime'], focus_slot=focus['slot'] if focus else None,
+                _participants=tuple(excluded), _original_title=title, _subject_slot=subject['slot'],
+                voice_story=voice_story,secondary=secondary,track=track,session=context,clock=fmt_time(session['currentEventTime']),title=title,story=story,name=subject['name'],category=subject['cls'],rank=f'P{subject["rank"]}',vehicle=clean(subject.get('vehicleName')),metric=metric,detail=detail,ve=resource_text(subject, 've'),fuel=resource_text(subject, 'fuel'),focus=focus['name'] if focus else '',status='live')
 
 
 
@@ -329,7 +378,11 @@ def build_incident_story(base, incident, car):
     severity = {'LIGHT':'Leve','MODERATE':'Moderado','SEVERE':'Grave','CRITICAL':'Muy grave'}[incident['severity']]
     story = (f'Se ha registrado un contacto de {name} con nuevos daños físicos.' if estimated
              else f'Se ha registrado un accidente de {name}. Clasificación del detector: {severity.lower()}.')
-    return dict(base, title='INCIDENTE REGISTRADO', story=story, name=name,
+    cars = collision_cars(incident.get('participants'), name, incident.get('slotId'))
+    if cars:
+        story = f'Incidente entre {collision_text(cars)}.'
+    return dict(base, _incident_cars=cars, _subject_slot=incident.get('slotId'),
+                title='INCIDENTE REGISTRADO', story=story, name=name,
                 category=clean(car.get('carClass')), vehicle=clean(car.get('vehicleName')),
                 rank='—', ve='—', fuel='—', metric='Daños' if estimated else severity,
                 detail='Gravedad estimada' if estimated else 'Clasificación del detector',
@@ -347,9 +400,15 @@ def build_replay_story(replay, demo=False):
     story = (f'Repetición del incidente registrado de {name}.' if name else
              'Repetición de un incidente registrado.' if kind == 'incident' else
              'La retransmisión muestra imágenes anteriores de la sesión.')
-    return dict(status='demo_replay' if demo else 'replay', session='REPETICIÓN',
+    cars = collision_cars(replay.get('participants'), name) if name else []
+    drivers = name
+    if cars:
+        story = f'Repetición del incidente entre {collision_text(cars)}.'
+        drivers = ' / '.join((('#' + c['carNumber'] + ' ') if c['carNumber'] else '')
+                              + c['driverName'] for c in cars)
+    return dict(status='demo_replay' if demo else 'replay', session='REPETICIÓN', _incident_cars=cars,
                 name=name or 'Repetición', title=title, story=story,
-                replay_kind=kind, replay_driver=name, incident_event_time=event_time,
+                replay_kind=kind, replay_driver=drivers, incident_event_time=event_time,
                 replay_context=('Contacto con daños · gravedad estimada' if estimated and kind == 'incident' else
                                 'Accidente · ' + severity if severity else
                                 'Incidente registrado' if kind == 'incident' else ''),
@@ -367,6 +426,7 @@ class StoryDirector:
         self.memory = SportingMemory()
         self.pace = PaceNews()
         self.pits = PitNews()
+        self.commentary = SessionCommentary()
         self.reset()
 
     def reset(self):
@@ -378,6 +438,7 @@ class StoryDirector:
         self.memory.reset()
         self.pace.reset()
         self.pits.reset()
+        self.commentary.reset()
         self.editorial_key = self.editorial_clock = self.editorial_current = None
         self.editorial_since = None
         self.editorial_seen = {}
@@ -640,6 +701,9 @@ class StoryDirector:
         self.history = {k:v for k,v in self.history.items() if k in present}
         self.last_shown = {k:v for k,v in self.last_shown.items() if now-v<=120}
         self.class_last_shown = {k:v for k,v in self.class_last_shown.items() if now-v<=120}
+        if focus is not None and self.live_identity is not None:
+            # A cut to another battle supersedes the old reading window.
+            candidates = {k:v for k,v in candidates.items() if focus['slot'] in (k[1], k[3])}
         if not candidates:
             self.current = self.since = None
             return None
@@ -714,12 +778,12 @@ class NarratorDiagnostics:
     def observe(self, data, elapsed_ms):
         secondary = data.get('secondary')
         secondary = {k: secondary[k] for k in ('title','name','category','rank','metric','detail') if k in secondary} if isinstance(secondary, dict) else None
-        signature = tuple(data.get(k) for k in ('status', 'title', 'name', 'category', 'rank', 'incident_id', 'incident_event_time', 'reason', 'replay_kind', 'replay_driver', 'metric', 'story')) + (tuple(sorted(secondary.items())) if secondary else None,)
+        signature = tuple(data.get(k) for k in ('focus_slot', 'focus', 'scope', 'status', 'title', 'name', 'category', 'rank', 'incident_id', 'incident_event_time', 'reason', 'replay_kind', 'replay_driver', 'metric', 'story')) + (tuple(sorted(secondary.items())) if secondary else None,)
         if signature == self.last and self.write_error is None:
             return
         if signature != self.last:
             self.last = signature
-            row = {k: data[k] for k in ('status', 'title', 'name', 'category', 'rank', 'clock', 'story', 'reason', 'incident_id', 'incident_event_time', 'replay_kind', 'replay_driver', 'metric') if k in data}
+            row = {k: data[k] for k in ('focus_slot', 'focus', 'scope', 'status', 'title', 'name', 'category', 'rank', 'clock', 'story', 'reason', 'incident_id', 'incident_event_time', 'replay_kind', 'replay_driver', 'metric') if k in data}
             if secondary:
                 row['secondary'] = secondary
             row['processing_ms'] = round(elapsed_ms, 3)
@@ -756,6 +820,25 @@ def narrator_language(live_voice):
         return getattr(live_voice.preferences(), 'language', 'es') if live_voice is not None else 'es'
     except Exception:
         return 'es'
+
+
+def mark_scope(data):
+    """Classify the final story after incident and weather overrides."""
+    if data.get('status') != 'live':
+        return
+    slot = data.get('focus_slot')
+    if data['title'] != data.get('_original_title'):
+        data.update(_notes=(), _commentary=(), _duel=None, _change_at=None, _participants=())
+    if slot is None or data['title'] == 'CAMBIO METEOROLÓGICO':
+        data['scope'] = 'general'
+    elif slot == data.get('_subject_slot') or any(
+            c['slotId'] == slot and c['driverName'].casefold() == clean(data.get('focus')).casefold()
+            for c in data.get('_incident_cars', ())):
+        data['scope'] = 'focus'
+    elif slot in data.get('_participants', ()):
+        data['scope'] = 'battle'
+    else:
+        data['scope'] = 'elsewhere'
 
 
 def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnostics=None, live_voice=None):
@@ -860,7 +943,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                         car = next(c for c in cars if c.get('slotId', c.get('slotID')) == key[0])
                         name = clean(car.get('driverName'))
                         entry = kind == 'entry'
-                        data = dict(data, title='BOXES TRAS INCIDENTE' if entry else 'REGRESO A PISTA TRAS INCIDENTE',
+                        data = dict(data, _subject_slot=key[0], title='BOXES TRAS INCIDENTE' if entry else 'REGRESO A PISTA TRAS INCIDENTE',
                                     name=name, category=key[2], vehicle=clean(car.get('vehicleName')),
                                     rank=f'P{rank}', ve='—', fuel='—', metric='BOXES' if entry else 'EN PISTA',
                                     detail='Estado confirmado por LMU', secondary=None,
@@ -870,7 +953,7 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                         key, before, after = loss
                         car = next(c for c in cars if c.get('slotId', c.get('slotID')) == key[0])
                         name = clean(car.get('driverName'))
-                        data = dict(data, title='EVOLUCIÓN TRAS INCIDENTE', name=name,
+                        data = dict(data, _subject_slot=key[0], title='EVOLUCIÓN TRAS INCIDENTE', name=name,
                                     category=key[2], vehicle=clean(car.get('vehicleName')),
                                     rank=f'P{after}', ve='—', fuel='—', metric=f'P{before} → P{after}',
                                     detail='Clasificación de categoría', secondary=None,
@@ -879,15 +962,18 @@ def poll(demo,stop,demo_session="race",bridge_port=None, provider=None, diagnost
                     data = risan_news.apply(data, session, cars)
             else:
                 data=build_story(fetch('sessioninfo'),fetch('standings'),director)
-            # Idioma: se publica traducido, pero la voz recibe la noticia original
-            # (sus reglas usan los titulos en español) y traduce justo antes de hablar.
+            mark_scope(data)
+            # Idioma (Risan Apps): se publica traducido, pero la voz recibe la
+            # noticia original (sus reglas usan los titulos en español) y la
+            # traduce justo antes de hablar.
             lang = narrator_language(live_voice)
             published = localize(data, lang)
             with LOCK:
-                STATE,STAMP={k:v for k,v in published.items() if k != '_duel'},time.monotonic()
+                # Speech metadata stays local even if an incident replaces the story.
+                STATE,STAMP={k:v for k,v in published.items() if not k.startswith('_')},time.monotonic()
             if PAUSED:
                 if live_voice is not None:
-                    live_voice.close()  # corta la voz al momento
+                    live_voice.close()  # modo piloto: corta la voz al momento
             elif live_voice is not None:
                 live_voice.observe(bridge_identity, dict(data, lang=lang) if lang != 'es' else data)
             if diagnostics:
@@ -953,7 +1039,9 @@ def overlay_document():
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=self.path.split('?')[0]
-        if path in ('/','/overlay'):
+        if path == '/audio' and getattr(self.server, 'obs_audio', None) is not None:
+            self.send_body(200, 'text/html; charset=utf-8', (ROOT / 'audio.html').read_bytes())
+        elif path in ('/','/overlay'):
             self.send_body(200,'text/html; charset=utf-8',overlay_document()[1])
         elif path=='/api/state' and PAUSED:
             self.send_body(200,'application/json',json.dumps({'status':'hidden','settings':read_settings()}).encode())
@@ -977,6 +1065,11 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_body(404,'text/plain',b'Not found')
     def do_POST(self):
+        if self.path == '/api/audio' and getattr(self.server, 'obs_audio', None) is not None:
+            try:
+                return self.server.obs_audio.handle(self)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                return
         if self.path!='/api/settings' or self.headers.get('Origin') not in ('http://127.0.0.1:8765','http://localhost:8765'):
             self.send_body(403,'text/plain',b'Forbidden');return
         try:

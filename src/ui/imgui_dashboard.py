@@ -1064,6 +1064,71 @@ class ImGuiDashboard:
             self._obs_copy_label = "URL copiada" if copied else "Error al copiar"
             self._obs_copy_until = time.monotonic() + 2.5
 
+    def _piper_catalog(self, controls, snapshot):
+        if not snapshot.get("catalog") or not imgui.collapsing_header("Descargar voces de Piper"):
+            return
+        if not snapshot["catalog_ready"]:
+            controls.scan_catalog()
+            return
+        imgui.text_wrapped("Español de España. SHARVARD incluye voz masculina y femenina.")
+        selected = getattr(self, "_piper_selection", set())
+        self._piper_selection = selected
+        total = 0
+        models = []
+        for model, label, mb, installed in snapshot["catalog"]:
+            if installed:
+                selected.discard(model)
+                imgui.text_wrapped(f"{label} · Instalado")
+                continue
+            changed, checked = imgui.checkbox(f"{label} (~{mb} MB)", model in selected)
+            if changed:
+                if checked:
+                    selected.add(model)
+                else:
+                    selected.discard(model)
+            if model in selected:
+                total += mb
+                models.append(model)
+        if models:
+            imgui.text_wrapped(f"Modelos seleccionados: ~{total} MB. Se instalará Piper si falta.")
+            if imgui.button("Descargar selección"):
+                controls.download(models)
+
+    def _narrator_audio_source(self, controls, snapshot):
+        outputs = {"local": "Audio de aplicación", "obs": "Navegador OBS"}
+        output = snapshot["preferences"].get("output", "local")
+        if imgui.begin_combo("Salida##narrator_audio", outputs[output]):
+            for key, label in outputs.items():
+                if imgui.selectable(label, output == key)[0] and controls.configure(output=key):
+                    output = key
+            imgui.end_combo()
+        risan = getattr(getattr(self, "b", None), "risan", None)
+        lan = risan is not None and getattr(risan, "lan_active", False) is True
+        if output == "local":
+            imgui.text_wrapped("En OBS, añade Captura de audio de aplicación y elige «LMU Broadcasting».")
+            if lan:
+                imgui.text_wrapped("Si OBS está en otro PC, elige «Navegador OBS»: la captura de "
+                                   "aplicación solo funciona en este mismo PC.")
+            return
+        url = f"http://{self._lan_ip() if lan else '127.0.0.1'}:8765/audio"
+        imgui.text_wrapped(url)
+        if imgui.button("Copiar URL de audio"):
+            try:
+                imgui.set_clipboard_text(url)
+                copied = imgui.get_clipboard_text() == url
+            except Exception:
+                copied = False
+            self._audio_copy_status = "URL copiada" if copied else "Copia la URL manualmente"
+            self._audio_copy_until = time.monotonic() + 2.5
+        if time.monotonic() < getattr(self, "_audio_copy_until", 0):
+            imgui.text_wrapped(self._audio_copy_status)
+        if snapshot.get("obs_connected"):
+            imgui.text_wrapped("Fuente de audio conectada. La voz solo se envía al navegador.")
+        else:
+            imgui.text_wrapped("Sin conexión. Activa el narrador y pulsa «Añadir todos los overlays a OBS»: "
+                               "se crea la fuente «Risan - Voz del narrador». También puedes "
+                               "añadir una fuente de navegador con esta URL y «Controlar audio vía OBS».")
+
     def _panel_narrator_voice(self):
         controls = self.b.narrator_voice_controls()
         snapshot = controls.snapshot()
@@ -1085,15 +1150,17 @@ class ImGuiDashboard:
                 imgui.end_combo()
             if current_lang == "en":
                 imgui.text_disabled("En inglés: deja la voz en Automática o elige una voz inglesa.")
-            from narrador_lmu.neural_voice import neural_voices
-            if neural_voices():
-                imgui.text_colored(_rgba("ok"), "Voz neural instalada (las que empiezan por Neural)")
+            self._narrator_audio_source(controls, snapshot)
+            if prefs["voice"].startswith("Piper: "):
+                imgui.text_wrapped("Piper neuronal local. En directo, Windows sirve de respaldo.")
+            elif prefs["voice"]:
+                imgui.text_disabled("Voz de Windows")
             else:
-                imgui.text_disabled("Voz neural no instalada: vuelve a ejecutar INSTALAR_RISAN.bat")
+                imgui.text_disabled("Automática: Piper en castellano si está instalada; si no, Windows.")
             if imgui.button("Detectar voces instaladas"):
                 controls.discover()
-            options = [("", "Automática (neural si está instalada)")]
-            options += [(v["name"], f'{v["name"]} ({v["culture"]})')
+            options = [("", "Automática (Piper si está instalada)")]
+            options += [(v["name"], v.get("label") or f'{v["name"]} ({v["culture"]})')
                         for v in snapshot["voices"]]
             selected = next((label for name, label in options if name == prefs["voice"]),
                             prefs["voice"])
@@ -1128,14 +1195,21 @@ class ImGuiDashboard:
             if prefs["mode"] == "text":
                 if imgui.button("Escuchar voz de prueba"):
                     controls.preview()
+                self._piper_catalog(controls, snapshot)
             else:
-                imgui.text_wrapped("Para probar la voz, selecciona «Solo texto».")
+                imgui.text_wrapped("Para probar o descargar voces, selecciona «Solo texto».")
+        elif snapshot["state"] == "downloading":
+            imgui.text_wrapped(snapshot.get("message") or "Preparando la descarga...")
+            if imgui.button("Cancelar descarga"):
+                controls.cancel()
         elif snapshot["state"] == "discovering":
             imgui.text_disabled("Buscando voces...")
         else:
             imgui.text_disabled("Reproduciendo prueba...")
             if imgui.button("Detener prueba"):
                 controls.cancel()
+        if not busy and snapshot.get("message"):
+            imgui.text_wrapped(snapshot["message"])
         if snapshot["error"]:
             imgui.text_wrapped(snapshot["error"])
 
@@ -1351,7 +1425,10 @@ class ImGuiDashboard:
             imgui.table_set_column_index(2)
             imgui.text(str(number))
             imgui.table_set_column_index(3)
-            imgui.text(driver)
+            if len(getattr(inc, "participants", ())) > 1:
+                imgui.text_wrapped(" / ".join(c.name for c in inc.participants))
+            else:
+                imgui.text(driver)
             imgui.table_set_column_index(4)
             desc = getattr(inc, "description", "") or ""
             if getattr(inc, "native_promoted", False):

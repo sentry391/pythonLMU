@@ -10,6 +10,8 @@ import time
 import threading
 from pathlib import Path
 
+from . import application_audio
+
 
 # Shared by preview and live narration, including during mode transitions.
 _AUDIO_LOCK = threading.Lock()
@@ -32,8 +34,16 @@ try {
     }
     $synth.Rate = [int]$request.rate
     $synth.Volume = [int]$request.volume
-    $synth.SetOutputToDefaultAudioDevice()
-    $synth.Speak([string]$request.text)
+    $stream = New-Object System.IO.MemoryStream
+    try {
+        $synth.SetOutputToWaveStream($stream)
+        $synth.Speak([string]$request.text)
+        $synth.SetOutputToNull()
+        $bytes = $stream.ToArray()
+        [Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)
+    } finally {
+        $stream.Dispose()
+    }
 } finally {
     $synth.Dispose()
 }
@@ -57,7 +67,8 @@ try {
 
 
 class WindowsVoice:
-    def __init__(self, voice="", rate=0, volume=80):
+    def __init__(self, voice="", rate=0, volume=80, *, obs=None):
+        self.obs = obs
         self.voice = str(voice)
         self.rate = max(-10, min(10, int(rate)))
         self.volume = max(0, min(100, int(volume)))
@@ -99,27 +110,38 @@ class WindowsVoice:
     def _speak_locked(self, text, cancel):
         if cancel.is_set():
             return
+        if self.obs is not None and not self.obs.connected():
+            raise RuntimeError("Activa el narrador y conecta la fuente /audio en OBS.")
         # ASCII JSON escapes preserve non-ASCII names without relying on the
         # console code page. No command shell or user-controlled script.
-        payload = json.dumps(dict(text=text, voice=self.voice,
+        payload = json.dumps(dict(text=text, voice=self.voice, wav=True,
                                   rate=self.rate, volume=self.volume), ensure_ascii=True).encode('ascii')
         deadline = time.monotonic() + 60
         with subprocess.Popen(
             [self.executable(), '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', _SCRIPT],
-            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         ) as process:
             try:
-                process.stdin.write(payload)
-                process.stdin.close()
-                while process.poll() is None:
-                    if cancel.wait(.05):
-                        return
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError('Speech playback timed out')
+                # Drain the audio pipe during synthesis, even for long utterances.
+                while not cancel.is_set():
+                    try:
+                        wav, _ = process.communicate(payload, timeout=.1)
+                        break
+                    except subprocess.TimeoutExpired:
+                        payload = None
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("Windows speech synthesis timed out")
+                if cancel.is_set():
+                    return
                 if process.returncode:
-                    raise RuntimeError('Windows speech failed; verify installed voice and audio device')
+                    raise RuntimeError("Windows no pudo sintetizar la voz.")
             finally:
                 if process.poll() is None:
                     process.kill()
                     process.wait()
+
+        if not cancel.is_set():
+            output = self.obs if self.obs is not None else application_audio
+            output.play(wav, cancel)

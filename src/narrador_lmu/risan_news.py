@@ -79,7 +79,7 @@ class RisanNews:
             return None
         old, self.level, self.candidate = self.level, level, None
         track = _clean(session.get('trackName')) or 'el circuito'
-        wet = session.get('pathWetness')
+        wet = session.get('pathWetness', session.get('averagePathWetness'))
         wet_text = f'{max(0, min(100, round(wet * 100)))}%' if _num(wet) else '0%'
         if level == 0:
             story = f'Deja de llover en {track}. La pista está un {wet_text} mojada.'

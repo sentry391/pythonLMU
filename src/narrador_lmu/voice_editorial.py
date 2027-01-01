@@ -5,6 +5,8 @@ import math
 import re
 import time
 
+from .camera_notes import QuietCommentary
+
 
 # Match the exact visual lap format and explicit time units, not arbitrary
 # decimal numbers, car identifiers or the session clock.
@@ -92,6 +94,7 @@ PRIORITIES = {
     'CAMBIO METEOROLÓGICO': 75,
     'PARADA EN BOXES': 55,
     'SALIDA DE BOXES': 45,
+    'EVOLUCIÓN DE LA LUCHA': 24,
 }
 
 
@@ -135,7 +138,7 @@ def _say(text, data):
     return spoken_story(text, lang)
 
 
-def _duel_announcement(data):
+def _duel_announcement(data, variant=0):
     meta = data.get('_duel')
     if not isinstance(meta, tuple) or len(meta) != 4 or data.get('status') != 'live':
         return None
@@ -143,7 +146,7 @@ def _duel_announcement(data):
     if title != data.get('title') or not isinstance(token, str) or type(rank) is not int or rank < 1:
         return None
     names = []
-    for value in (ahead, data.get('name')):
+    for value in (ahead, data.get('_chaser') or data.get('name')):
         if not isinstance(value, str):
             return None
         name = _speech_name(value, value)
@@ -162,7 +165,40 @@ def _duel_announcement(data):
         text = f'En {category}, {leader} y {chaser} se disputan la posición {rank}.'
     else:
         return None
+    if variant % 3 == 1:
+        if title == 'RECORTA DISTANCIAS':
+            text = f'{chaser} se acerca a {leader} en {category}.'
+        elif rank == 1:
+            text = f'La primera plaza de {category} está en juego. {chaser} sigue muy de cerca a {leader}.'
+        else:
+            text = f'{leader} defiende la posición {rank} de {category} ante {chaser}.'
+    elif variant % 3 == 2:
+        if title == 'RECORTA DISTANCIAS':
+            text = f'En {category} se reduce el margen de {leader} sobre {chaser}.'
+        elif rank == 1:
+            text = f'{leader} encabeza {category}, con {chaser} a su estela.'
+        else:
+            text = f'Atención a la lucha por la posición {rank} en {category}. {chaser} presiona a {leader}.'
     return token, text
+
+
+def elsewhere(data, count):
+    if data.get('lang') == 'en':
+        return 'Elsewhere on track. '
+    title = data.get('title')
+    if title == 'MEJOR VUELTA DE CATEGORÍA':
+        choices = ('Atención al cronómetro. ', 'Mientras tanto, en la tabla de tiempos. ',
+                   'Hay novedades en los tiempos. ', '')
+    elif title == 'CAMBIO DE LIDERATO':
+        choices = ('Cambio en cabeza. ', 'Mientras tanto, cambia el liderato. ', 'Atención a la clasificación. ')
+    elif title in ('BOXES TRAS INCIDENTE', 'REGRESO A PISTA TRAS INCIDENTE'):
+        choices = ('Noticias desde boxes. ', 'Hay novedades en la calle de boxes. ', 'Mientras tanto, en boxes. ')
+    elif title == 'EVOLUCIÓN TRAS INCIDENTE':
+        choices = ('Tras el incidente, así queda la clasificación. ', 'Hay cambios de posición. ')
+    else:
+        choices = ('En otro punto del circuito. ', 'Atención a lo que ha ocurrido fuera de plano. ',
+                   'Nos llega un aviso de incidente. ', 'Mientras tanto, en otra zona de la pista. ')
+    return choices[count % len(choices)]
 
 
 class VoiceEditorial:
@@ -172,6 +208,9 @@ class VoiceEditorial:
     PAIR_INTERVAL = 120.0
 
     def __init__(self, queue, *, clock=time.monotonic):
+        self.quiet = QuietCommentary()
+        self.wording = {}
+        self.return_from_replay = None
         self.queue = queue
         self._clock = clock
         self._session = None
@@ -194,6 +233,8 @@ class VoiceEditorial:
             self.reset()
             return False
         context = (identity, status)
+        if status == 'replay' and self._session and isinstance(identity, tuple) and identity and identity[0] == self._session[0]:
+            self.return_from_replay = (self._session, self._clock())
         incident = _incident_reference(identity, data)
         if context != self.context:
             self._generic_handled = False
@@ -202,6 +243,9 @@ class VoiceEditorial:
                     self._generic_until = 0.0
                     self._duels.clear()
                     self._next_duel = 0.0
+                if self._session != identity:
+                    self.wording.clear()
+                    self.return_from_replay = None
                 self._session = identity
             # The replay feed has no generation: retain history only if a
             # confirmed live session immediately precedes it on the same bridge.
@@ -231,7 +275,38 @@ class VoiceEditorial:
             self.queue.retain_pending(None)
             return False
         title = data.get('title')
-        duel = _duel_announcement(data) if self.live_identity is not None else None
+        stable = self.quiet.observe(self.live_identity, data) if self.live_identity is not None else False
+
+        def add_context():
+            # Sus comentarios de contexto solo existen en español (Risan: en inglés se omiten).
+            if status != 'live' or self.live_identity is None or data.get('lang', 'es') != 'es':
+                return False
+            def render(line):
+                line = re.sub(r'#\d+\b', '', line)
+                return spoken_story(line)
+            now = self._clock()
+            focused = stable and data.get('scope') == 'focus'
+            if self.return_from_replay is not None:
+                previous, at = self.return_from_replay
+                if previous != self.live_identity or not 0 <= now-at <= 14:
+                    self.return_from_replay = None
+                elif (focused and data.get('_can_resume') and self.queue.quiet_seconds() >= 3
+                      and now-self.quiet.topics.get('resume', -1e9) >= 60):
+                    name = data['name']
+                    place = data['rank'].lstrip('P')
+                    choices = (f'Volvemos al directo con {name}, en la posición {place} de {data["category"]}.',
+                               f'De nuevo en directo. Seguimos a {name}, que ocupa el puesto {place} de {data["category"]}.')
+                    i = self.wording.get('resume', 0)
+                    if self.queue.submit('resume-' + str(at), render(choices[i % 2]), priority=15, ttl=5):
+                        self.return_from_replay = None
+                        self.wording['resume'] = i+1
+                        self.quiet.topics['resume'] = now
+                        return True
+            if focused and self.quiet.offer(data, self.queue, now, render):
+                return True
+            return self.quiet.offer_more(data, self.queue, now, render, stable)
+
+        duel = _duel_announcement(data, self.wording.get('duel', 0)) if self.live_identity is not None else None
         if duel:
             token, message = duel
             key = 'duel-' + token
@@ -239,15 +314,17 @@ class VoiceEditorial:
             now = self._clock()
             self._duels = {k:v for k,v in self._duels.items() if v > now}
             if token in self._duels:
-                # A continuous battle stays silent even beyond two minutes.
+                # Do not repeat the same headline. A fresh fact may still qualify.
                 self._duels[token] = now + self.PAIR_INTERVAL
-                return False
+                return add_context()
             if now < self._next_duel:
                 return False
             accepted = self.queue.submit(key, _say(message, data), priority=25, ttl=6)
             if accepted:
                 self._duels[token] = now + self.PAIR_INTERVAL
                 self._next_duel = now + self.DUEL_INTERVAL
+                self.wording['duel'] = self.wording.get('duel', 0) + 1
+                self.return_from_replay = None
             return accepted
         if status == 'replay':
             priority = 100
@@ -256,10 +333,14 @@ class VoiceEditorial:
             # Do not vocalize constantly changing generic telemetry.
             if priority is None:
                 self.queue.retain_pending(None)
-                return False
+                return title in ('SITUACIÓN DE CARRERA', 'TIEMPOS DE SESIÓN') and add_context()
         signature = (status, title, data.get('name'), data.get('category'),
                      data.get('incident_id'), data.get('metric'), data.get('replay_kind'),
                      data.get('incident_event_time'))
+        if title == 'EVOLUCIÓN DE LA LUCHA':
+            signature = (status, title, data.get('name'), data.get('category'), data.get('detail'))
+        if title in ('CAMBIO DE POSICIÓN', 'CAMBIO DE LIDERATO') and data.get('_change_at') is not None:
+            signature += (data['_change_at'],)
         if status == 'replay' and incident is not None:
             signature = (status, incident)
         key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode('utf-8')).hexdigest()
@@ -278,7 +359,8 @@ class VoiceEditorial:
         variant = data.get("voice_story")
         if status == "live" and title in ("MEJOR VUELTA PERSONAL", "MEJOR VUELTA DE CATEGORÍA", "PRIMER TIEMPO REGISTRADO") and isinstance(variant, str) and variant.strip():
             text = variant
-        if incident is not None:
+        # Group stories already contain the recorded vehicles and drivers.
+        if incident is not None and not data.get('_incident_cars'):
             name = data['name']
             if status == 'replay':
                 text = f'Repetición del incidente de {name}.'
@@ -288,8 +370,25 @@ class VoiceEditorial:
                 text = f'Accidente de {name}.'
         confirmed = self.live_identity is not None and (incident is not None or
                     (status == 'live' and title in TIMED_TITLES))
-        accepted = self.queue.submit(key, _say(_speech_name(text, data.get('name')), data),
+        if data.get('lang', 'es') == 'en':
+            # Risan Apps: narrador en ingles; sus ajustes de frase son para el español.
+            line = _say(_speech_name(text, data.get('name')), data)
+        else:
+            line = spoken_story(_speech_name(text, data.get('name')))
+        if data.get('lang', 'es') == 'es' and status == 'live' and data.get('_original_title') == title:
+            line = re.sub(r'#\d+\b', '', line)
+            line = re.sub(r'\bP(\d+)\b', r'posición \1', line)
+            line = line.replace(' de VE', ' de energía virtual')
+        remote = data.get('scope') == 'elsewhere' and data.get('lang', 'es') == 'es'
+        count = self.wording.get(title, 0)
+        if remote:
+            line = elsewhere(data, count) + line
+        accepted = self.queue.submit(key, line,
                                      priority=priority, ttl=12, confirmed=confirmed)
+        if accepted and status == 'live':
+            self.return_from_replay = None
+            if remote:
+                self.wording[title] = count+1
         if generic and accepted:
             self._generic_handled = True
             self._generic_bridge = bridge
