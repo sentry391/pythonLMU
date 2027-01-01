@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>RISAN · Podio</title><link rel="stylesheet" href="/style.css"></head>
+<body class="list">
+<div class="panel list-panel hidden" id="box" style="min-width:560px">
+  <div class="list-head"><h1><span class="risan-mark">RISAN APPS</span>PODIO</h1><span class="sub" id="track"></span></div>
+  <div id="body"></div>
+</div>
+<script src="/app.js"></script>
+<script>
+// Aparece al terminar la carrera o con el boton/accion "podio".
+function lap(t) { if (!(t > 0)) return "-"; const m = Math.floor(t / 60); return `${m}:${(t % 60).toFixed(3).padStart(6, "0")}`; }
+async function tick() {
+  const x = await api("extras"); const p = x && x.podium;
+  document.getElementById("box").classList.toggle("hidden", !p);
+  if (!p) return;
+  setText("track", (p.track || "").toUpperCase());
+  patch("body", p.classes.map(c => {
+    const t = c.top, order = [t[1], t[0], t[2]], cls = ["s2", "s1", "s3"];
+    return `<div class="podium-cls"><div class="cls-title" style="background:${clsColor(c.car_class)}">${esc(c.car_class.toUpperCase())}</div>
+      <div class="podium-steps">${order.map((r, i) => r ? `<div class="step ${cls[i]}"><div class="name">#${esc(r.number)} ${esc(r.driver_name)}</div><div class="block">${r.pos}</div></div>` : "").join("")}</div>
+      ${c.fastest ? `<div class="fl-line">⏱ VUELTA RÁPIDA · ${esc(c.fastest.driver_name)} ${lap(c.fastest.lap)}</div>` : ""}</div>`;
+  }).join(""));
+}
+poll(tick, 1000);
+</script></body></html>

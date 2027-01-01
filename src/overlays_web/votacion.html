@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>RISAN · El chat elige</title><link rel="stylesheet" href="/style.css"></head>
+<body class="list">
+<div class="panel vote-panel hidden" id="box">
+  <div class="list-head"><h1><span class="risan-mark">RISAN APPS</span>EL CHAT ELIGE</h1><span class="sub" id="time"></span></div>
+  <div id="rows"></div>
+</div>
+<script src="/app.js"></script>
+<script>
+async function tick() {
+  const x = await api("extras"); const v = x && x.vote;
+  const show = !!(v && v.enabled && (v.open || v.winner));
+  document.getElementById("box").classList.toggle("hidden", !show);
+  if (!v) return;
+  if (v.winner) {
+    setText("time", `${v.winner.seconds_left} s`);
+    patch("rows", `<div class="lrow gold"><span class="p">1</span><span class="n">${esc(v.winner.number)}</span><span>Elegido por el chat</span><span class="r">${v.winner.votes} votos</span></div>`);
+  } else {
+    setText("time", `${v.seconds_left} s`);
+    const total = v.votes.reduce((s, r) => s + r.votes, 0) || 1;
+    patch("rows", v.votes.map((r, i) => `<div class="lrow"><span class="p">${i + 1}</span><span class="n">${esc(r.number)}</span>
+      <span><div class="bar"><i style="width:${r.votes / total * 100}%"></i></div></span><span class="r">${r.votes}</span></div>`).join("") +
+      `<div class="fl-line" style="color:var(--r-dim)">ESCRIBE <span class="vote-cmd">${esc(v.command)} DORSAL</span> EN EL CHAT</div>`);
+  }
+}
+poll(tick, 500);
+</script></body></html>

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>RISAN · Lluvia</title><link rel="stylesheet" href="/style.css"></head>
+<body class="list">
+<div class="panel rain-panel" id="box">
+  <div class="rain-icon" id="icon">🌧</div>
+  <div class="rain-body"><div class="rain-title" id="title">METEOROLOGÍA</div><div class="rain-msg" id="msg">-</div></div>
+</div>
+<script src="/app.js"></script>
+<script>
+// Aviso de 15 s cuando cambia la lluvia. ?siempre=1 deja el estado fijo en pantalla.
+const ALWAYS = new URLSearchParams(location.search).get("siempre") === "1";
+async function tick() {
+  const x = await api("extras"); const r = x && x.rain;
+  if (!r) return;
+  const a = r.alert;
+  document.getElementById("box").classList.toggle("show", !!a || ALWAYS);
+  const label = (a ? a.label : r.label).toUpperCase();
+  setText("icon", (a ? a.new : r.level) === 0 ? "☀" : "🌧");
+  setText("title", a ? (a.starts ? "EMPIEZA A LLOVER" : "LA LLUVIA AFLOJA") : "METEOROLOGÍA");
+  setText("msg", `${label} · PISTA ${Math.round((r.wetness || 0) * 100)}% MOJADA`);
+}
+poll(tick, 1000);
+</script></body></html>

@@ -1,10 +1,52 @@
 """Visual incident news from the optional, read-only PythonLMU bridge."""
 from collections import deque
 import math
+import re
 
 
 def finite(v):
     return type(v) in (int, float) and math.isfinite(v)
+
+
+def collision_cars(value, name, slot=None):
+    """Use only the participants frozen with this event, never today's slot occupants."""
+    if not isinstance(value, list) or not 2 <= len(value) <= 100:
+        return []
+    cars = {}
+    for item in value:
+        if not isinstance(item, dict):
+            return []
+        idx, driver = item.get("slotId"), item.get("driverName")
+        if (type(idx) is not int or idx < 0 or idx in cars or not isinstance(driver, str)
+                or not driver.strip() or len(driver) > 200
+                or re.fullmatch(r"slot\s*#?\s*-?\d+|unknown|#\d+", driver.strip(), re.I)):
+            return []
+        number, vehicle = item.get("carNumber"), item.get("vehicleName")
+        number = number if isinstance(number, str) and re.fullmatch(r"[0-9]{1,3}", number) else ""
+        vehicle = " ".join(vehicle.split())[:80] if isinstance(vehicle, str) else ""
+        cars[idx] = dict(slotId=idx, driverName=" ".join(driver.split()), carNumber=number,
+                         vehicleName=vehicle)
+    if not any((slot is None or c['slotId'] == slot) and c['driverName'].casefold() == name.casefold()
+               for c in cars.values()):
+        return []
+    return list(cars.values())
+
+
+def collision_text(cars):
+    labels = []
+    for car in cars:
+        name = re.sub(r'#\d+$', '', car['driverName']).strip()
+        model = re.sub(r'#\s*\d+', '', car['vehicleName']).replace('_', ' ').strip(' -')
+        if model.casefold() in ('unknown', '—', name.casefold()):
+            model = ''
+        number = car['carNumber']
+        if model or number:
+            label = 'el ' + (model or 'coche')
+            if number:
+                label += ' número ' + number
+            name = label + ' de ' + name
+        labels.append(name)
+    return ', '.join(labels[:-1]) + ' y ' + labels[-1]
 
 
 def validated_incidents(value, now):
@@ -27,6 +69,9 @@ def validated_incidents(value, now):
                         eventTime=et,severity=row['severity'],
                         severityEstimated=row['severityEstimated'] or row['source']=='REST+damage',
                         source=row['source']))
+        cars = collision_cars(row.get("participants"), out[-1]["driverName"], slot)
+        if cars:
+            out[-1]["participants"] = cars
     return out[-20:]
 
 
@@ -50,9 +95,11 @@ class IncidentNews:
         self.suspend()
         name, et = replay.get('driver_name'), replay.get('event_time')
         if replay.get('kind') == 'incident' and isinstance(name,str) and name.strip() and finite(et):
-            item = (instance, name.strip().casefold(), et)
-            if item not in self.replayed:
-                self.replayed.append(item)
+            cars = collision_cars(replay.get("participants"), name)
+            for driver in [c["driverName"] for c in cars] or [name]:
+                item = (instance, driver.strip().casefold(), et)
+                if item not in self.replayed:
+                    self.replayed.append(item)
 
     def choose(self, identity, session, cars):
         now = session.get('currentEventTime')
@@ -87,7 +134,9 @@ class IncidentNews:
         if not options:
             return None
         row,car=max(options,key=lambda pair: ((0 if pair[0]['severityEstimated'] else ('LIGHT','MODERATE','SEVERE','CRITICAL').index(pair[0]['severity'])),pair[0]['eventTime']))
-        self.seen.append((row['eventId'],row['slotId'],row['driverName'].casefold(),row['eventTime']))
+        for participant in row.get('participants') or [row]:
+            self.seen.append((row['eventId'], participant['slotId'],
+                              participant['driverName'].casefold(), row['eventTime']))
         self.current=row['eventId']
         self.started=now
         self.until=now+9

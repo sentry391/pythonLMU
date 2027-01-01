@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RISAN · Duelo</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="duel">
+<div class="panel duel-panel hidden" id="duel">
+    <div class="duel-side left">
+        <div class="duel-num" id="n1">#</div>
+        <div><div class="duel-name" id="d1">-</div><div class="duel-meta" id="m1"></div></div>
+    </div>
+    <div class="duel-gap" id="gapBox">
+        <span class="label">DIFERENCIA</span>
+        <span class="value" id="gap">-</span>
+        <span class="cls" id="cls"></span>
+    </div>
+    <div class="duel-side right">
+        <div class="duel-num" id="n2">#</div>
+        <div><div class="duel-name" id="d2">-</div><div class="duel-meta" id="m2"></div></div>
+    </div>
+</div>
+<script src="/app.js"></script>
+<script>
+// Se muestra solo si hay lucha (menos de ?max= segundos; por defecto 3).
+const MAX_GAP = Number(new URLSearchParams(location.search).get("max")) || 3;
+function lap(t) { if (!(t > 0)) return "-"; const m = Math.floor(t / 60); return `${m}:${(t % 60).toFixed(3).padStart(6, "0")}`; }
+async function tick() {
+    const x = await api("extras");
+    const d = x && x.duel;
+    const box = document.getElementById("duel");
+    const show = !!(d && !x.replay && d.gap <= MAX_GAP);
+    box.classList.toggle("hidden", !show);
+    if (!d) return;
+    setText("n1", "#" + d.first.number); setText("d1", d.first.driver_name);
+    setText("m1", `P${d.first.position_in_class}  ·  ÚLTIMA ${lap(d.first.last_lap)}`);
+    setText("n2", "#" + d.second.number); setText("d2", d.second.driver_name);
+    setText("m2", `P${d.second.position_in_class}  ·  ÚLTIMA ${lap(d.second.last_lap)}`);
+    setText("gap", d.gap.toFixed(d.gap < 10 ? 3 : 1));
+    document.getElementById("gapBox").classList.toggle("close", !!d.close);
+    const c = document.getElementById("cls");
+    setText("cls", clsShort(d.car_class)); c.style.background = clsColor(d.car_class);
+}
+poll(tick, 400);
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 if not exist "logs" mkdir "logs"
 set "START_LOG=logs\startup_imgui.log"
-echo LMU Broadcasting - starting
+echo RISAN LMU Director - arrancando
 call "%~dp0find_python.bat"
 if errorlevel 1 goto failed
 %LMU_PY% -c "import sys; print('Python:', sys.executable, sys.version)" > "%START_LOG%" 2>&1

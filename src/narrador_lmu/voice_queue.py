@@ -25,6 +25,7 @@ class VoiceQueue:
         self._condition = threading.Condition()
         self._pending = []
         self._seen = {}
+        self._quiet_since = self.clock()
         self._active = None
         self._cancel = None
         self._closed = False
@@ -65,6 +66,13 @@ class VoiceQueue:
             return True
 
     def _run(self):
+        try:
+            self._consume()
+        finally:
+            if hasattr(type(self.engine), "close"):
+                self.engine.close()
+
+    def _consume(self):
         while True:
             with self._condition:
                 while not self._closed and not self._pending:
@@ -84,7 +92,11 @@ class VoiceQueue:
             error = None
             started = time.perf_counter()
             try:
-                self.engine.speak(item.text, cancel)
+                # Probe the class so dynamic proxies with only speak() keep their contract.
+                if hasattr(type(self.engine), "speak_live"):
+                    self.engine.speak_live(item.text, cancel, lambda: self.clock() >= item.expires)
+                else:
+                    self.engine.speak(item.text, cancel)
             except Exception as exc:
                 error = type(exc).__name__
             finally:
@@ -95,7 +107,17 @@ class VoiceQueue:
                     self._counts[outcome] += 1
                     self._last_finished = dict(self._last_started, outcome=outcome,
                                                duration_ms=self._last_duration_ms)
+                    metrics = getattr(self.engine, "metrics", None)
+                    if isinstance(metrics, dict):
+                        self._last_finished.update(metrics)
+                    self._quiet_since = self.clock()
                     self._active = self._cancel = None
+
+    def quiet_seconds(self):
+        with self._condition:
+            if self._closed or self._active or self._pending:
+                return 0
+            return self.clock() - self._quiet_since
 
     def retain_pending(self, key):
         """Keep only the current editorial story; do not interrupt active speech."""
@@ -113,6 +135,7 @@ class VoiceQueue:
     def clear(self, preserve_active_key=None, preserve_confirmed=False):
         """Discard queued items; retain only verified event keys within the same session."""
         with self._condition:
+            self._quiet_since = self.clock()
             self._pending.clear()
             if preserve_confirmed:
                 now = self.clock()

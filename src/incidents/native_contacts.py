@@ -9,6 +9,7 @@ class NativeContact:
     player: str
     contact_with: str
     et: float
+    participants: tuple = ()
 
     @property
     def key(self):

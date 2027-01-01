@@ -130,7 +130,8 @@ class SettingsService:
             category = "All Classes"
         return dict(manual_replay_seconds=max(1.0, min(60.0, float(seconds))),
                     incident_severity_filter=list(mask), incident_status_filter=status,
-                    standings_category=category)
+                    standings_category=category,
+                    simple_mode=self.get("simple_mode") is True)
 
     @staticmethod
     def _merge_settings(defaults, overrides):

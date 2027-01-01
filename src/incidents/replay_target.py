@@ -15,6 +15,7 @@ def capture_incident_target(race_data, incident):
     expected = named_driver(getattr(incident, "driver_name", ""))
     slot = incident.driver_id
     incident.replay_generation = None
+    incident.participants = ()
     if frame is not None:
         generation, _, _, rows = frame
         matches = [r for r in rows if r.slot_id == slot]
@@ -23,7 +24,16 @@ def capture_incident_target(race_data, incident):
             name = named_driver(row.driver_name)
             if name and not row.disconnected and not row.suspended and (not expected or expected == name):
                 incident.driver_name = name
+                from incidents.participants import standing_car
                 incident.replay_generation = generation
+                cars = [standing_car(row)]
+                for partner in dict.fromkeys(incident.involved_drivers):
+                    others = [r for r in rows if r.slot_id == partner]
+                    if (partner >= 0 and partner != slot and len(others) == 1
+                            and named_driver(others[0].driver_name)
+                            and not others[0].disconnected and not others[0].suspended):
+                        cars.append(standing_car(others[0]))
+                incident.participants = tuple(cars)
                 return
     incident.driver_name = expected or f"Slot {slot}"
 

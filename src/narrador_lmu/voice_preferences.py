@@ -10,6 +10,8 @@ class VoicePreferences:
     voice: str = ''
     rate: int = 0
     volume: int = 80
+    language: str = 'es'
+    output: str = "local"
 
     @classmethod
     def from_dict(cls, raw):
@@ -19,11 +21,14 @@ class VoicePreferences:
         voice = raw.get('voice')
         rate = raw.get('rate')
         volume = raw.get('volume')
+        language = raw.get('language')
         return cls(
+            output="obs" if raw.get("output") == "obs" else "local",
             mode=mode if mode in ('text', 'voice', 'both') else 'text',
             voice=voice.strip()[:200] if isinstance(voice, str) else '',
             rate=max(-10, min(10, rate)) if type(rate) is int else 0,
             volume=max(0, min(100, volume)) if type(volume) is int else 80,
+            language=language if language in ('es', 'en') else 'es',
         )
 
     @classmethod

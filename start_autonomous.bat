@@ -8,30 +8,20 @@ if errorlevel 1 goto failed
 if /i "%~1"=="--check" exit /b 0
 if not "%~1"=="" goto arguments
 echo.
-echo LMU Broadcasting - Autonomous System
-echo 1 - Mock data
-echo 2 - Real LMU connection (default)
-echo 3 - Debug logging
-echo 4 - Reset learning and run in mock mode
-echo Q - Quit
-choice /t 10 /d 2 /c 1234Q /n
-if errorlevel 5 goto success
-if errorlevel 4 goto reset
-if errorlevel 3 goto debug
-if errorlevel 2 goto real
-if errorlevel 1 goto mock
+echo RISAN LMU Director - modo autonomo
+echo 1 - Conexion con LMU (por defecto)
+echo 2 - Con registro detallado
+echo Q - Salir
+choice /t 10 /d 1 /c 12Q /n
+if errorlevel 3 goto success
+if errorlevel 2 goto debug
+if errorlevel 1 goto real
 goto failed
-:mock
-%LMU_PY% -X faulthandler -u -m src.main_autonomous --mock
-goto result
 :real
 %LMU_PY% -X faulthandler -u -m src.main_autonomous
 goto result
 :debug
 %LMU_PY% -X faulthandler -u -m src.main_autonomous --debug
-goto result
-:reset
-%LMU_PY% -X faulthandler -u -m src.main_autonomous --mock --reset-learning
 goto result
 :arguments
 %LMU_PY% -X faulthandler -u -m src.main_autonomous %*

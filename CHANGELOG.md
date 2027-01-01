@@ -1,5 +1,27 @@
 # Changelog
 
+
+## Risan Apps · beta 11 (1 de enero de 2027)
+
+Integradas las mejoras nuevas de sentry391 en la versión Risan Apps:
+
+- Voz con su motor Piper (DaveFX y SHARVARD masculina/femenina), que se ejecuta aparte y usa la voz de Windows como respaldo. El instalador la prepara sola y reutiliza las voces ya descargadas; los nombres guardados «Neural · …» se convierten solos.
+- Salida de voz por «Audio de aplicación» o por «Navegador OBS». El botón de overlays crea también la fuente «Risan - Voz del narrador», que funciona con OBS en otro PC.
+- Cortes de cámara y comentario más espaciado, avisos de colisión unificados (también en inglés) y narración en español de entrenamientos, clasificación y carrera.
+- Meteorología de LMU (lluvia, humedad, temperaturas y overlay `/weather`), paradas del Top 3 en cámara y opción «Piper en español (automático)». Si la lluvia la anuncian las dos partes, solo sale un titular; sus frases nuevas también se traducen al inglés.
+- Se mantienen el idioma del narrador, el modo piloto, la red local y la marca Risan Apps.
+
+## Unificación con la versión Risan Apps (RISAN LMU Director)
+
+- Instalación con doble clic (`INSTALAR_RISAN.bat`): instala Python si hace falta, sin preguntas, con accesos directos y desinstalador. Sin modo DEMO para el usuario (el modo `--mock` interno se mantiene para las pruebas).
+- Interfaz y overlays con la marca Risan Apps, modo sencillo y créditos (pythonLMU de sentry391 · versión Risan Apps de Oscar Risan).
+- Voz neural en castellano (Piper) y narrador en inglés opcional; noticias de lluvia y boxes.
+- Control remoto para Stream Deck y móvil, con iconos; mejor piloto por clase (también GTE e Innovative Car).
+- OBS: escenas automáticas, overlays con un botón, red local para el OBS de otro PC y recarga automática de los overlays.
+- 12 overlays nuevos, resumen, podio y campeonato; «el chat elige» (solo suscriptores) y predicciones de Twitch.
+- Modo piloto para los relevos: ninguna orden a LMU, overlays ocultos y narrador callado.
+- Aviso de versión nueva en GitHub.
+
 ## 2.1.0-beta.10 — multiclass battles and narrator focus
 
 - Refresh adjacent rivals within each class, retain a duel through a position swap and release it when another class rival intervenes. Count consecutive intense laps once per pair. Allow up to three seconds for staggered finish-line crossings without reporting a battle on different laps.

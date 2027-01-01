@@ -23,7 +23,7 @@ async function check(session, standings, label, state) {
     assert.equal(nodes.liveTag.dataset.state, state);
 }
 const live = {broadcast_status:'live'};
-await check(live, cars, 'LIVE', 'live');
+await check(live, cars, 'EN DIRECTO', 'live');
 assert.equal(nodes.rows.innerHTML.match(/class="col-gap gap-lead"/g).length, cars.length - 1);
 assert.equal(nodes.rows.innerHTML.match(/gap-leader/g).length, 1);
 assert.ok(nodes.rows.innerHTML.includes('gap-leader">Leader</div>'));
@@ -31,13 +31,13 @@ assert.equal(nodes.rows.innerHTML.match(/>HYPER<\/span>/g).length, 2);
 assert.ok(nodes.rows.innerHTML.includes('>GT3</span>'));
 assert.ok(nodes.rows.innerHTML.includes('&lt;b&gt;1&lt;/b&gt;'));
 await check({broadcast_status:'waiting'}, cars, 'EN ESPERA', 'waiting');
-await check({broadcast_status:'replay'}, cars, 'REPLAY', 'replay');
-await check(live, cars, 'LIVE', 'live');
+await check({broadcast_status:'replay'}, cars, 'REPETICIÓN', 'replay');
+await check(live, cars, 'EN DIRECTO', 'live');
 await check({}, cars, 'EN ESPERA', 'waiting');
 await check(live, [], 'EN ESPERA', 'waiting');
 await check({broadcast_status:'demo'}, cars, 'DEMO', 'demo');
 await check(null, cars, 'SIN CONEXIÓN', 'offline');
 await check(live, null, 'SIN CONEXIÓN', 'offline');
 assert.equal(nodes.footer.innerHTML, 'SIN CONEXIÓN');
-await check(live, cars, 'LIVE', 'live');
+await check(live, cars, 'EN DIRECTO', 'live');
 console.log('Standings status transitions and gap rendering OK');

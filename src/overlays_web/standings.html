@@ -3,23 +3,23 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Standings Overlay</title>
+<title>RISAN · Clasificación</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="tower">
 <div class="panel tower-panel">
     <div class="tower-header">
-        <h1>TIMING TOWER</h1>
-        <span id="liveTag" class="live-tag" data-state="waiting">EN ESPERA</span>
+        <h1><span class="risan-mark">RISAN APPS</span>CLASIFICACIÓN</h1>
+        <span id="liveTag" class="live-tag waiting">EN ESPERA</span>
     </div>
     <div class="tower-cols">
         <span>POS</span>
-        <span>CLS</span>
-        <span>DRIVER</span>
-        <span class="right">GAP L</span>
-        <span class="right">GAP N</span>
-        <span class="right">BEST</span>
-        <span class="right">LAPS</span>
+        <span>CLASE</span>
+        <span>PILOTO</span>
+        <span class="right">LÍDER</span>
+        <span class="right">DELANTE</span>
+        <span class="right">MEJOR</span>
+        <span class="right">VTAS</span>
     </div>
     <div class="rows" id="rows"></div>
     <div class="tower-footer" id="footer">ESPERANDO DATOS...</div>
@@ -29,7 +29,7 @@
 <script>
 function updateBroadcastTag(session, standings) {
     const tag = document.getElementById("liveTag");
-    const labels = {live: "LIVE", replay: "REPLAY", demo: "DEMO",
+    const labels = {live: "EN DIRECTO", replay: "REPETICIÓN", demo: "DEMO",
                     waiting: "EN ESPERA", offline: "SIN CONEXIÓN"};
     let state = session && session.broadcast_status;
     if (!session || !standings) state = "offline";

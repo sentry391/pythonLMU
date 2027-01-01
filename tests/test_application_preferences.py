@@ -39,7 +39,8 @@ def test_visual_validation():
     settings.set("incident_status_filter", True)
     settings.set("standings_category", [])
     assert settings.visual_preferences() == dict(manual_replay_seconds=10.0,
-        incident_severity_filter=[True]*4, incident_status_filter=0, standings_category="All Classes")
+        incident_severity_filter=[True]*4, incident_status_filter=0, standings_category="All Classes",
+        simple_mode=False)
     settings.set("manual_replay_seconds", 90)
     assert settings.visual_preferences()["manual_replay_seconds"] == 60
 

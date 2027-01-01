@@ -9,13 +9,13 @@ The published Beta 9 is the reference build. Beta 10 tracks adjacent rivals in e
 - Automatic driver and camera direction, incident replays, multiclass standings and web overlays.
 - Integrated optional local narrator (no separate installation required).
 - Adaptive learning remains experimental and observational; no automatic hybrid camera control is enabled.
-- Start with DEMO, retain the previous installation and back up the shared user profile. See [BETA_TEST.md](BETA_TEST.md), [CHANGELOG.md](CHANGELOG.md) and [docs/EMBEDDED_NARRATOR.md](docs/EMBEDDED_NARRATOR.md).
+- Retain the previous installation and back up the shared user profile. See [BETA_TEST.md](BETA_TEST.md), [CHANGELOG.md](CHANGELOG.md) and [docs/EMBEDDED_NARRATOR.md](docs/EMBEDDED_NARRATOR.md).
 
 ## Windows / Python 3.12
 
 Run `install.bat` once after cloning the repository, and again whenever the dependencies change. Python 3.12 (64-bit) must be installed. The installer creates a local `.venv` and all launchers prefer it. The Windows Python launcher or a compatible `python` on PATH can bootstrap the environment.
 
-Then launch `start.bat` for the ImGui dashboard, `start_mock.bat` for DEMO, or `start_autonomous.bat` for autonomous mode. The normal launch scripts do not install or upgrade packages. If the GUI fails, inspect `logs/startup_imgui.log`. Run `start.bat --check` to verify imports without opening the GUI.
+Then launch `start.bat` for the ImGui dashboard or `start_autonomous.bat` for autonomous mode. The normal launch scripts do not install or upgrade packages. If the GUI fails, inspect `logs/startup_imgui.log`. Run `start.bat --check` to verify imports without opening the GUI.
 
 At startup, the ImGui dashboard displays the original [project manifesto](manifest.md). The welcome closes after 30 seconds unless you scroll or choose to keep reading; you can also continue immediately. Reopen it from Ayuda > Manifiesto del proyecto.
 
@@ -59,7 +59,7 @@ The existing LmuClient requests produce a combined `rest_request_window` JSONL r
 
 ### Narrator and hybrid review preferences
 
-The integrated narrator starts automatically in the normal ImGui launch. The operator can disable or enable it in Overlays; the last accepted request is saved in the version-independent application settings. A busy port is reported in the narrator panel without blocking the rest of the application. DEMO does not start the narrator.
+The integrated narrator starts automatically in the normal ImGui launch. The operator can disable or enable it in Overlays; the last accepted request is saved in the version-independent application settings. A busy port is reported in the narrator panel without blocking the rest of the application.
 
 "Evaluar autorización híbrida (sin control)" now remembers the operator's selection across restarts and temporary adaptive-worker stops. It still requires a running adaptive learner and fresh session-specific evidence to evaluate eligibility. The gate never enables live actuation, and no eligibility result is persisted.
 
@@ -78,6 +78,6 @@ Remove `--mock` to use automatic LMU detection. The lightweight profile retains 
 
 ## Further documentation
 
-Use `start_mock.bat` for demo mode and `start_autonomous.bat` for autonomous mode. See [MANUAL.md](MANUAL.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [README_AUTONOMOUS.md](README_AUTONOMOUS.md).
+Use `start_autonomous.bat` for autonomous mode. See [MANUAL.md](MANUAL.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [README_AUTONOMOUS.md](README_AUTONOMOUS.md).
 
 Local training data, learned models, logs and IDE caches are not included. Restore the original `fonts/` directory locally if required for the intended typography; verify redistribution rights before publishing.

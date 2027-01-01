@@ -2,6 +2,7 @@
 from dataclasses import replace
 import math
 from incidents.models import IncidentType
+from incidents.participants import bind_pair, combine_events, same_collision
 
 
 def _same_driver(a, b):
@@ -27,7 +28,41 @@ def _merge(physical, native):
 
 
 def add_incident(rows, incident):
-    """Update the list under its owner's lock, regardless of arrival order."""
+    """Fuse the physical rows as well as native evidence under the history lock."""
+    generation = incident.replay_generation
+    if generation is None or not (incident.native_unverified or editorial_candidate(incident)):
+        return _add_row(rows, incident)
+    # A resolved pair may arrive before, between or after its two SHM reports.
+    for i, row in enumerate(rows):
+        if row.replay_generation != generation or abs(row.game_time - incident.game_time) > 2:
+            continue
+        if incident.native_unverified and editorial_candidate(row):
+            candidate = replace(row)
+            if bind_pair(candidate, incident.participants, incident.game_time):
+                rows[i] = candidate
+        elif row.native_unverified and editorial_candidate(incident):
+            bind_pair(incident, row.participants, row.game_time)
+    fused = _add_row(rows, incident)
+    indices = [i for i, row in enumerate(rows) if editorial_candidate(row)
+               and row.replay_generation == generation and abs(row.game_time - incident.game_time) <= 2]
+    for i in reversed(indices):
+        for j in indices:
+            if j >= i:
+                break
+            if same_collision(rows[j], rows[i]):
+                first, second = rows[j], rows[i]
+                if second.replay_priority > first.replay_priority:
+                    first, second = second, first
+                merged = replace(first)
+                combine_events(merged, second)
+                rows[j] = merged
+                del rows[i]
+                fused = True
+                break
+    return fused
+
+
+def _add_row(rows, incident):
     if incident.native_unverified:
         matches = [i for i, row in enumerate(rows) if _matches(row, incident)]
         if len(matches) == 1:

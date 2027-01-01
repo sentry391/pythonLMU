@@ -366,7 +366,17 @@ class RaceDataService:
             return None
     
     def get_focused_car(self) -> Optional[RaceCar]:
-        """Get currently focused car"""
+        """Use the same observed focus as the narrator, never a speculative camera cut."""
+        with self._lock:
+            if self._transition_guard:
+                if not self._running or not self._readiness.ready(time.monotonic()):
+                    return None
+                marked = [s for s in self._latest_standings
+                          if s.is_focused is True or s.has_focus is True]
+                if len(marked) != 1 or marked[0].disconnected or marked[0].suspended:
+                    return None
+                return next((car for car in self._latest_cars if car.slot_id == marked[0].slot_id), None)
+        # Legacy and mock sources do not publish validated frame pairs.
         focused_slot = self._client.last_focused_slot_id
         if focused_slot is not None and focused_slot >= 0:
             return self.get_car_by_slot(focused_slot)

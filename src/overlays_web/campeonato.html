@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>RISAN · Campeonato</title><link rel="stylesheet" href="/style.css"></head>
+<body class="list">
+<div class="panel list-panel hidden" id="box">
+  <div class="list-head"><h1><span class="risan-mark">RISAN APPS</span><span id="name">CAMPEONATO</span></h1><span class="sub" id="races"></span></div>
+  <div class="columns" id="cols"></div>
+</div>
+<script src="/app.js"></script>
+<script>
+// ?clase=Hypercar muestra solo esa clase; ?max=10 limita las filas.
+function plural(n, w) { return `${n} ${w}${n === 1 ? "" : "s"}`; }
+const Q = new URLSearchParams(location.search), ONLY = Q.get("clase"), MAX = Number(Q.get("max")) || 10;
+async function tick() {
+  const x = await api("extras"); const c = x && x.championship;
+  document.getElementById("box").classList.toggle("hidden", !c || !c.classes.length);
+  if (!c) return;
+  setText("name", (c.name || "CAMPEONATO").toUpperCase());
+  setText("races", `${c.races} CARRERA${c.races === 1 ? "" : "S"}`);
+  const medal = ["gold", "silver", "bronze"];
+  patch("cols", c.classes.filter(k => !ONLY || k.car_class === ONLY).map(k => `<div><div class="cls-title" style="background:${clsColor(k.car_class)}">${esc(k.car_class.toUpperCase())}</div>` +
+    k.rows.slice(0, MAX).map((r, i) => `<div class="lrow ${medal[i] || ""}"><span class="p">${r.pos}</span><span class="n">${r.wins ? "🏆" + r.wins : "—"}</span>
+      <span>${esc(r.driver)}<span class="team">${plural(r.podiums, "podio")} · ${plural(r.races, "carrera")}</span></span><span class="r">${r.points} pts</span></div>`).join("") + `</div>`).join(""));
+}
+poll(tick, 2000);
+</script></body></html>

@@ -59,6 +59,8 @@ MECH_DAMAGE_SEVERE = 12.0
 # MultiCarDetector (grouping)
 # ---------------------------------------------------------------------------
 GROUPING_TIME_WINDOW = 0.5
+COLLISION_SPAN = 1.5  # seconds, only with a physical link or close impact sites
+SECONDARY_IMPACT_METERS = 10.0
 GROUPING_DISTANCE_METERS = 30.0
 GROUPING_TIME = 0.5
 GROUPING_DISTANCE = 30.0

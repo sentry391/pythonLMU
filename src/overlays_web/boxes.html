@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RISAN · Boxes</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="pits">
+<div class="panel pit-panel hidden" id="pits">
+    <div class="pit-head"><span class="risan-mark">RISAN APPS</span>BOXES</div>
+    <div id="rows"></div>
+</div>
+<script src="/app.js"></script>
+<script>
+async function tick() {
+    const x = await api("extras");
+    const pits = (x && x.pits) || [];
+    document.getElementById("pits").classList.toggle("hidden", pits.length === 0 || (x && x.replay));
+    patch("rows", pits.map(p => `<div class="pit-row ${p.state === "sale" ? "out" : "in"}">
+        <span class="n">${esc(p.number || p.slot_id)}</span>
+        <span>${esc(p.driver_name)}<span class="sub">${esc(clsShort(p.car_class))} · ${p.state === "sale" ? "SALE DE BOXES" : "EN BOXES"}</span></span>
+        <span class="t">${Number(p.seconds || 0).toFixed(1)} s</span></div>`).join(""));
+}
+poll(tick, 500);
+</script>
+</body>
+</html>
