@@ -121,7 +121,9 @@ class LmuClient:
                     ambient_temp=data.get("ambientTemp", 0),
                     track_temp=data.get("trackTemp", 0),
                     raining=data.get("raining", 0),
-                    narrator_conditions={k: data[k] for k in ("raining", "averagePathWetness")
+                    narrator_conditions={k: data[k] for k in ("raining", "averagePathWetness",
+                                                           "minPathWetness", "maxPathWetness",
+                                                           "ambientTemp", "trackTemp")
                                          if k in data},
                     number_of_vehicles=data.get("numberOfVehicles", 0),
                     time_remaining_in_game_phase=data.get("timeRemainingInGamePhase", 0),

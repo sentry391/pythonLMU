@@ -4,7 +4,9 @@ los primeros de cada clase. No sustituye a noticias mas importantes
 import math
 
 KEEP = ('INCIDENTE REGISTRADO', 'CAMBIO DE LIDERATO', 'CAMBIO DE POSICIÓN', 'BOXES TRAS INCIDENTE',
-        'REGRESO A PISTA TRAS INCIDENTE', 'EVOLUCIÓN TRAS INCIDENTE', 'MEJOR VUELTA DE CATEGORÍA')
+        'REGRESO A PISTA TRAS INCIDENTE', 'EVOLUCIÓN TRAS INCIDENTE', 'MEJOR VUELTA DE CATEGORÍA',
+        # titulares propios de pythonLMU (meteorología y boxes del Top 3)
+        'CAMBIO METEOROLÓGICO', 'ENTRADA EN BOXES', 'SALIDA DE BOXES')
 LEVELS = {0: 'seco', 1: 'llovizna', 2: 'lluvia', 3: 'lluvia fuerte'}
 
 
@@ -38,13 +40,13 @@ class RisanNews:
         self.current = None      # (hasta, dict)
         self.started = None
 
-    def apply(self, data, session, cars):
+    def apply(self, data, session, cars, weather_news=None):
         try:
-            return self._apply(data, session, cars)
+            return self._apply(data, session, cars, weather_news)
         except Exception:
             return data
 
-    def _apply(self, data, session, cars):
+    def _apply(self, data, session, cars, weather_news=None):
         now = session.get('currentEventTime')
         if not _num(now):
             return data
@@ -52,7 +54,18 @@ class RisanNews:
         if key != self.key or (self.started is not None and now < self.started):
             self.reset()
             self.key, self.started = key, now
-        news = self._rain(session, now) or self._pits(session, cars, now)
+        his_headline = data.get('title') == 'CAMBIO METEOROLÓGICO'
+        rain = self._rain(session, now)
+        if his_headline:
+            rain = None  # pythonLMU (WeatherNews) ya lo está contando
+            if self.current and self.current[1].get('title') == 'CAMBIO METEOROLÓGICO':
+                self.current = None
+        elif rain and weather_news is not None:
+            weather_news.change = None  # lo cuenta Risan: que pythonLMU no lo repita
+        news = rain or self._pits(session, cars, now)
+        if (data.get('title') in ('ENTRADA EN BOXES', 'SALIDA DE BOXES') and self.current
+                and self.current[1].get('name') == data.get('name')):
+            self.current = None  # la misma parada ya la cuenta pythonLMU
         if news:
             self.current = (now + self.HOLD, news)
         if self.current and now > self.current[0]:

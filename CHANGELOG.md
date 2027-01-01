@@ -8,6 +8,7 @@ Integradas las mejoras nuevas de sentry391 en la versión Risan Apps:
 - Voz con su motor Piper (DaveFX y SHARVARD masculina/femenina), que se ejecuta aparte y usa la voz de Windows como respaldo. El instalador la prepara sola y reutiliza las voces ya descargadas; los nombres guardados «Neural · …» se convierten solos.
 - Salida de voz por «Audio de aplicación» o por «Navegador OBS». El botón de overlays crea también la fuente «Risan - Voz del narrador», que funciona con OBS en otro PC.
 - Cortes de cámara y comentario más espaciado, avisos de colisión unificados (también en inglés) y narración en español de entrenamientos, clasificación y carrera.
+- Meteorología de LMU (lluvia, humedad, temperaturas y overlay `/weather`), paradas del Top 3 en cámara y opción «Piper en español (automático)». Si la lluvia la anuncian las dos partes, solo sale un titular; sus frases nuevas también se traducen al inglés.
 - Se mantienen el idioma del narrador, el modo piloto, la red local y la marca Risan Apps.
 
 ## Unificación con la versión Risan Apps (RISAN LMU Director)

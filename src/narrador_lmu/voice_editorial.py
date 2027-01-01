@@ -82,6 +82,9 @@ PRIORITIES = {
     'INCIDENTE REGISTRADO': 100,
     'CAMBIO DE LIDERATO': 80,
     'CAMBIO DE POSICIÓN': 70,
+    'CAMBIO METEOROLÓGICO': 75,
+    'ENTRADA EN BOXES': 55,
+    'SALIDA DE BOXES': 45,
     'EVOLUCIÓN TRAS INCIDENTE': 65,
     'BOXES TRAS INCIDENTE': 65,
     'REGRESO A PISTA TRAS INCIDENTE': 65,
@@ -210,6 +213,7 @@ class VoiceEditorial:
     def __init__(self, queue, *, clock=time.monotonic):
         self.quiet = QuietCommentary()
         self.wording = {}
+        self.bulletins = {}
         self.return_from_replay = None
         self.queue = queue
         self._clock = clock
@@ -245,6 +249,7 @@ class VoiceEditorial:
                     self._next_duel = 0.0
                 if self._session != identity:
                     self.wording.clear()
+                    self.bulletins.clear()
                     self.return_from_replay = None
                 self._session = identity
             # The replay feed has no generation: retain history only if a
@@ -337,6 +342,14 @@ class VoiceEditorial:
         signature = (status, title, data.get('name'), data.get('category'),
                      data.get('incident_id'), data.get('metric'), data.get('replay_kind'),
                      data.get('incident_event_time'))
+        bulletin = title in ('CAMBIO METEOROLÓGICO', 'ENTRADA EN BOXES', 'SALIDA DE BOXES')
+        if bulletin:
+            if self.live_identity is None or status != 'live' or data.get('_bulletin_at') is None:
+                return False
+            if title != 'CAMBIO METEOROLÓGICO' and (not stable or data.get('scope') != 'focus'):
+                self.queue.retain_pending(None)
+                return False
+            signature += (data['_bulletin_at'], data.get('_subject_slot'))
         if title == 'EVOLUCIÓN DE LA LUCHA':
             signature = (status, title, data.get('name'), data.get('category'), data.get('detail'))
         if title in ('CAMBIO DE POSICIÓN', 'CAMBIO DE LIDERATO') and data.get('_change_at') is not None:
@@ -346,6 +359,10 @@ class VoiceEditorial:
         key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode('utf-8')).hexdigest()
         self.story_key = key
         self.queue.retain_pending(key)
+        if bulletin:
+            previous, last = self.bulletins.get(title, (None, -1e9))
+            if previous == key or self._clock()-last < (30 if title == 'CAMBIO METEOROLÓGICO' else 15):
+                return False
         generic = status == 'replay' and data.get('replay_kind') in ('manual', 'external')
         if generic:
             # Waiting frames reset the speech queue between manual replays.
@@ -386,6 +403,8 @@ class VoiceEditorial:
         accepted = self.queue.submit(key, line,
                                      priority=priority, ttl=12, confirmed=confirmed)
         if accepted and status == 'live':
+            if bulletin:
+                self.bulletins[title] = key, self._clock()
             self.return_from_replay = None
             if remote:
                 self.wording[title] = count+1

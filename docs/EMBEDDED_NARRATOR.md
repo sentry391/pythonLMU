@@ -117,3 +117,15 @@ segundos, aunque cambie la cámara. Las noticias deportivas tienen prioridad
 y no se fuerza una frase periódica.
 El historial del narrador guarda `focus`, `focus_slot` y `scope` para contrastar
 la cámara comunicada por LMU con cada noticia.
+
+## Tiempo y paradas por categoría
+
+En **Overlay**, activa el narrador y pulsa **Copiar URL de meteorología** para añadir una fuente de navegador opcional en OBS. Usa `http://127.0.0.1:8765/weather` con un tamaño de **720 × 100** o **1440 × 200**. Es una franja transparente independiente del cartel y de la voz. Se oculta durante las repeticiones, al perder datos y cuando el narrador está apagado.
+
+La franja muestra las lecturas disponibles de precipitación, temperaturas ambiente y del asfalto, humedad media de la trazada y viento. Las flechas señalan cambios recientes de temperatura y humedad. El porcentaje de humedad mide el estado de la trazada. Puede seguir alto cuando cesa la lluvia. El programa utiliza los datos de sesión ya recibidos de LMU. El historial de diagnóstico incorpora el campo `weather` cuando hay mediciones.
+
+El narrador distingue entre ausencia de lluvia, llovizna, lluvia y lluvia fuerte. Para anunciar una transición, exige al menos diez segundos estables en cada nivel y descarta las interrupciones del seguimiento. En pausas puede comentar las diferencias de humedad a lo largo del circuito, cambios de al menos ocho puntos en la humedad o tres grados en el asfalto. Los comentarios describen observaciones, sin pronosticar el tiempo.
+
+Tras el primer minuto se da prioridad a las entradas y salidas de boxes de los tres primeros de cada categoría. La locución requiere confirmar al piloto en pantalla. El panel secundario puede informar de otra parada si hay espacio. Los incidentes conservan la prioridad.
+
+La opción **Piper en español (automático)** busca DaveFX y después otra voz española instalada. Si ninguna está disponible, utiliza Windows. Al actualizar se mantienen las preferencias anteriores.

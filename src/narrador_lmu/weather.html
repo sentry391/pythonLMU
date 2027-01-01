@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PythonLMU · Condiciones en pista</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:transparent;color:#fff;font-family:Arial,sans-serif}
+[hidden]{display:none!important}
+main{width:min(100vw,720vh);aspect-ratio:7.2;container-type:inline-size}
+section{height:100%;display:flex;align-items:center;background:rgba(9,20,34,.93);
+ border-left:.7cqw solid #efb854;box-shadow:inset 0 -1px #ffffff38;padding:0 1.4cqw}
+header{display:flex;align-items:center;gap:1.55cqw}
+svg{width:5.7cqw;fill:none;stroke:#e6eef7;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#drops{stroke:#71ceff}
+div,header{white-space:nowrap;min-inline-size:0}
+section>div{padding-left:2cqw;flex:1;border-left:1px solid #ffffff3b}
+section>header{flex:2.15}
+section>div:nth-child(4){flex:1.27}
+#wind{font-size:2.85cqw}
+small{display:block;color:#a8bed6;font-size:1.49cqw;letter-spacing:.1cqw;font-weight:700;text-transform:uppercase}
+header small{color:#efc16b}
+b{display:block;font-size:3.15cqw;margin-top:.7cqw;line-height:1.1;font-variant-numeric:tabular-nums}
+header b{font-size:2.95cqw}
+i{font-style:normal;color:#81d4ff;font-size:2.6cqw}
+#bar{display:block;height:.42cqw;background:#ffffff30;margin:.68cqw 2cqw 0 0}
+#fill{display:block;height:100%;background:#79d3ff}
+</style>
+</head>
+<body>
+<main id="panel" hidden>
+<section>
+<header id="sky">
+<svg viewBox="0 0 40 40" aria-hidden="true">
+<path d="M10 26a7 7 0 0 1-1-14 10 10 0 0 1 19 2 6 6 0 1 1 2 12Z"/>
+<path id="drops" d="M13 30l-2 5m10-5-2 5m10-5-2 5"/></svg>
+<div><small>Precipitación</small><b id="rain"></b></div></header>
+<div><small>Ambiente</small><b id="air"></b></div>
+<div><small>Asfalto</small><b><span id="track"></span><i id="trackTrend"></i></b></div>
+<div><small>Humedad pista</small><b><span id="wetness"></span><i id="wetnessTrend"></i></b>
+<span id="bar"><span id="fill"></span></span></div>
+<div><small>Viento</small><b id="wind"></b></div>
+</section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+function render(data) {
+  const w = data.status === 'live' && data.weather;
+  const panel = el('panel');
+  panel.hidden = true;
+  if (!w) return;
+  const precip = typeof w.rain === 'string' && w.rain.length > 0;
+  el('sky').hidden = !precip;
+  el('rain').textContent = precip ? w.rain : '';
+  el('drops').style.display = w.rain === 'Sin lluvia' ? 'none' : '';
+  let visible = precip;
+  for (const [id,unit] of Object.entries({air:'°C',track:'°C',wetness:' %',wind:' km/h'})) {
+    const valid = Number.isFinite(w[id]);
+    const item = el(id);
+    item.closest('section > div').hidden = !valid;
+    item.textContent = valid ? Math.round(w[id])+unit : '';
+    visible ||= valid;
+    const trend = el(id+'Trend');
+    if (trend) trend.textContent = ({up:' ↑',down:' ↓'})[w[id+'Trend']] || '';
+  }
+  el('fill').style.width = (w.wetness || 0)+'%';
+  panel.hidden = !visible;
+}
+async function refresh() {
+  const abort = new AbortController();
+  const limit = setTimeout(()=>abort.abort(),3500);
+  try {
+    const response = await fetch('/api/state',{cache:'no-store',signal:abort.signal});
+    if (!response.ok) throw Error();
+    render(await response.json());
+  } catch { el('panel').hidden = true; }
+  finally {clearTimeout(limit); setTimeout(refresh,1500);}
+}
+refresh();
+</script>
+</body>
+</html>

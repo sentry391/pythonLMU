@@ -27,9 +27,27 @@ CAR_FIELDS = {
 }
 SESSION_FIELDS = {
     "remaining": "time_remaining_in_game_phase", "endEventTime": "end_event_time",
-    "ambientTemp": "ambient_temp", "trackTemp": "track_temp",
     "numberOfVehicles": "number_of_vehicles", "trackLength": "lap_distance",
 }
+
+
+def weather_fields(session):
+    raw = getattr(session, "narrator_conditions", None) or {}
+    result = {}
+    for key in ("raining", "averagePathWetness", "minPathWetness", "maxPathWetness",
+                "ambientTemp", "trackTemp"):
+        value = raw.get(key)
+        if type(value) in (int, float) and math.isfinite(value):
+            result[key] = value
+    for key, attr in (("ambientTemp", "ambient_temp"), ("trackTemp", "track_temp")):
+        value = getattr(session, attr, None)
+        if key not in raw and type(value) in (int, float) and value and math.isfinite(value):
+            result[key] = value
+    wind = getattr(session, "wind_speed", None)
+    speed = wind.get("velocity") if isinstance(wind, dict) else None
+    if type(speed) in (int, float) and 0 <= speed <= 250/3.6:
+        result["windKmh"] = speed * 3.6
+    return result
 
 
 def make_narrator_provider(race_data, live_allowed, replay_snapshot=None, incident_snapshot=None):
@@ -78,10 +96,7 @@ def make_narrator_provider(race_data, live_allowed, replay_snapshot=None, incide
         if not live_allowed() or race_data.control_generation() != generation:
             return dict(result, status="not_live")
         extra = optional_fields(session, SESSION_FIELDS)
-        for key in ("raining", "averagePathWetness"):
-            value = getattr(session, "narrator_conditions", {}).get(key)
-            if type(value) in (int, float) and math.isfinite(value):
-                extra[key] = value
+        extra.update(weather_fields(session))
         return dict(result, status="live", generation=generation, age_s=age,
                     session=dict(session=session.session, trackName=session.track_name,
                                  currentEventTime=session.current_event_time,

@@ -136,14 +136,15 @@ class CommentaryTest(unittest.TestCase):
     def test_real_weather_changes_only_and_missing_conditions_are_unknown(self):
         self.queue.quiet_seconds.return_value = 12
         self.session['raining'] = 0
-        self.send(0)
+        for t in range(0, 15, 3):
+            self.assertFalse(self.send(t))
         self.session['raining'] = .3
-        self.assertFalse(self.send(3))
-        self.assertFalse(self.send(6))
-        self.assertIn('llover', self.send(9))
+        for t in range(15, 27, 3):
+            self.assertFalse(self.send(t))
+        self.assertIn('llover', self.send(27))
         del self.session['raining']
-        self.assertFalse(self.send(12))
-        self.assertFalse(self.send(15))
+        self.assertFalse(self.send(30))
+        self.assertFalse(self.send(33))
 
     def test_finish_needs_classified_winner(self):
         self.session.update(session='RACE', gamePhase=8)

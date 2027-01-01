@@ -166,7 +166,8 @@ class SecondaryNews:
         # Preserve readability and give unseen events priority before expiry.
         if urgent and (self.current not in candidates or self.current[0] not in ('pit_entry','pit_exit')
                        or (len(urgent)>=2 and now-self.since>=6)):
-            return show(min(urgent,key=lambda k:(k[-1],not candidates[k][1],k)))
+            return show(min(urgent, key=lambda k: (candidates[k][2]['rank'] not in ('P1', 'P2', 'P3'),
+                                                  k[-1], not candidates[k][1], k)))
         if self.current in candidates and now-self.since<12:
             return show(self.current)
         options=[k for k in candidates if k!=self.current and now-self.last.get(k,-1e9)>=24]
