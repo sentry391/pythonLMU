@@ -1007,11 +1007,15 @@ class ImGuiDashboard:
                 controls.download(models)
 
     def _narrator_audio_source(self, controls, snapshot):
-        enabled = snapshot["preferences"].get("output") == "obs"
-        changed, selected = imgui.checkbox("Enviar voz a OBS", enabled)
-        if changed:
-            controls.configure(output="obs" if selected else "local")
-        if not enabled:
+        outputs = {"local": "Audio de aplicación", "obs": "Navegador OBS"}
+        output = snapshot["preferences"].get("output", "local")
+        if imgui.begin_combo("Salida##narrator_audio", outputs[output]):
+            for key, label in outputs.items():
+                if imgui.selectable(label, output == key)[0] and controls.configure(output=key):
+                    output = key
+            imgui.end_combo()
+        if output == "local":
+            imgui.text_wrapped("En OBS, añade Captura de audio de aplicación y elige «LMU Broadcasting».")
             return
         url = "http://127.0.0.1:8765/audio"
         imgui.text_wrapped(url)

@@ -130,6 +130,11 @@ class TestObsAudio(unittest.TestCase):
         self.assertEqual(wav[:4], b"RIFF")
         self.assertEqual(wav[8:12], b"WAVE")
         self.assertGreater(len(wav), 1000)
+        # Windows must produce a WAV that the application output can read too.
+        from narrador_lmu.application_audio import _pcm
+        fmt, samples = _pcm(wav)
+        self.assertEqual(fmt.tag, 1)
+        self.assertGreater(len(samples), 0)
 
     def test_browser_failure_restores_text(self):
         prefs = VoicePreferences("voice", output="obs")

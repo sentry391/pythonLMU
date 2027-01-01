@@ -70,20 +70,10 @@ def main():
                 from piper_tts import PiperVoice
                 voice = PiperVoice.load(sys.argv[1], use_cuda=False)
             audio, stats = synthesize(voice, request)
-            if request.get("wav"):
-                reply(state="ready", wav=base64.b64encode(audio).decode("ascii"), **stats)
-                continue
-            reply(state="ready", **stats)
+            reply(state="ready", wav=base64.b64encode(audio).decode("ascii"), **stats)
         except Exception as exc:
             reply(state="failed", error=type(exc).__name__)
             return
-
-        # No playback until the owner confirms this story is still current.
-        if sys.stdin.readline().strip() != "play":
-            return
-        import winsound
-        winsound.PlaySound(audio, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
-        reply(state="done")
 
 
 if __name__ == "__main__":

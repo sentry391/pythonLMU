@@ -39,12 +39,6 @@ class FakeVoice:
             raise ValueError("invalid input")
         wav.setparams((1, 2, 8000, 0, "NONE", ""))
         wav.writeframes(bytes(1600))
-def play(audio, flags):
-    assert audio[:4] == b"RIFF"
-    record("play")
-    if "broken" in log.read_text(encoding="utf-8"):
-        raise RuntimeError("no sound device")
-sys.modules["winsound"] = types.SimpleNamespace(PlaySound=play, SND_MEMORY=4, SND_NODEFAULT=2)
 sys.modules["piper_tts"] = types.SimpleNamespace(PiperVoice=FakeVoice, SynthesisConfig=dict)
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
@@ -73,6 +67,17 @@ class TestPiper(unittest.TestCase):
             return launch([sys.executable, "-I", "-u", "-c", STUB, *args[3:]], **kwargs)
         self.launch = self.enterContext(patch.object(subprocess, "Popen", side_effect=stub))
         self.windows = self.enterContext(patch.object(lv.WindowsVoice, "speak"))
+
+        # The real interpreter above may synthesize audio only. Intercept the
+        # parent process at the boundary with the Windows audio device.
+        def capture(wav, cancel):
+            self.assertTrue(wav.startswith(b"RIFF"))
+            self.assertFalse(cancel.is_set())
+            with self.log.open("a", encoding="utf-8") as file:
+                print(json.dumps("play"), file=file)
+            if "broken" in self.log.read_text(encoding="utf-8"):
+                raise RuntimeError("no sound device")
+        self.play = self.enterContext(patch.object(lv.application_audio, "play", side_effect=capture))
 
     def events(self):
         return [json.loads(row) for row in self.log.read_text(encoding="utf-8").splitlines()]
@@ -119,6 +124,7 @@ class TestPiper(unittest.TestCase):
             engine.speak_live("live", self.cancel, lambda: False)
         self.assertNotIn("play", self.events())
         self.assertEqual(obs.play.call_count, 2)
+        self.play.assert_not_called()
         self.windows.assert_not_called()
 
     def test_obs_fallback_stays_on_same_output(self):
@@ -187,6 +193,30 @@ class TestPiper(unittest.TestCase):
         finally:
             self.assertTrue(queue.close())
         self.assertIsNone(self.engine.process)
+
+    def test_interrupt_local_playback_keeps_synthesizer_warm(self):
+        started = threading.Event()
+        def interruptible(wav, cancel):
+            if not started.is_set():
+                started.set()
+                if not cancel.wait(3):
+                    raise AssertionError("Playback not interrupted")
+        self.play.side_effect = interruptible
+        queue = VoiceQueue(self.engine)
+        try:
+            self.assertTrue(queue.submit("normal", "normal"))
+            self.assertTrue(started.wait(5))
+            self.assertTrue(queue.submit("urgent", "incidente", priority=100))
+            deadline = time.monotonic() + 5
+            while not queue.snapshot()["counts"]["completed"]:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(.01)
+            self.assertEqual(queue.snapshot()["counts"]["cancelled"], 1)
+            self.assertEqual(self.play.call_count, 2)
+            self.launch.assert_called_once()
+            self.windows.assert_not_called()
+        finally:
+            self.assertTrue(queue.close())
 
     def test_installer_check_synthesizes_without_playback(self):
         worker = Path(lv.__file__).with_name("piper_worker.py")

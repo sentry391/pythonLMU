@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 
+from . import application_audio
 from .piper_setup import SHARVARD, interpreter, piper_home
 from .windows_voice import WindowsVoice, _AUDIO_LOCK
 
@@ -146,7 +147,7 @@ class PiperVoice:
             self.metrics["cold_start"] = self.process is None
             if self.process is None:
                 self._start()
-            data = dict(text=text, rate=self.rate, volume=self.volume, wav=self.obs is not None)
+            data = dict(text=text, rate=self.rate, volume=self.volume, wav=True)
             if self.speaker is not None:
                 data["speaker_id"] = self.metrics["speaker_id"] = self.speaker
             ready = self._exchange(json.dumps(data).encode("ascii"), cancel, 15)
@@ -159,18 +160,10 @@ class PiperVoice:
             if expired and expired():
                 cancel.set()
                 return
-            if self.obs is not None:
-                wav = base64.b64decode(ready["wav"], validate=True)
-                playing = True
-                self.obs.play(wav, cancel)
-                completed = True
-                return
+            wav = base64.b64decode(ready["wav"], validate=True)
             playing = True
-            done = self._exchange(b"play", cancel, 60)
-            if cancel.is_set():
-                return
-            if done.get("state") != "done":
-                raise RuntimeError("Piper no confirmó el audio")
+            output = self.obs if self.obs is not None else application_audio
+            output.play(wav, cancel)
             completed = True
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
             if playing:

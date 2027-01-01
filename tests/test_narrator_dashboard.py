@@ -162,7 +162,7 @@ def test_narrator_panel_imgui_frame(monkeypatch, tmp_path, width, mode):
         assert gui.get_draw_data().total_vtx_count > 0
         assert {"Desactivar narrador", "Abrir configuración del narrador",
                 "Abrir registros del narrador", "Detectar voces instaladas",
-                "Modo##narrator_output", "Voz##narrator_voice"} <= bounds.keys()
+                "Modo##narrator_output", "Salida##narrator_audio", "Voz##narrator_voice"} <= bounds.keys()
         assert ("Escuchar voz de prueba" in bounds) == (mode == "text")
         assert ("Descargar selección" in bounds) == (mode == "text")
         backend.narrator_voice_controls.return_value.download.assert_not_called()
@@ -224,12 +224,23 @@ def test_obs_audio_url_separate_from_overlay(monkeypatch):
     gui, controls = Mock(), Mock()
     monkeypatch.setattr(imgui_dashboard, "imgui", gui)
     panel = imgui_dashboard.ImGuiDashboard.__new__(imgui_dashboard.ImGuiDashboard)
-    gui.checkbox.return_value = (True, True)
+    gui.begin_combo.return_value = True
+    gui.selectable.side_effect = [(False,), (True,)]
+    gui.button.return_value = False
     panel._narrator_audio_source(controls, {"preferences": {"output": "local"}})
     controls.configure.assert_called_once_with(output="obs")
-    gui.checkbox.return_value = (False, True)
+    gui.begin_combo.return_value = False
     gui.button.return_value = True
     gui.get_clipboard_text.return_value = "http://127.0.0.1:8765/audio"
     panel._narrator_audio_source(controls, {"preferences": {"output": "obs"}, "obs_connected": True})
     gui.set_clipboard_text.assert_called_once_with("http://127.0.0.1:8765/audio")
     gui.text_wrapped.assert_any_call("URL copiada")
+
+    controls.configure.reset_mock()
+    gui.begin_combo.return_value = True
+    gui.selectable.side_effect = [(True,), (False,)]
+    gui.button.reset_mock()
+    panel._narrator_audio_source(controls, {"preferences": {"output": "obs"}})
+    controls.configure.assert_called_once_with(output="local")
+    gui.button.assert_not_called()
+    assert any("LMU Broadcasting" in c.args[0] for c in gui.text_wrapped.call_args_list)
