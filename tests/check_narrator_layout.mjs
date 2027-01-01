@@ -150,6 +150,18 @@ try {
             }
           }
         }
+        const tyres = [{kind:'watch',focused:true,name:'Luis <b>Reyes</b>',number:'51'},
+                       {kind:'watch',name:'Ana',number:'7'}];
+        render({status:'live', weather:{rain:'Sin lluvia',forecast:{minutes:10,chance:70},tyres}});
+        if(el('strategy').hidden || !el('prediction').textContent.includes('70 % · ~10 min') ||
+           !el('cars').textContent.startsWith('#51 Luis <b>') || el('cars').children.length ||
+           el('more').textContent!=='+1' || el('strategy').scrollWidth>width+1 ||
+           el('panel').getBoundingClientRect().height>width/7.2+1) throw Error('strategy size or text');
+        render({status:'live',weather:{tyres:[{kind:'forced',name:'Sara'}]}});
+        if(el('panel').hidden || el('reason').textContent!=='PARADA OBLIGATORIA' ||
+           el('prediction').textContent) throw Error('required stop');
+        render({status:'live',weather:{rain:'Lluvia'}});
+        if(!el('strategy').hidden || el('cars').textContent) throw Error('stale tyre cue');
       }
       for(const status of ['replay','stale','waiting','live']) {
         render({status,weather:status==='live'?{}:{rain:'Lluvia'}});

@@ -124,7 +124,22 @@ En **Overlay**, activa el narrador y pulsa **Copiar URL de meteorología** para 
 
 La franja muestra las lecturas disponibles de precipitación, temperaturas ambiente y del asfalto, humedad media de la trazada y viento. Las flechas señalan cambios recientes de temperatura y humedad. El porcentaje de humedad mide el estado de la trazada. Puede seguir alto cuando cesa la lluvia. El programa utiliza los datos de sesión ya recibidos de LMU. El historial de diagnóstico incorpora el campo `weather` cuando hay mediciones.
 
-El narrador distingue entre ausencia de lluvia, llovizna, lluvia y lluvia fuerte. Para anunciar una transición, exige al menos diez segundos estables en cada nivel y descarta las interrupciones del seguimiento. En pausas puede comentar las diferencias de humedad a lo largo del circuito, cambios de al menos ocho puntos en la humedad o tres grados en el asfalto. Los comentarios describen observaciones, sin pronosticar el tiempo.
+El narrador distingue entre ausencia de lluvia, llovizna, lluvia y lluvia fuerte. Para anunciar una transición, exige al menos diez segundos estables en cada nivel y descarta las interrupciones del seguimiento. En pausas puede comentar las diferencias de humedad a lo largo del circuito, cambios de al menos ocho puntos en la humedad o tres grados en el asfalto.
+
+### Previsión de lluvia y estrategia
+
+El narrador integrado consulta en segundo plano la previsión local de LMU en `/rest/sessions/weather` aproximadamente una vez por minuto en directo. No requiere otro complemento ni acceso a Internet. Si la consulta falla, siguen disponibles las mediciones de pista. El análisis y la voz funcionan aunque no añadas la franja a OBS.
+
+Cuando aún no llueve y se conoce la duración, se muestra el próximo punto de previsión con probabilidad de lluvia de al menos el 50 %. LMU da referencias al inicio, al 25 %, 50 %, 75 % y final de la sesión. Los minutos indican el tiempo de sesión estimado hasta esa referencia. La lluvia puede empezar antes, después o no llegar. Sin previsión o sin reloj válido se omite la cuenta atrás.
+
+El narrador busca una pausa cuando quedan 15 minutos o menos y puede actualizar el aviso en los últimos 5 minutos. Deja al menos 4 minutos entre previsiones. La franja destaca al coche enfocado si está en el grupo correspondiente. En otro caso rota por los afectados cada 6 segundos. El signo + indica cuántos más hay en ese grupo.
+
+- **Con gomas de seco** identifica a quienes conviene vigilar si se cumple la previsión. No implica que deban cambiar todavía.
+- **Lisos en mojado** requiere 15 segundos con humedad media de la trazada de al menos el 55 %, o del 30 % si la intensidad de lluvia alcanza el 30 %.
+- **Gomas de lluvia en seco** requiere 45 segundos con humedad del 3 % o menos, sin lluvia apreciable y sin aviso próximo.
+- **Parada obligatoria** solo aparece si LMU confirma `forcedPitStop` en lecturas sucesivas. El narrador no atribuye la causa a la meteorología.
+
+Estos umbrales son criterios editoriales. El paso por boxes se plantea como una opción. Se descartan los coches en boxes, retirados, bajo amarilla o sin una identificación fiable. Para valorar los neumáticos se omiten compuestos desconocidos, intermedios o que discrepan entre ejes. Los diagnósticos incluyen la previsión y hasta tres ejemplos con el total de coches señalados.
 
 Tras el primer minuto se da prioridad a las entradas y salidas de boxes de los tres primeros de cada categoría. La locución requiere confirmar al piloto en pantalla. El panel secundario puede informar de otra parada si hay espacio. Los incidentes conservan la prioridad.
 

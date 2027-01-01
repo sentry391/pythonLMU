@@ -19,6 +19,7 @@ from .pace_news import PaceNews
 from .camera_notes import camera_notes
 from .session_commentary import Note, SessionCommentary, neutralisation
 from .weather_news import WeatherNews
+from .strategy_weather import WeatherStrategy
 from .pit_news import PitNews
 from .driver_status import terminal_status
 from .bridge import BridgeUnavailable, read_bridge, decode_snapshot
@@ -372,6 +373,8 @@ def build_story(session, standings, director=None):
     if on_air and (race or timed):
         running = neutralisation(session) == 'green'
         report = director.weather.observe(session, running)
+        analysis = director.strategy.observe(session, cars, camera, active, running, report)
+        data['_commentary'] = analysis + data['_commentary']
         if report:
             data['weather'] = report
         if running:
@@ -444,6 +447,7 @@ class StoryDirector:
         self.pits = PitNews()
         self.commentary = SessionCommentary()
         self.weather = WeatherNews()
+        self.strategy = WeatherStrategy()
         self.reset()
 
     def reset(self):
@@ -457,6 +461,7 @@ class StoryDirector:
         self.pits.reset()
         self.commentary.reset()
         self.weather.reset()
+        self.strategy.reset()
         self.editorial_key = self.editorial_clock = self.editorial_current = None
         self.editorial_since = None
         self.editorial_seen = {}
@@ -797,8 +802,14 @@ class NarratorDiagnostics:
         secondary = data.get('secondary')
         secondary = {k: secondary[k] for k in ('title','name','category','rank','metric','detail') if k in secondary} if isinstance(secondary, dict) else None
         weather = data.get('weather') or {}
+        forecast = weather.get('forecast') or {}
+        affected = weather.get('tyres', ())
+        if affected:
+            weather = dict(weather, tyres=affected[:3], tyreCount=len(affected))
         # Coarse buckets avoid a disk write for every oscillation of a sensor.
-        weather_key = (weather.get('rain'), weather.get('wetnessTrend'), weather.get('trackTrend'),
+        weather_key = (forecast.get('point'), forecast.get('chance'), forecast.get('minutes'),
+                       tuple((t['kind'], t['slot']) for t in affected[:3]), len(affected),
+                       weather.get('rain'), weather.get('wetnessTrend'), weather.get('trackTrend'),
                        *(round(weather[k]/step) if k in weather else None
                          for k, step in (('wetness', 5), ('air', 2), ('track', 2), ('wind', 5))))
         signature = (weather_key,) + tuple(data.get(k) for k in ('focus_slot', 'focus', 'scope', 'status', 'title', 'name', 'category', 'rank', 'incident_id', 'incident_event_time', 'reason', 'replay_kind', 'replay_driver', 'metric', 'story')) + (tuple(sorted(secondary.items())) if secondary else None,)
