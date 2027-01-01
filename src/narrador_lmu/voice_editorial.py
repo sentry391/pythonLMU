@@ -268,7 +268,8 @@ class VoiceEditorial:
         variant = data.get("voice_story")
         if status == "live" and title in ("MEJOR VUELTA PERSONAL", "MEJOR VUELTA DE CATEGORÍA", "PRIMER TIEMPO REGISTRADO") and isinstance(variant, str) and variant.strip():
             text = variant
-        if incident is not None:
+        # Group stories already contain the recorded vehicles and drivers.
+        if incident is not None and not data.get('_incident_cars'):
             name = data['name']
             if status == 'replay':
                 text = f'Repetición del incidente de {name}.'

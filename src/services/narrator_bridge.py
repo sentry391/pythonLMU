@@ -79,6 +79,8 @@ def narrator_incidents(rows, generation, live_time):
                     source="REST+damage" if inc.native_promoted else
                            "REST+SHM" if inc.native_confirmed else "SHM",
                     involvedSlots=list(inc.involved_drivers))
+        if len(inc.participants) > 1:
+            item["participants"] = [car.payload() for car in inc.participants]
         if not inc.native_promoted and math.isfinite(inc.magnitude) and inc.magnitude > 0:
             # Only a genuine impact modifier justifies reporting raw SDK magnitude.
             if IncidentType.IMPACT in inc.modifiers:

@@ -41,6 +41,11 @@ def _is_off_surface(s: SurfaceType) -> bool:
     return s == SurfaceType.GRASS or s == SurfaceType.DIRT or s == SurfaceType.GRAVEL
 
 
+def _impact_position(driver):
+    pos = driver.last_impact_pos
+    return pos if 0 < length(pos) < math.inf else driver.world_pos
+
+
 class ImpactDetector(IDetector):
     def __init__(self) -> None:
         self._last_seen_et: Dict[int, float] = {}
@@ -86,7 +91,7 @@ class ImpactDetector(IDetector):
         inc.driver_id = driver_id
         inc.game_time = current.last_impact_et if current.last_impact_et > 0.0 else state.game_time
         inc.magnitude = float(magnitude)
-        inc.world_pos = current.last_impact_pos
+        inc.world_pos = _impact_position(current)
         inc.active = True
         inc.description = f"[{sev_label}] Impact: {magnitude:.1f} (SDK)"
 
@@ -117,7 +122,7 @@ class ContactDetector(IDetector):
             return None
 
         frame = ImpactFrame(driver_id, current.last_impact_et, mag,
-                            current.last_impact_pos, state.game_time)
+                            _impact_position(current), state.game_time)
 
         mine = self._last_impact.get(driver_id)
         is_new = (mine is None) or (mine.et == 0.0) or \
@@ -134,7 +139,8 @@ class ContactDetector(IDetector):
                 continue
             if abs(other.et - frame.et) > C.IMPACT_CORRELATION_WINDOW:
                 continue
-            if length(frame.pos - other.pos) > C.GROUPING_DISTANCE_METERS:
+            if not (0 < length(frame.pos) < math.inf and 0 < length(other.pos) < math.inf
+                    and length(frame.pos - other.pos) <= C.GROUPING_DISTANCE_METERS):
                 continue
 
             inc = Incident()

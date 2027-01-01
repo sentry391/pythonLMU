@@ -274,6 +274,7 @@ class Incident:
     native_first_et: float = 0.0
     native_promoted: bool = False
     native_evaluation: str = "pending"
+    participants: tuple = ()  # immutable Car snapshots, primary first
 
     @property
     def type_str(self) -> str:

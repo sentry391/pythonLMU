@@ -21,7 +21,7 @@ from .pit_news import PitNews
 from .driver_status import terminal_status
 from .bridge import BridgeUnavailable, read_bridge, decode_snapshot
 from .replay_memory import ReplayMemory
-from .incident_news import IncidentNews, IncidentConsequences
+from .incident_news import IncidentNews, IncidentConsequences, collision_cars, collision_text
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 
 ROOT = Path(__file__).resolve().parent
@@ -358,7 +358,11 @@ def build_incident_story(base, incident, car):
     severity = {'LIGHT':'Leve','MODERATE':'Moderado','SEVERE':'Grave','CRITICAL':'Muy grave'}[incident['severity']]
     story = (f'Se ha registrado un contacto de {name} con nuevos daños físicos.' if estimated
              else f'Se ha registrado un accidente de {name}. Clasificación del detector: {severity.lower()}.')
-    return dict(base, _subject_slot=incident.get('slotId'), title='INCIDENTE REGISTRADO', story=story, name=name,
+    cars = collision_cars(incident.get('participants'), name, incident.get('slotId'))
+    if cars:
+        story = f'Incidente entre {collision_text(cars)}.'
+    return dict(base, _incident_cars=cars, _subject_slot=incident.get('slotId'),
+                title='INCIDENTE REGISTRADO', story=story, name=name,
                 category=clean(car.get('carClass')), vehicle=clean(car.get('vehicleName')),
                 rank='—', ve='—', fuel='—', metric='Daños' if estimated else severity,
                 detail='Gravedad estimada' if estimated else 'Clasificación del detector',
@@ -376,9 +380,15 @@ def build_replay_story(replay, demo=False):
     story = (f'Repetición del incidente registrado de {name}.' if name else
              'Repetición de un incidente registrado.' if kind == 'incident' else
              'La retransmisión muestra imágenes anteriores de la sesión.')
-    return dict(status='demo_replay' if demo else 'replay', session='REPETICIÓN',
+    cars = collision_cars(replay.get('participants'), name) if name else []
+    drivers = name
+    if cars:
+        story = f'Repetición del incidente entre {collision_text(cars)}.'
+        drivers = ' / '.join((('#' + c['carNumber'] + ' ') if c['carNumber'] else '')
+                              + c['driverName'] for c in cars)
+    return dict(status='demo_replay' if demo else 'replay', session='REPETICIÓN', _incident_cars=cars,
                 name=name or 'Repetición', title=title, story=story,
-                replay_kind=kind, replay_driver=name, incident_event_time=event_time,
+                replay_kind=kind, replay_driver=drivers, incident_event_time=event_time,
                 replay_context=('Contacto con daños · gravedad estimada' if estimated and kind == 'incident' else
                                 'Accidente · ' + severity if severity else
                                 'Incidente registrado' if kind == 'incident' else ''),
@@ -791,7 +801,9 @@ def mark_scope(data):
         data.update(_notes=(), _duel=None, _change_at=None, _participants=())
     if slot is None or data['title'] == 'CAMBIO METEOROLÓGICO':
         data['scope'] = 'general'
-    elif slot == data.get('_subject_slot'):
+    elif slot == data.get('_subject_slot') or any(
+            c['slotId'] == slot and c['driverName'].casefold() == clean(data.get('focus')).casefold()
+            for c in data.get('_incident_cars', ())):
         data['scope'] = 'focus'
     elif slot in data.get('_participants', ()):
         data['scope'] = 'battle'

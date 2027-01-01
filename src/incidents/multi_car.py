@@ -12,13 +12,38 @@ class MultiCarDetector:
     def __init__(self):
         self._pending = []
         self._recent = []
+        self._contacts = []
 
     def reset(self):
         self._pending.clear()
         self._recent.clear()
+        self._contacts.clear()
 
     def discard_pending(self):
         self._pending.clear()
+        self._contacts.clear()
+
+    def reset_driver(self, slot):
+        self._contacts = [c for c in self._contacts if slot not in self._participants(c)]
+        for rows in (self._pending, self._recent):
+            rows[:] = [(e, t) for e, t in rows if slot not in self._participants(e)]
+
+    def observe_contacts(self, raw, now):
+        # ContactDetector only emits on the second side. Keep the link for
+        # either car while the classifier waits for damage or a spin.
+        self._contacts = [c for c in self._contacts if now - c.game_time <= C.IMPACT_FRESH_SECONDS]
+        self._contacts.extend(c for c in raw if c.type == IncidentType.IMPACT and c.involved_drivers)
+
+    def _with_contacts(self, incident):
+        others = set(incident.involved_drivers)
+        for contact in self._contacts:
+            if abs(contact.game_time - incident.game_time) <= C.IMPACT_CORRELATION_WINDOW:
+                pair = self._participants(contact)
+                if incident.driver_id in pair:
+                    others.update(pair - {incident.driver_id})
+        if len(others) == len(incident.involved_drivers):
+            return incident
+        return replace(incident, involved_drivers=sorted(others))
 
     @staticmethod
     def _participants(incident):
@@ -26,8 +51,15 @@ class MultiCarDetector:
 
     @classmethod
     def _related(cls, a, b):
-        if abs(a.game_time - b.game_time) > C.GROUPING_TIME_WINDOW:
-            return False
+        delta = abs(a.game_time - b.game_time)
+        if delta > C.GROUPING_TIME_WINDOW:
+            # Secondary impact or delayed loss of control very close to the
+            # original collision. Do not broaden the general 30 m window.
+            return (delta <= C.COLLISION_SPAN and a.driver_id != b.driver_id
+                    and (IncidentType.IMPACT in a.modifiers or IncidentType.IMPACT in b.modifiers)
+                    and (bool(cls._participants(a) & cls._participants(b))
+                         or (length(a.world_pos) > 0 and length(b.world_pos) > 0
+                             and length(a.world_pos - b.world_pos) <= 10.0)))
         if cls._participants(a) & cls._participants(b):
             return True
         return (length(a.world_pos) > 0 and length(b.world_pos) > 0
@@ -55,7 +87,7 @@ class MultiCarDetector:
             matches = [c for c in clusters if any(self._related(e, incident) for e in c)]
             # Keep the total temporal span bounded, even in a chain reaction.
             combined = [incident] + [e for c in matches for e in c]
-            if matches and max(e.game_time for e in combined) - min(e.game_time for e in combined) <= C.GROUPING_TIME_WINDOW:
+            if matches and max(e.game_time for e in combined) - min(e.game_time for e in combined) <= C.COLLISION_SPAN:
                 for cluster in matches:
                     clusters.remove(cluster)
                 clusters.append(combined)
@@ -66,7 +98,10 @@ class MultiCarDetector:
     def update(self, incidents: List[Incident], now: float) -> List[Incident]:
         """Hold a short window to collect late participants before publication."""
         self._recent = [(e, t) for e, t in self._recent if now - t <= 3.0]
+        if self._contacts:
+            self._pending = [(self._with_contacts(e), t) for e, t in self._pending]
         for incident in incidents:
+            incident = self._with_contacts(incident)
             if any(self._related(incident, e) for e, _ in self._recent):
                 continue
             self._pending.append((incident, now))
@@ -77,7 +112,7 @@ class MultiCarDetector:
             matching = [g for g in groups if any(self._related(incident, e) for e, _ in g)]
             combined = [entry] + [item for g in matching for item in g]
             times = [e.game_time for e, _ in combined]
-            if matching and max(times) - min(times) <= C.GROUPING_TIME_WINDOW:
+            if matching and max(times) - min(times) <= C.COLLISION_SPAN:
                 for g in matching:
                     groups.remove(g)
                 groups.append(combined)
@@ -86,7 +121,11 @@ class MultiCarDetector:
         ready = []
         self._pending = []
         for group in groups:
-            if now - max(t for _, t in group) >= C.GROUPING_TIME_WINDOW:
+            first = min(e.game_time for e, _ in group)
+            waiting_for_partner = (len(group) == 1 and not group[0][0].involved_drivers
+                                   and IncidentType.IMPACT in group[0][0].modifiers
+                                   and now - first < C.COLLISION_SPAN)
+            if not waiting_for_partner and now - max(t for _, t in group) >= C.GROUPING_TIME_WINDOW:
                 merged = self._merge([e for e, _ in group])
                 ready.append(merged)
                 self._recent.extend((e, now) for e, _ in group)

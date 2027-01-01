@@ -645,6 +645,7 @@ class BroadcastBackend:
         from incidents.incident_fusion import add_incident, extend_contact
         if self.race_data.control_generation() != generation:
             return
+        from incidents.participants import native_pair
         self.replay_manager.record_native_contact(contact, continued, slot, generation, group)
         with self._incidents_lock:
             if self.race_data.control_generation() != generation:
@@ -656,7 +657,8 @@ class BroadcastBackend:
                 driver_name=contact.player, game_time=contact.et,
                 description=f"LMU: {contact.contact_with} (severity unverified)",
                 active=False, replay_generation=generation, native_unverified=True,
-                native_group=group, native_last_et=contact.et))
+                native_group=group, native_last_et=contact.et,
+                participants=native_pair(contact, slot, group)))
             from incidents.incident_fusion import trim_incident_history
             trim_incident_history(self._incidents)
 
@@ -1660,7 +1662,8 @@ class BroadcastBackend:
         ts = float(getattr(incident, "game_time", 0.0) or 0.0)
         accepted = self.replay_manager.trigger_incident_replay(
             int(slot), ts, driver_name=getattr(incident, 'driver_name', ''),
-            target_generation=getattr(incident, 'replay_generation', None))
+            target_generation=getattr(incident, 'replay_generation', None),
+            participants=getattr(incident, 'participants', ()) if not incident.native_unverified else ())
         self.last_status = (self.replay_manager.manual_request_status() or
                             ("Replay solicitado: " + self.driver_name_for(incident)
                              if accepted else "Replay no disponible; comprueba el estado"))

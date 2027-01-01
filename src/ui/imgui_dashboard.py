@@ -1316,7 +1316,10 @@ class ImGuiDashboard:
             imgui.table_set_column_index(2)
             imgui.text(str(number))
             imgui.table_set_column_index(3)
-            imgui.text(driver)
+            if len(getattr(inc, "participants", ())) > 1:
+                imgui.text_wrapped(" / ".join(c.name for c in inc.participants))
+            else:
+                imgui.text(driver)
             imgui.table_set_column_index(4)
             desc = getattr(inc, "description", "") or ""
             if getattr(inc, "native_promoted", False):
