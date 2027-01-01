@@ -82,7 +82,8 @@ def strategy_note(kind, cars, episode):
     else:
         detail = 'con neumáticos de lluvia y la trazada está prácticamente seca'
         option = 'Ya cabe plantearse una parada para montar neumáticos de seco.'
-    line = f'En cuanto a los neumáticos, {who} {verb} {detail}. {option}'
+    subject = who[0].upper() + who[1:] if focused else f'En el grupo, {who}'
+    line = f'{subject} {verb} {detail}. {option}'
     return Note('tyre_strategy', (kind, episode, len(cars) <= 3), (line,), 12, 180, True)
 
 
@@ -151,7 +152,8 @@ class WeatherStrategy:
             watch = buckets['watch']
             if watch:
                 who = ' y '.join(map(spoken, watch[:2]))
-                line += f' Atención a {who}, con neumáticos de seco.'
+                verb = 'Siguen' if len(watch) > 1 else 'Sigue'
+                line += f' {verb} con neumáticos de seco {who}.'
             notes.append(Note('rain_outlook', (forecast['point'], minutes <= 5, forecast['chance']),
                               (line,), 10, 240, True))
         return tuple(notes)

@@ -117,6 +117,28 @@ class StrategyTests(unittest.TestCase):
         self.assertNotIn('forecast',self.step(387,raining=.1))
         self.assertNotIn('tyres',self.step(390,raining=0,rainChances=None))
 
+    def test_forecast_does_not_repeat_each_minute(self):
+        self.session.update(rainChances=(0,70,0,0,0))
+        for t in range(0,903,3):
+            report = self.step(t)
+        lines = self.lines('rain_outlook')
+        self.assertEqual(len(lines),2)
+        self.assertIn('15 minutos',lines[0])
+        self.assertIn('5 minutos',lines[1])
+        self.assertNotIn('forecast',report)
+        self.assertNotIn('tyres',report)
+
+    def test_after_rain_and_return_from_replay(self):
+        self.session.update(raining=0,averagePathWetness=.56)
+        for t in range(0,21,3):
+            report = self.step(t)
+        self.assertEqual(report['tyres'][0]['kind'],'slicks')
+        self.director.pause_live(self.key[0], replay=True)
+        self.director.begin_live(self.key)
+        self.assertNotIn('tyres',self.step(24))
+        for t in range(27,54,3):
+            self.assertNotIn('tyres',self.step(t, averagePathWetness=.45))
+
     def test_real_wetness_confirmation_focus_and_stop(self):
         self.session.update(raining=.45, averagePathWetness=.38)
         self.cars[2].update(pitting=True)
