@@ -1021,7 +1021,7 @@ class ImGuiDashboard:
                 self.b.open_narrator_config()
         self._narrator_obs_source()
         if imgui.button("Copiar URL de meteorología"):
-            url = "http://127.0.0.1:8765/weather"
+            url = self._narrator_source_url("weather")
             try:
                 imgui.set_clipboard_text(url)
                 copied = imgui.get_clipboard_text() == url
@@ -1049,13 +1049,14 @@ class ImGuiDashboard:
         if imgui.collapsing_header("Configuración de voz"):
             self._panel_narrator_voice()
 
+    def _narrator_source_url(self, path):
+        risan = getattr(getattr(self, "b", None), "risan", None)
+        host = self._lan_ip() if getattr(risan, "lan_active", False) is True else "127.0.0.1"
+        return f"http://{host}:8765/{path}"
+
     def _narrator_obs_source(self):
         # The source URL is useful for setup even when the narrator is off.
-        url = "http://127.0.0.1:8765/overlay"
-        risan = getattr(getattr(self, "b", None), "risan", None)
-        if risan is not None and getattr(risan, "lan_active", False) is True:
-            # OBS en el PC de streaming: dirección de este PC en la red de casa.
-            url = f"http://{self._lan_ip()}:8765/overlay"
+        url = self._narrator_source_url("overlay")
         address = "OBS: " + url
         action = "Copiar URL de OBS"
         style = imgui.get_style()
@@ -1119,12 +1120,12 @@ class ImGuiDashboard:
         risan = getattr(getattr(self, "b", None), "risan", None)
         lan = risan is not None and getattr(risan, "lan_active", False) is True
         if output == "local":
-            imgui.text_wrapped("En OBS, añade Captura de audio de aplicación y elige «LMU Broadcasting».")
+            imgui.text_wrapped(f"En OBS, añade Captura de audio de aplicación y elige «{RISAN_APP_NAME}».")
             if lan:
                 imgui.text_wrapped("Si OBS está en otro PC, elige «Navegador OBS»: la captura de "
                                    "aplicación solo funciona en este mismo PC.")
             return
-        url = f"http://{self._lan_ip() if lan else '127.0.0.1'}:8765/audio"
+        url = self._narrator_source_url("audio")
         imgui.text_wrapped(url)
         if imgui.button("Copiar URL de audio"):
             try:

@@ -17,6 +17,10 @@ srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serv
 url = f"http://127.0.0.1:{srv.server_address[1]}/commits/main"
 reply.update(sha=BASE_COMMIT, commit={"message": "Beta 10", "committer": {"date": "2026-12-19T16:29:43Z"}})
 u = UpdateCheck(api_url=url); u.check(); print("misma version:", u.status); assert not u.available
+# El último commit de main incluido en la integración no es una actualización.
+reply.update(sha="8d9ef121156f245e58199258861c3304815e5174", commit={"committer": {"date": "2026-12-20T14:14:52Z"}})
+u.check()
+assert not u.available
 reply.update(sha="abc1234def", commit={"message": "Beta 11: nuevas camaras\n\ndetalle", "committer": {"date": "2026-12-22T10:00:00Z"}})
 u = UpdateCheck(api_url=url); u.check(); print("nueva:", u.status, "|", u.title, "|", u.date); assert u.available and u.title == "Beta 11: nuevas camaras"
 u = UpdateCheck(api_url="http://127.0.0.1:1/x"); u.check(); print("sin internet:", u.status); assert not u.available

@@ -15,8 +15,8 @@ from loguru import logger
 REPO = "sentry391/pythonLMU"
 BRANCH = "main"
 # Version de pythonLMU en la que se basa esta version Risan Apps.
-BASE_COMMIT = "0998d2f70dd01b6a3f03370fc29b3d27dc1740b8"
-BASE_DATE = "2026-12-19T16:29:43Z"
+BASE_COMMIT = "8d9ef121156f245e58199258861c3304815e5174"
+BASE_DATE = "2026-12-20T14:14:52Z"
 API_URL = f"https://api.github.com/repos/{REPO}/commits/{BRANCH}"
 PAGE_URL = f"https://github.com/{REPO}/commits/{BRANCH}"
 

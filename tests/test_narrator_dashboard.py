@@ -244,4 +244,21 @@ def test_obs_audio_url_separate_from_overlay(monkeypatch):
     panel._narrator_audio_source(controls, {"preferences": {"output": "obs"}})
     controls.configure.assert_called_once_with(output="local")
     gui.button.assert_not_called()
-    assert any("LMU Broadcasting" in c.args[0] for c in gui.text_wrapped.call_args_list)
+    assert any(imgui_dashboard.RISAN_APP_NAME in c.args[0] for c in gui.text_wrapped.call_args_list)
+
+@pytest.mark.parametrize("lan, host", [(False, "127.0.0.1"), (True, "192.168.1.50")])
+def test_weather_clipboard_matches_narrator_sources(monkeypatch, lan, host):
+    gui = obs_gui()
+    gui.button.side_effect = lambda label, *args: label == "Copiar URL de meteorología"
+    monkeypatch.setattr(imgui_dashboard, "imgui", gui)
+    panel = imgui_dashboard.ImGuiDashboard.__new__(imgui_dashboard.ImGuiDashboard)
+    panel.b = Mock()
+    panel.b.risan.lan_active = lan
+    panel.b.narrator_status.return_value = ("active", "")
+    panel.b.narrator_diagnostics_status.return_value = {"error": "", "active": False}
+    panel._lan_ip = Mock(return_value="192.168.1.50")
+    panel._panel_narrator_voice = Mock()
+    panel._panel_narrator()
+    gui.set_clipboard_text.assert_called_once_with(f"http://{host}:8765/weather")
+    for path in ("audio", "overlay"):
+        assert panel._narrator_source_url(path) == f"http://{host}:8765/{path}"
