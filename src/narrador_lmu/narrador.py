@@ -351,8 +351,7 @@ def build_story(session, standings, director=None):
     memory = director.memory.observe(session, groups, green) if director else {}
     pace = director.pace.observe(session, groups, green, active) if director else []
     pits = director.pits.observe(session, groups, green, active) if director else []
-    if director:
-        director.resume_facts()
+    resumed_advice = director.resume_facts(session) if director else None
     summaries = director.memory.summaries(groups, active) if director and green else ()
     extras = director.commentary.observe(session, groups, camera, active, race, timed, pits,
                                          director.pace, context) if on_air else ()
@@ -378,7 +377,7 @@ def build_story(session, standings, director=None):
         running = neutralisation(session) == 'green'
         report = director.weather.observe(session, running)
         analysis = director.strategy.observe(session, cars, camera, active, running, report,
-                                             director.energy if camera is subject and green else None)
+                                             director.energy if camera is subject and green else None, resumed_advice)
         data['_commentary'] = analysis + data['_commentary']
         if report:
             data['weather'] = report
@@ -478,8 +477,8 @@ class StoryDirector:
     def pause_live(self, instance, *, replay=False):
         now = time.monotonic()
         saved = self.checkpoint
-        if self.live_identity is not None and self.memory.clock is not None:
-            saved = ReplayMemory(self.live_identity, self.memory, self.pits, now)
+        if self.live_identity is not None and (self.memory.clock is not None or self.strategy.episodes):
+            saved = ReplayMemory(self.live_identity, self.memory, self.pits, now, self.strategy)
         self.reset()
         if saved is not None and saved.valid(instance, now):
             if replay:
@@ -492,10 +491,12 @@ class StoryDirector:
             self.reset()
         self.live_identity = identity
 
-    def resume_facts(self):
+    def resume_facts(self, session=None):
         saved, self.checkpoint = self.checkpoint, None
         self.resumed = (saved is not None and
                         saved.restore(self.live_identity, self.memory, self.pits, time.monotonic()))
+        if saved and session and self.live_identity:
+            return saved.advice_for(self.live_identity, session, time.monotonic())
 
     def practice_subject(self, session, cars, preferred, active):
         """Rotate fresh, verified session facts instead of following every camera cut."""

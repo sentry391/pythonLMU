@@ -18,7 +18,8 @@ def optional_fields(source, fields):
 CAR_FIELDS = {
     "carNumber": "display_car_number", "estimatedLapTime": "estimated_lap_time",
     "timeIntoLap": "time_into_lap", "currentSectorTime1": "current_sector_time_1",
-    "bestSectorTime1": "best_sector_time_1",
+    "bestSectorTime1": "best_sector_time_1", "currentSectorTime2": "current_sector_time_2",
+    "lastSectorTime2": "last_sector_time_2",
     "totalPitStops": "total_pit_stops", "lastPitStopTime": "last_pit_stop_time",
     "penalties": "penalties", "frontCompound": "tire_compound_name_front",
     "rearCompound": "tire_compound_name_rear", "tyreCompound": "actual_tyre_compound",

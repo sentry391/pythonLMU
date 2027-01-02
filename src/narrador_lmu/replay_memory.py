@@ -6,7 +6,12 @@ class ReplayMemory:
     MAX_SECONDS = 120
     TRANSITION_SECONDS = 12
 
-    def __init__(self, identity, memory, pits, now):
+    def __init__(self, identity, memory, pits, now, strategy=None):
+        # Only the keys of ongoing advice survive. Never restore tyre measurements,
+        # observed pit changes, weather, elapsed confirmation times or a camera shot.
+        self.advice = None
+        if strategy is not None and strategy.episodes:
+            self.advice = (strategy.key, strategy.last, strategy.episodes.copy())
         self.identity = identity
         self.session = memory.session
         self.clock = memory.clock
@@ -25,11 +30,20 @@ class ReplayMemory:
         return (instance == self.identity[0] and 0 <= now-self.started <= self.MAX_SECONDS
                 and 0 <= now-self.last_replay <= self.TRANSITION_SECONDS)
 
+    def advice_for(self, identity, session, now):
+        if not (self.advice and self.confirmed and self.identity == identity
+                and self.valid(identity[0], now)):
+            return
+        key, at, episodes = self.advice
+        if (key == (session['session'], session['trackName'], session.get('startEventTime'))
+                and 0 < session['currentEventTime'] - at <= self.MAX_SECONDS):
+            return episodes
+
     def restore(self, identity, memory, pits, now):
         # Called after the first fresh board has seeded the normal validators.
         # The next advancing board still has to confirm its order and pit state.
         if (not self.confirmed or identity != self.identity or not self.valid(identity[0], now)
-                or self.session != memory.session or memory.clock is None
+                or self.clock is None or self.session != memory.session or memory.clock is None
                 or not 0 < memory.clock-self.clock <= self.MAX_SECONDS):
             return False
         for cls, (facts, laps, changes) in self.classes.items():

@@ -44,3 +44,15 @@ print(grid(st, C(game_phase=3, track_name="Spa"))["label"], [c["car_class"] for 
 print("fin fase 8:", session_finished(C(game_phase=8)), "| fase 5:", session_finished(C(game_phase=5)))
 st[0].finish_status = "FSTAT_FINISHED"; print("lider terminado:", leader_finished(st), session_finished(C(game_phase=5), st, 100, 300))
 print("OK extras")
+
+# Reuse only the outline. Cars, focus and pit status remain live.
+cached = tm.snapshot([car(1,1000)], L)
+moved = tm.snapshot([car(1,2000,pit=True)], L, focused_slot=1)
+assert cached["outline"] is moved["outline"]
+assert moved["cars"][0]["focused"] and moved["cars"][0]["pit"]
+assert moved["cars"][0]["x"] != cached["cars"][0]["x"]
+for _ in range(10):
+    tm.update([car(1,2000)], L, "k")
+assert tm.snapshot([],L)["outline"] is not cached["outline"]
+tm.update([], L, "new-session")
+assert not tm.snapshot([], L)["real"]

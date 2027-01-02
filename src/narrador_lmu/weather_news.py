@@ -135,7 +135,8 @@ class WeatherNews:
             return
         if 'wetnessTrend' in report:
             line = 'Aumenta la humedad de la trazada.' if report['wetnessTrend']=='up' else 'La trazada se está secando.'
-            yield ('wet', (self.trends['wetness'][1],), line + f" La media está en el {report['wetness']} por ciento.", 28)
+            previous, at, _ = self.trends['wetness']
+            yield ('wet', (at,), line + f" La humedad media ha pasado del {previous} al {report['wetness']} por ciento.", 28)
         if 'trackTrend' in report:
             start, at, rising = self.trends['track']
             verb = 'sube' if rising else 'baja'

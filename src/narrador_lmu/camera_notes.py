@@ -15,6 +15,18 @@ def camera_notes(car, group, active, memory, pace, pits, summaries):
         rival = event['rival']
         other = rival['name']
         if event['kind'] == 'pace':
+            closing = next((e for e in pace if e['kind'] == 'closing' and e['subject'] is car
+                            and e['rival'] is rival), None)
+            if (closing and 1.2 < closing['gap'] <= 4 and .30 <= event['value'] <= 2
+                    and closing['gap'] - 3*event['value'] < 1):
+                gap = gap_text(closing['gap'])
+                yield (('pace', identity(rival)),
+                       (f'{name} ha sido más rápido que {other} tres vueltas seguidas. '
+                        f'La diferencia baja a {gap}. A este ritmo podría situarse a menos '
+                        'de un segundo en las próximas tres vueltas.',),
+                       f'{name} has been faster for three laps. At this pace the gap to {other} '
+                       'could drop below one second within three laps.')
+                continue
             value = gap_text(event['value'])
             yield (('pace', identity(rival)),
                    (f'{name} ha rodado más rápido que {other} en las tres últimas vueltas. La mediana de la ventaja es de {value} por vuelta.',

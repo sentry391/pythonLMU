@@ -297,6 +297,7 @@ class RaceDataService:
                       'laps_behind_next', 'laps_behind_leader', 'time_behind_leader',
                       'time_behind_next', 'speed', 'fuel_available', 'battery_available',
                       'battery_percent', 'battery_value', 'max_battery',
+                      'best_sector_time_1', 'last_sector_time_2',
                       'forced_pit_stop', 'under_yellow', 'disconnected', 'suspended',
                       'actual_tyre_compound', 'tire_temp_front', 'tire_temp_rear',
                       'tire_pressure_front', 'tire_pressure_rear',

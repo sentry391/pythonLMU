@@ -150,3 +150,13 @@ La opción **Piper en español (automático)** busca DaveFX y después otra voz 
 En español, la previsión puede incluir la autonomía del coche enfocado si lleva gomas de seco. El narrador requiere al menos dos vueltas completas de consumo y tiempos recientes coherentes. Descarta los cálculos interrumpidos por una parada, una repetición, una neutralización o una pérdida de datos.
 
 La comparación se limita a una autonomía de 2,5 a 6,5 vueltas y a una previsión a dos minutos o más. El tiempo de autonomía estimado debe cubrir el plazo de la previsión y excederlo como máximo en una vuelta. Si coincide, se plantea un posible cambio de gomas en la misma parada. El comentario forma parte del aviso habitual de lluvia. La franja muestra la estimación en vueltas junto al dorsal y al nombre.
+
+### Continuidad, neumáticos y ritmo
+
+Tras una repetición confirmada de hasta dos minutos, el narrador recuerda qué consejo de neumáticos ya dio si sigue en la misma sesión y reconoce a los coches afectados. Vuelve a verificar la humedad y los compuestos desde cero. El panel puede recuperar el aviso sin volver a leerlo. Una nueva sesión, un cambio real de condiciones o un grupo completamente distinto permiten otro aviso.
+
+Las salidas de boxes pueden incluir el primer cambio observado en cada categoría a gomas de lluvia o de seco durante el seguimiento continuo. Hace falta ver los compuestos antes y después de la parada. Si dos coches cambian a la vez, se omite el orden.
+
+En una pausa de al menos 24 segundos, el narrador en español puede comparar dos vueltas completas y consecutivas del piloto en pantalla con las de un rival de su categoría que use otro tipo de neumático. Exige que ambos hayan completado las mismas vueltas, con pasos por meta cercanos y una ventaja de al menos tres décimas en cada vuelta para el mismo piloto. Evita las vueltas de entrada y salida, las neutralizaciones y las lecturas incompletas. La comparación describe tiempos observados. El tráfico y el piloto también influyen en las diferencias.
+
+En entrenamientos y clasificación, el segundo parcial se compara con el mismo dato de la vuelta anterior. En carrera, una ventaja de ritmo durante tres vueltas y una reducción confirmada de la distancia permiten estimar si un piloto podría acercarse a menos de un segundo. Las estimaciones dependen de que mantenga ese ritmo.

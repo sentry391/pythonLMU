@@ -9,6 +9,7 @@ from .resources import resource_fraction
 from .secondary_news import numeric, class_gap
 from .sporting_memory import identity, valid_lap
 from .timed_news import fmt_lap
+from .tyre_pace import TyrePace, tyre_family
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,7 @@ class SessionCommentary:
     def __init__(self):
         self.pits = PitNews()
         self.pace = PaceNews()
+        self.tyres = TyrePace()
         self.reset()
 
     def reset(self):
@@ -88,6 +90,7 @@ class SessionCommentary:
         self.timed_pits = ()
         self.pits.reset()
         self.pace.reset()
+        self.tyres.reset()
 
     def change(self, key, value, now, lifetime=18):
         # A new observation must persist. Missing data breaks continuity.
@@ -129,10 +132,12 @@ class SessionCommentary:
         notes = list(self.general(session, cars, groups, flag, phase, label, race, active))
         if green:
             self.observe_cars(cars, now)
+            self.tyres.observe(cars, pits, active, now)
             if camera and not camera.get('underYellow'):
                 notes.extend(self.on_camera(camera, groups[camera['cls']], cars, session,
                                             active, timed, pits, pace))
         else:
+            self.tyres.reset()
             self.changes = {k:v for k,v in self.changes.items() if isinstance(k, str)}
         # Promote a confirmed stop only if this car remains on screen.
         candidate = None
@@ -265,7 +270,12 @@ class SessionCommentary:
                          f'{name} deja la pista y toma la calle de boxes.')
             else:
                 detail = ''
-                if changed((key, 'tyres')) and compound(c):
+                change = self.tyres.first_change(c, event['at'])
+                if change == 'wet':
+                    detail = ' Es el primer cambio a neumáticos de lluvia que vemos en su categoría.'
+                elif change == 'dry':
+                    detail = ' Es el primer cambio a neumáticos de seco que vemos en su categoría.'
+                elif changed((key, 'tyres')) and compound(c) and tyre_family(c):
                     detail = f' Ahora monta neumáticos {compound(c)}.'
                 elif positive(c.get('lastPitStopTime'), 300):
                     detail = f' La última parada ha durado {round(c["lastPitStopTime"]*1000)} ms.'
@@ -274,6 +284,18 @@ class SessionCommentary:
             yield Note('pit_'+event['kind'], (event['at'],), lines, 9, 24)
         if not active(c) or not valid_lap(lap):
             return
+        comparison = self.tyres.pair(c, group, pace, now)
+        if comparison:
+            other, family, gain = comparison
+            mine, theirs = ('lluvia', 'seco') if family == 'wet' else ('seco', 'lluvia')
+            rival = driver(other)
+            delta = round(abs(gain)*1000)
+            verb = 'más rápido' if gain > 0 else 'más lento'
+            yield Note('tyre_pace', (identity(other), family, gain > 0),
+                       (f'Con gomas de {mine}, {name} ha rodado de media {delta} ms {verb} '
+                        f'que {rival} con las de {theirs} en las dos últimas vueltas.',
+                        f'{name} lleva neumáticos de {mine} y {rival} de {theirs}. '
+                        f'En los dos últimos giros, {name} ha sido {delta} ms {verb} por vuelta.'), 24, 180)
         if number.isdigit() and len(number) <= 3:
             label = (vehicle or 'coche') + ' número ' + number
             yield Note('profile', (), (f'Seguimos a {name} con el {label}. Ocupa el puesto {rank} de {cls}.',
@@ -308,7 +330,17 @@ def lap_notes(c, group, pace, timed):
                 and .85*best <= estimate < best-.05 and 3 <= estimate-elapsed <= 16):
             yield Note('attempt', (lap,), (f'Atención a {name}. El tiempo estimado apunta a una mejora personal.',
                        f'{name} llega al final de la vuelta con opciones de mejorar su registro.'), 9, 40)
-        if positive(sector) and positive(personal) and .8*personal < sector < personal-.05:
+        second, previous = c.get('currentSectorTime2'), c.get('lastSectorTime2')
+        # Compare like-for-like split readings. Do not treat a cumulative
+        # sector-two split as the duration of the second sector alone.
+        if (lap >= 1 and positive(sector) and positive(elapsed) and positive(second)
+                and positive(previous) and max(second, sector) <= elapsed < best*1.10
+                and .90*previous <= second < previous-.10 and previous < best):
+            gain = round((previous-second)*1000)
+            yield Note('sector', (lap,), (f'Al paso por el segundo sector, {name} mejora '
+                       f'en {gain} ms la referencia de la vuelta anterior.',
+                       f'{name} rebaja en {gain} ms su registro anterior en el segundo parcial.'), 13, 45)
+        elif not positive(second) and positive(sector) and positive(personal) and .8*personal < sector < personal-.05:
             gain = round((personal-sector)*1000)
             field = [car.get('bestSectorTime1') for car in group]
             target = ('el mejor parcial de su categoría' if all(positive(t) for t in field)

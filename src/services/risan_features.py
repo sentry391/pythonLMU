@@ -130,7 +130,7 @@ class RisanFeatures:
         self._last_live_sample = now if live_green else None
 
         track_length = getattr(session, "lap_distance", 0.0) if session is not None else 0.0
-        for name, fn in (("map", lambda: self.track_map.update(standings, track_length, key)),
+        for name, fn in (("map", lambda: self.track_map.update(standings, track_length, key) if not st.replay_active else None),
                          ("energy", lambda: self.energy.update(standings if live_green else [], energy_key)),
                          ("rain", lambda: self.rain.update(session if live_green else None, now))):
             try:

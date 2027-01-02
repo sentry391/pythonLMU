@@ -5,6 +5,7 @@ import re
 from .session_commentary import Note, driver
 from .sporting_memory import identity
 from .risan_news import strategy_window
+from .tyre_pace import tyre_family
 from .weather_news import valid
 
 
@@ -26,22 +27,6 @@ def next_rain(session):
         seconds = left - duration*(4-i)/4
         if seconds > 0 and valid(chance, 50, 100):
             return dict(point=i*25, chance=round(chance), minutes=math.ceil(seconds/60))
-
-
-def tyre_family(car):
-    def family(value):
-        if value in ('soft', 'medium', 'hard', 'slick', 'slicks', 'dry'):
-            return 'dry'
-        if value in ('wet', 'wets', 'rain'):
-            return 'wet'
-
-    front, rear, actual = (str(car.get(k) or '').strip().lower()
-                           for k in ('frontCompound', 'rearCompound', 'tyreCompound'))
-    if not front and not rear:
-        return family(actual)
-    result = family(front)
-    if result and result == family(rear) and (not actual or family(actual) == result):
-        return result
 
 
 def assessment(car, rain, wet, soon):
@@ -98,7 +83,7 @@ class WeatherStrategy:
         self.episodes = {}
         self.shot = None
 
-    def observe(self, session, cars, camera, active, running, report, energy=None):
+    def observe(self, session, cars, camera, active, running, report, energy=None, resumed_advice=None):
         now = session['currentEventTime']
         key = (session['session'], session['trackName'], session.get('startEventTime'))
         if not running or key != self.key or self.last is None or not 0 < now-self.last <= 8:
@@ -117,6 +102,8 @@ class WeatherStrategy:
             report['forecast'] = forecast
         soon = bool(forecast and forecast['minutes'] <= 15)
         current = {}
+        previous = resumed_advice or self.episodes
+        affected = {}
         buckets = {k: [] for k in ('forced', 'slicks', 'wets', 'watch')}
         for c in cars:
             if not active(c) or c.get('underYellow'):
@@ -129,7 +116,9 @@ class WeatherStrategy:
             kind = assessment(c, rain, wet, soon)
             if not kind:
                 continue
-            token = identity(c), kind
+            token = (c['cls'], identity(c)), kind
+            if kind in ('slicks', 'wets'):
+                affected.setdefault(kind, set()).add(token[0])
             start = current[token] = self.since.get(token, now)
             if now <= start or now-start < {'slicks': 15, 'wets': 45}.get(kind, 0):
                 continue
@@ -138,16 +127,19 @@ class WeatherStrategy:
                                       number=number if re.fullmatch(r'[0-9]{1,4}', number) else '',
                                       category=c['cls'], rank=c['rank']))
         self.since = current
+        self.episodes = {}
+        for kind, members in affected.items():
+            first, before = previous.get(kind, (now, ()))
+            # Require overlapping evidence even when a replay was confirmed.
+            self.episodes[kind] = (now if members.isdisjoint(before) else first, members)
         notes, listed = [], []
         for kind, group in buckets.items():
             if group:
                 group.sort(key=lambda c: (not c['focused'], c['rank'], c['slot']))
                 listed.extend(group)
-                if kind != 'watch':
-                    episode = self.episodes.setdefault(kind, now)
+                if kind != 'watch' and (not group[0]['focused'] or stable):
+                    episode = self.episodes[kind][0] if kind in self.episodes else None
                     notes.append(strategy_note(kind, group, episode))
-            else:
-                self.episodes.pop(kind, None)
         if listed:
             report['tyres'] = listed
         if soon:

@@ -61,10 +61,13 @@ class TrackMap:
         self.sz = [0.0] * self.BINS
         self.n = [0] * self.BINS
         self.max_dist = 0.0
+        self._geometry = None
+        self._updates = 0
 
     def update(self, standings, track_length, key=None):
         if key != self.key:
             self.reset(key)
+        self._updates += 1
         for car in standings or []:
             dist = getattr(car, "lap_distance", None)
             if _finite(dist) and dist > self.max_dist:
@@ -81,6 +84,8 @@ class TrackMap:
             if not (_finite(x) and _finite(z)) or (x == 0 and z == 0):
                 continue
             b = int((dist % length) / length * self.BINS) % self.BINS
+            if not self.n[b]:
+                self._geometry = None
             if self.n[b] < 25:
                 self.n[b] += 1
                 self.sx[b] += x
@@ -92,12 +97,13 @@ class TrackMap:
     def coverage(self):
         return sum(1 for c in self.n if c) / self.BINS
 
-    def snapshot(self, standings, track_length, focused_slot=None, my_slot=None):
-        """Devuelve el trazado y los coches en coordenadas 0..1000."""
-        length = track_length if _finite(track_length) and track_length > 100 else self.max_dist
+    def _project_track(self):
+        # The panel updates twice per second. Rebuild immediately for new
+        # sections and every ten updates for refinements of existing sections.
+        if self._geometry is not None and self._updates < 10:
+            return self._geometry
         pts = [(self.sx[i] / self.n[i], self.sz[i] / self.n[i]) for i in range(self.BINS) if self.n[i]]
-        real = self.coverage() >= 0.6 and len(pts) >= 20
-        cars = []
+        real = len(pts) >= self.BINS * .6 and len(pts) >= 20
         if real:
             xs = [p[0] for p in pts]
             zs = [p[1] for p in pts]
@@ -115,12 +121,21 @@ class TrackMap:
                 a = 2 * math.pi * frac - math.pi / 2
                 return (round(500 + 420 * math.cos(a), 1), round(500 + 420 * math.sin(a), 1))
             outline = [circle(i / 120) for i in range(120)]
+        self._geometry = (real, outline, norm if real else circle)
+        self._updates = 0
+        return self._geometry
+
+    def snapshot(self, standings, track_length, focused_slot=None, my_slot=None):
+        """Devuelve el trazado y los coches en coordenadas 0..1000."""
+        length = track_length if _finite(track_length) and track_length > 100 else self.max_dist
+        real, outline, project = self._project_track()
+        cars = []
         for car in standings or []:
             dist = getattr(car, "lap_distance", None)
             pos = getattr(car, "car_position", None)
             point = None
-            if real and pos is not None and _finite(getattr(pos, "x", None)) and not (pos.x == 0 and pos.z == 0):
-                point = norm(pos.x, pos.z)
+            if real and pos is not None and _finite(getattr(pos, "x", None)) and _finite(getattr(pos, "z", None)) and not (pos.x == 0 and pos.z == 0):
+                point = project(pos.x, pos.z)
             elif length > 100 and _finite(dist):
                 frac = (dist % length) / length
                 if real:
@@ -128,10 +143,10 @@ class TrackMap:
                     for k in range(self.BINS):  # tramo con datos mas cercano
                         i = (b + k) % self.BINS
                         if self.n[i]:
-                            point = norm(self.sx[i] / self.n[i], self.sz[i] / self.n[i])
+                            point = project(self.sx[i] / self.n[i], self.sz[i] / self.n[i])
                             break
                 else:
-                    point = circle(frac)
+                    point = project(frac)
             if point is None:
                 continue
             cars.append(dict(slot_id=car.slot_id, number=_num(car), car_class=_cls(car),

@@ -1,5 +1,11 @@
 # Changelog
 
+## Pruebas de ritmo y continuidad del narrador
+
+- Se evita repetir consejos de neumáticos tras una repetición breve. El narrador vuelve a comprobar las condiciones y espera a que el coche permanezca en pantalla.
+- Se incorporan los primeros cambios observados entre gomas de seco y lluvia, comparaciones de dos vueltas, evolución de la humedad, segundo parcial y posibles acercamientos en carrera.
+- El mapa reutiliza el trazado entre actualizaciones y sigue renovando las posiciones de los coches. Se excluyen las repeticiones del aprendizaje del trazado.
+
 ## Integración en pruebas de Risan y estrategia meteorológica
 
 - Una sola voz para cada parada y cada cambio de lluvia. Se conserva el foco del piloto y se descartan transiciones durante repeticiones.
