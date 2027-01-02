@@ -8,7 +8,7 @@ _owner_lock = threading.Lock()
 
 
 class EmbeddedNarrator:
-    def __init__(self, provider, settings_path=None, voice_preferences=None, obs_audio=None):
+    def __init__(self, provider, settings_path=None, voice_preferences=None, obs_audio=None, session_log=None):
         if not callable(provider):
             raise TypeError('provider must be callable')
         self.provider = provider
@@ -18,6 +18,7 @@ class EmbeddedNarrator:
         self._threads = []
         self._old_settings = None
         self.diagnostics = None
+        self.session_log = session_log
         self.voice_preferences = voice_preferences
         self.obs_audio = obs_audio
         self.live_voice = None
@@ -45,7 +46,10 @@ class EmbeddedNarrator:
                 narrador.SETTINGS = Path(self.settings_path)
             with narrador.LOCK:
                 narrador.STATE, narrador.STAMP = {'status': 'waiting'}, 0.0
-            self.diagnostics = narrador.NarratorDiagnostics(narrador.SETTINGS.parent / 'logs' / 'narrator_diagnostics.json')
+            self.diagnostics = narrador.NarratorDiagnostics(
+                self.session_log.path if self.session_log is not None else
+                narrador.SETTINGS.parent / 'logs' / 'narrator_diagnostics.json',
+                session_log=self.session_log)
             self._stop = threading.Event()
             self._threads = [threading.Thread(target=self.server.serve_forever,
                                                name='narrator-http', daemon=True),

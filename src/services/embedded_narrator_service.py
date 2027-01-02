@@ -3,6 +3,8 @@ import os
 import threading
 from pathlib import Path
 
+from incidents.diagnostics import shared_diagnostics
+
 
 class EmbeddedNarratorService:
     def __init__(self):
@@ -20,7 +22,7 @@ class EmbeddedNarratorService:
                 raise RuntimeError("Narrator service closed")
             if self._voice_controls is None:
                 from narrador_lmu.voice_controls import VoiceControls
-                path = self.diagnostics_path().parent.parent / "narrator_voice.json"
+                path = self.settings_directory() / "narrator_voice.json"
                 self._voice_controls = VoiceControls(path)
             return self._voice_controls
 
@@ -29,17 +31,19 @@ class EmbeddedNarratorService:
             return self._state, self._error
 
     @staticmethod
+    def settings_directory():
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PythonLMU"
+
+    @staticmethod
     def diagnostics_path():
-        return (Path(os.environ.get("LOCALAPPDATA") or Path.home()) /
-                "PythonLMU" / "logs" / "narrator_diagnostics.json")
+        return shared_diagnostics().path
 
     def diagnostics_status(self):
         with self._lock:
-            runtime = self.runtime
             active = self._state == 'active'
-        diagnostics = getattr(runtime, 'diagnostics', None)
-        count, saved, error = diagnostics.report if diagnostics is not None else (0, None, None)
-        return dict(active=active, count=count, saved=saved, error=error)
+        log = shared_diagnostics()
+        count, saved, error = log.report
+        return dict(active=active, count=count, saved=saved, error=error, filename=log.path.name)
 
     def open_diagnostics_folder(self):
         folder = self.diagnostics_path().parent
@@ -51,10 +55,10 @@ class EmbeddedNarratorService:
 
     def _activate(self, provider):
         from narrador_lmu.embedded import EmbeddedNarrator
-        settings = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PythonLMU" / "narrator.json"
+        settings = self.settings_directory() / "narrator.json"
         settings.parent.mkdir(parents=True, exist_ok=True)
         controls = self.voice_controls()
-        runtime = EmbeddedNarrator(provider, settings_path=settings,
+        runtime = EmbeddedNarrator(provider, settings_path=settings, session_log=shared_diagnostics(),
                                    voice_preferences=lambda: controls.preferences,
                                    obs_audio=controls.obs_audio)
         runtime.start()

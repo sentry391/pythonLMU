@@ -772,17 +772,19 @@ STAMP=0.0
 
 
 class NarratorDiagnostics:
-    """Bounded local JSON snapshot of editorial changes; no raw telemetry."""
-    def __init__(self, path):
+    """Send changes to the program journal or keep the standalone JSON snapshot."""
+    def __init__(self, path, session_log=None):
         self.path = Path(path)
         self.rows = deque(maxlen=400)
-        try:
-            from .diagnostic_history import DiagnosticHistory
-        except ImportError:
-            from diagnostic_history import DiagnosticHistory
-        self.history = DiagnosticHistory(self.path)
+        self.session_log = session_log
+        if session_log is None:
+            try:
+                from .diagnostic_history import DiagnosticHistory
+            except ImportError:
+                from diagnostic_history import DiagnosticHistory
+            self.history = DiagnosticHistory(self.path)
+            self.voice_history = DiagnosticHistory(self.path.with_name('narrator_voice.json'), max_bytes=2*1024*1024, keep_files=16)
         self.history_error = None
-        self.voice_history = DiagnosticHistory(self.path.with_name('narrator_voice.json'), max_bytes=2*1024*1024, keep_files=16)
         self.last_voice = None
         self.voice_history_error = None
         self.last = None
@@ -795,9 +797,17 @@ class NarratorDiagnostics:
         signature = json.dumps(state, sort_keys=True)
         if signature == self.last_voice:
             return
+        row = dict(state, unix_time=time.time(), schema='pythonlmu.narrator.voice.v1')
+        if self.session_log is not None:
+            if self.rows:
+                # The last sampled shot, not necessarily the shot at audio onset.
+                shot = self.rows[-1]
+                row['sampled_focus'] = {k: shot[k] for k in ('focus_slot', 'focus', 'status', 'unix_time') if k in shot}
+            if self.session_log.record('narrator_voice', **row):
+                self.last_voice = signature
+            return
         try:
-            self.voice_history.append(dict(state, unix_time=time.time(),
-                                           schema='pythonlmu.narrator.voice.v1'))
+            self.voice_history.append(row)
             self.last_voice = signature
             self.voice_history_error = None
         except OSError as exc:
@@ -832,6 +842,12 @@ class NarratorDiagnostics:
                 row['weather'] = dict(weather)
             row['processing_ms'] = round(elapsed_ms, 3)
             row['unix_time'] = time.time()
+            if self.session_log is not None:
+                if self.session_log.record('narrator_story', **row):
+                    self.rows.append(row)
+                else:
+                    self.last = None  # Retry the current story on the next sample.
+                return
             self.rows.append(row)
             try:
                 self.history.append(row)

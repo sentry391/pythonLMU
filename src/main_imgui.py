@@ -1922,6 +1922,11 @@ def main():
                         help='Permite el control remoto (Stream Deck) desde otro PC de la red local')
     args = parser.parse_args()
 
+    from incidents.diagnostics import shared_diagnostics
+    session_log = shared_diagnostics()
+    session_log.record("program_started", schema="pythonlmu.session.v1", mock=args.mock,
+                       native_contacts=args.native_contacts, telemetry_ms=args.telemetry_ms,
+                       camera_diagnostics=args.camera_diagnostics)
     use_mock = args.mock
     if not use_mock:
         # Never substitute fictitious standings for a real broadcast.
@@ -1946,7 +1951,10 @@ def main():
         logger.exception("[ImGui] Dashboard startup/runtime failed")
         raise
     finally:
-        backend.stop()
+        try:
+            backend.stop()
+        finally:
+            session_log.record("program_stopped")
 
 
 if __name__ == "__main__":

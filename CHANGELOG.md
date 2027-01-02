@@ -1,5 +1,9 @@
 # Changelog
 
+## Registro unificado de la retransmisión
+
+- En la aplicación, un único archivo JSONL por ejecución reúne incidentes, repeticiones, foco, rendimiento, narrador, voz y meteorología. El panel muestra su nombre y permite abrir la carpeta `logs` del programa.
+
 ## Pruebas de ritmo y continuidad del narrador
 
 - Se evita repetir consejos de neumáticos tras una repetición breve. El narrador vuelve a comprobar las condiciones y espera a que el coche permanezca en pantalla.

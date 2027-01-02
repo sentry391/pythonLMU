@@ -75,7 +75,7 @@ def test_overlay_tab_keeps_only_narrator_controls(monkeypatch, status, action):
     assert call("OBS: http://127.0.0.1:8765/overlay") in gui.text_wrapped.call_args_list
     gui.set_clipboard_text.assert_not_called()
     gui.get_clipboard_text.assert_not_called()
-    assert call("Abrir registros del narrador") in gui.button.call_args_list
+    assert call("Abrir carpeta de registros") in gui.button.call_args_list
     config = call("Abrir configuración del narrador")
     if status == "active":
         assert config in gui.button.call_args_list
@@ -96,7 +96,8 @@ def test_narrator_panel_imgui_frame(monkeypatch, tmp_path, width, mode):
     backend = Mock()
     backend.narrator_status.return_value = ("active", "")
     backend.narrator_diagnostics_status.return_value = {
-        "error": "", "active": True, "saved": 1_800_000_000, "count": 400
+        "error": "", "active": True, "saved": 1_800_000_000, "count": 640,
+        "filename": "PythonLMU_20270102_115807_15616.jsonl"
     }
     dashboard = imgui_dashboard.ImGuiDashboard.__new__(imgui_dashboard.ImGuiDashboard)
     dashboard.b = backend
@@ -162,7 +163,7 @@ def test_narrator_panel_imgui_frame(monkeypatch, tmp_path, width, mode):
         gui.render()
         assert gui.get_draw_data().total_vtx_count > 0
         assert {"Desactivar narrador", "Abrir configuración del narrador",
-                "Abrir registros del narrador", "Detectar voces instaladas",
+                "Abrir carpeta de registros", "Detectar voces instaladas",
                 "Modo##narrator_output", "Salida##narrator_audio", "Voz##narrator_voice"} <= bounds.keys()
         assert ("Escuchar voz de prueba" in bounds) == (mode == "text")
         assert ("Descargar selección" in bounds) == (mode == "text")

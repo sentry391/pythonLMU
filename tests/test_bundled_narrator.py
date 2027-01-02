@@ -7,7 +7,10 @@ from narrador_lmu import narrador
 
 
 def test_bundled_narrator_serves_overlay_and_can_restart(monkeypatch, tmp_path):
+    from incidents import diagnostics
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(diagnostics, "_default", None)
+    monkeypatch.setattr(diagnostics, "program_log_directory", lambda: tmp_path / "program" / "logs")
     server = narrador.ThreadingHTTPServer
     monkeypatch.setattr(narrador, "ThreadingHTTPServer",
                         lambda addr, handler: server((addr[0], 0), handler))
@@ -51,9 +54,15 @@ def test_bundled_narrator_serves_overlay_and_can_restart(monkeypatch, tmp_path):
         assert service.request_enabled(None, False)
         service._worker.join(5)
         assert service.snapshot() == ("inactive", "")
+        path = service.diagnostics_path()
+        rows = [json.loads(row) for row in path.read_text(encoding="utf-8").splitlines()]
+        assert {"narrator_story", "narrator_voice"} <= {row["action"] for row in rows}
+        assert any(row.get("replay_driver") == "Driver" for row in rows)
+        assert not list((tmp_path / "PythonLMU" / "logs").glob("narrator*"))
         assert service.request_enabled(lambda: dict(current), True)
         service._worker.join(5)
         assert service.snapshot() == ("active", "")
+        assert service.diagnostics_path() == path
     finally:
         service.stop()
 

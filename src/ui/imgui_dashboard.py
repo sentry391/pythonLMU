@@ -1032,18 +1032,18 @@ class ImGuiDashboard:
         if time.monotonic() < getattr(self, "_weather_until", 0):
             imgui.text_wrapped(self._weather_feedback)
         diagnostics = self.b.narrator_diagnostics_status()
+        if diagnostics.get('filename'):
+            imgui.text_wrapped(diagnostics['filename'])
         if diagnostics['error']:
             imgui.text_wrapped("Error de escritura: " + diagnostics['error'])
-        elif not diagnostics['active']:
-            imgui.text_disabled("Registros: narrador inactivo")
         elif diagnostics['saved'] is None:
             imgui.text_disabled("Registros: esperando primera escritura")
         else:
             from datetime import datetime
             saved = datetime.fromtimestamp(diagnostics['saved']).strftime('%H:%M:%S')
-            imgui.text(f"Registros guardados: {diagnostics['count']}/400")
+            imgui.text(f"Registros guardados: {diagnostics['count']}")
             imgui.text("Última escritura: " + saved)
-        if imgui.button("Abrir registros del narrador"):
+        if imgui.button("Abrir carpeta de registros"):
             self.b.open_narrator_logs()
 
         if imgui.collapsing_header("Configuración de voz"):
