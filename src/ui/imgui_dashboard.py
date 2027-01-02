@@ -1036,7 +1036,7 @@ class ImGuiDashboard:
             imgui.text_wrapped(diagnostics['filename'])
         if diagnostics['error']:
             imgui.text_wrapped("Error de escritura: " + diagnostics['error'])
-        elif diagnostics['saved'] is None:
+        elif diagnostics.get('saved') is None:
             imgui.text_disabled("Registros: esperando primera escritura")
         else:
             from datetime import datetime
